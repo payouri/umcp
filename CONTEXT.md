@@ -13,7 +13,7 @@ Une instance de client MCP (typiquement Claude Code) connectée au Gateway.
 _Avoid_: client, instance
 
 **Serveur agrégé**:
-Une entrée de config du Gateway : un serveur MCP, tiers ou maison, lancé et routé par le Gateway, partagé par toutes les Sessions. Deux entrées du même paquet (un `mongodb-mcp-server` par cluster) sont deux Serveurs agrégés distincts.
+Une entrée de config du Gateway : un serveur MCP, tiers ou maison, lancé et routé par le Gateway, partagé par toutes les Sessions. Deux entrées du même paquet (`mongo` en lecture et `mongo-write` en écriture, tous deux `mongodb-mcp-server`) sont deux Serveurs agrégés distincts.
 _Avoid_: backend, upstream, downstream
 
 **Serveur maison**:
