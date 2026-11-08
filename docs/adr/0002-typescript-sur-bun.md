@@ -51,7 +51,7 @@ Si un bug Bun bloque, le passage à Node se limite à ces quatre adaptateurs ; l
 - Compilé, le serveur pèse 50 Mio de RSS, contre 57 sous `bun`.
 - En dev, on lance `bun` directement sur les sources.
 
-**Conséquence** : pas d'addon N-API. Sous `--compile`, un addon garde le chemin de la machine de build (oven-sh/bun#48126). Le stockage chiffré s'appuiera donc sur WebCrypto et `Bun.secrets`, jamais sur un SQLite chiffré : `bun:sqlite` ne chiffre pas, et `better-sqlite3-multiple-ciphers` est un addon.
+**Conséquence** : pas d'addon N-API. Sous `--compile`, un addon garde le chemin de la machine de build (oven-sh/bun#48126). Le stockage chiffré s'appuiera donc sur WebCrypto et `Bun.secrets`, jamais sur un SQLite chiffré : `bun:sqlite` ne chiffre pas, et `better-sqlite3-multiple-ciphers` est un addon. *Précisé par l'ADR 0003 : en V1, la clé maître du Coffre vient de `systemd-creds` ; `Bun.secrets` ne sert qu'au Keychain, en V1.1 sous macOS.*
 
 ## Options écartées
 
