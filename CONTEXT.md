@@ -32,6 +32,18 @@ _Avoid_: API maison
 Un serveur MCP dont une seule instance peut servir N Sessions sans fuite d'état entre elles ; seul un Serveur partageable peut devenir un Serveur agrégé.
 _Avoid_: stateless server
 
+**Profil**:
+Un sous-ensemble nommé des tools du Gateway, qu'une Session choisit de voir.
+_Avoid_: tag, groupe
+
+**Profil par défaut**:
+Le Profil que voit une Session qui n'en choisit aucun. Tant qu'il n'est pas défini, ou qu'il est désactivé, cette Session voit tous les tools du Gateway.
+_Avoid_: profil implicite
+
+**Profil `all`**:
+Le Profil réservé qui expose toujours tous les tools du Gateway, quel que soit le Profil par défaut.
+_Avoid_: profil tout, `*`
+
 **Serveur par session**:
 Un serveur MCP qui porte un état propre à une Session ou à son projet (navigateur, dossier de lancement) et reste lancé en stdio par chaque Session, hors du Gateway.
 _Avoid_: stateful server
