@@ -47,3 +47,23 @@ _Avoid_: profil tout, `*`
 **Serveur par session**:
 Un serveur MCP qui porte un état propre à une Session ou à son projet (navigateur, dossier de lancement) et reste lancé en stdio par chaque Session, hors du Gateway.
 _Avoid_: stateful server
+
+**Config**:
+Le fichier unique qui déclare les Serveurs agrégés, les Profils et le Profil par défaut. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer.
+_Avoid_: settings, réglages de l'UI
+
+**Coffre**:
+Le stockage chiffré où le Gateway garde les valeurs des Secrets et les empreintes des Jetons. C'est lui qui fait foi pour ces valeurs.
+_Avoid_: vault, trousseau, keyring (le trousseau est celui de l'OS)
+
+**Secret**:
+Une valeur nommée du Coffre, que la Config référence par son nom et que personne ne relit jamais en clair.
+_Avoid_: credential, mot de passe
+
+**Agent**:
+Une famille de clients MCP (Claude Code, Codex, un script CI) qui partagent un même Jeton. Un Agent ouvre autant de Sessions qu'il veut.
+_Avoid_: client, utilisateur
+
+**Jeton**:
+Un bearer token nommé, que le Gateway émet pour un Agent. Il authentifie les Sessions de cet Agent et identifie l'auteur de chaque requête, sans donner aucun droit supplémentaire.
+_Avoid_: token, clé API
