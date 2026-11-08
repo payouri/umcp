@@ -48,6 +48,10 @@ _Avoid_: profil tout, `*`
 Un serveur MCP qui porte un état propre à une Session ou à son projet (navigateur, dossier de lancement) et reste lancé en stdio par chaque Session, hors du Gateway.
 _Avoid_: stateful server
 
+**Gateway au repos**:
+L'état du Gateway quand aucune Session n'y est connectée et qu'aucun Serveur agrégé ne tourne, Serveur maison compris. C'est l'état dans lequel se vérifie son plafond de RAM.
+_Avoid_: Gateway inactif, idle (l'inactivité désigne celle d'un Serveur agrégé, qui déclenche son arrêt)
+
 **Config**:
 Le fichier unique qui déclare les Serveurs agrégés, les Profils et le Profil par défaut. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer.
 _Avoid_: settings, réglages de l'UI
