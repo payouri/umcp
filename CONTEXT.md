@@ -52,6 +52,18 @@ _Avoid_: stateful server
 L'état du Gateway quand aucune Session n'y est connectée et qu'aucun Serveur agrégé ne tourne, Serveur maison compris. C'est l'état dans lequel se vérifie son plafond de RAM.
 _Avoid_: Gateway inactif, idle (l'inactivité désigne celle d'un Serveur agrégé, qui déclenche son arrêt)
 
+**Instantané**:
+La liste des tools et des instructions d'un Serveur agrégé, que le Gateway garde pour répondre aux Sessions sans le lancer.
+_Avoid_: cache, snapshot
+
+**Découverte**:
+Le lancement d'un Serveur agrégé dans le seul but de remplir ou de rafraîchir son Instantané.
+_Avoid_: sonde, probe, préchauffage (le préchauffage lance tous les Serveurs agrégés pour une mesure)
+
+**En échec**:
+L'état d'un Serveur agrégé que le Gateway a cessé de relancer après des crashs répétés, et qui attend une action humaine.
+_Avoid_: mort, down, crashé (un serveur crashé sera relancé au prochain appel)
+
 **Config**:
 Le fichier unique qui déclare les Serveurs agrégés, les Profils et le Profil par défaut. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer.
 _Avoid_: settings, réglages de l'UI
