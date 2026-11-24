@@ -64,6 +64,14 @@ _Avoid_: sonde, probe, préchauffage (le préchauffage lance tous les Serveurs a
 L'état d'un Serveur agrégé que le Gateway a cessé de relancer après des crashs répétés, et qui attend une action humaine.
 _Avoid_: mort, down, crashé (un serveur crashé sera relancé au prochain appel)
 
+**Problème**:
+Une anomalie de la Config ou d'un Serveur agrégé, déduite de l'état courant, qui dure tant que sa cause existe et disparaît avec elle.
+_Avoid_: incident, alerte (l'alerte est le simple fait de signaler)
+
+**Erreur d'exécution**:
+Une erreur qu'un Serveur agrégé signale pendant qu'il tourne : un événement daté, qui ne décrit pas un état durable.
+_Avoid_: incident, Problème
+
 **Config**:
 Le fichier unique qui déclare les Serveurs agrégés, les Profils et le Profil par défaut. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer.
 _Avoid_: settings, réglages de l'UI
