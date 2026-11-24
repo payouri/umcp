@@ -76,6 +76,10 @@ _Avoid_: incident, Problème
 Le fichier unique qui déclare les Serveurs agrégés, les Profils et le Profil par défaut. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer.
 _Avoid_: settings, réglages de l'UI
 
+**Version par défaut**:
+La version d'un paquet que lancent toutes les entrées de la Config qui le citent sans version. Elle est notée dans la Config et ne change que sur une mise à jour acceptée. Une entrée qui précise sa version est épinglée et ne la suit pas.
+_Avoid_: version globale, latest (latest n'est que la source de la première résolution)
+
 **Coffre**:
 Le stockage chiffré où le Gateway garde les valeurs des Secrets et les empreintes des Jetons. C'est lui qui fait foi pour ces valeurs.
 _Avoid_: vault, trousseau, keyring (le trousseau est celui de l'OS)
