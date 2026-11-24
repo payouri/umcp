@@ -73,8 +73,8 @@ Une erreur qu'un Serveur agrégé signale pendant qu'il tourne : un événement 
 _Avoid_: incident, Problème
 
 **Config**:
-Le fichier unique qui déclare les Serveurs agrégés, les Profils et le Profil par défaut. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer.
-_Avoid_: settings, réglages de l'UI
+Le fichier unique, en JSONC, qui déclare les Serveurs agrégés, les Profils, le Profil par défaut, les Versions par défaut et les réglages rechargés à chaud. Il fait foi pour tout, sauf pour les valeurs des Secrets, qu'il se contente de nommer, et pour les réglages de démarrage (le port), passés en drapeaux au binaire.
+_Avoid_: settings, réglages de l'UI (`settings` n'est qu'une clé de la Config)
 
 **Version par défaut**:
 La version d'un paquet que lancent toutes les entrées de la Config qui le citent sans version. Elle est notée dans la Config et ne change que sur une mise à jour acceptée. Une entrée qui précise sa version est épinglée et ne la suit pas.
