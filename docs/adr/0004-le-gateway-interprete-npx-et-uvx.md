@@ -18,6 +18,7 @@ npx a aussi deux défauts propres à un daemon : `@latest` interroge le registre
 - `npx` avec `-y` et `-p` (plusieurs `-p` possibles), et `uvx` avec `--from` et `--with`, ainsi que `uv tool run`.
 - Une forme qu'il ne reconnaît pas (option inconnue, `-c`) se lance telle qu'écrite, wrapper compris, et lève un Problème « lancé avec wrapper ».
 - Les autres lanceurs (`bunx`, `pnpm dlx`, `docker`, `sh -c`, un chemin) se lancent tels qu'écrits. Parser `docker` viendra plus tard.
+- `"command": "node"` se lance tel qu'écrit, mais avec le node géré, téléchargé au premier besoin : sous `systemd --user`, le node de nvm n'est pas dans le `PATH`. L'entrée n'a ni Version par défaut ni ménage du magasin. C'est le cas d'un serveur lancé depuis un clone local, comme coolify en 4.3.1, qui n'est pas publiée sur npm (amendement du 2026-11-24, Format du fichier de config et exemple).
 
 Un binaire dont dépend un serveur s'épingle dans l'entrée quand c'est un paquet, avec la syntaxe `-p` de npx : `-p @heroku/mcp-server@1.2.13 -p heroku@11.12.1 heroku-mcp-server`. Les exécutables de tous les paquets de l'entrée passent en tête du `PATH` du serveur.
 
