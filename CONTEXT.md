@@ -33,7 +33,7 @@ Un serveur MCP dont une seule instance peut servir N Sessions sans fuite d'état
 _Avoid_: stateless server
 
 **Profil**:
-Un sous-ensemble nommé des tools du Gateway, qu'une Session choisit de voir.
+Un ensemble nommé de Serveurs agrégés, dont une Session choisit de voir les tools.
 _Avoid_: tag, groupe
 
 **Profil par défaut**:
