@@ -56,6 +56,10 @@ _Avoid_: Gateway inactif, idle (l'inactivité désigne celle d'un Serveur agrég
 La liste des tools et des instructions d'un Serveur agrégé, que le Gateway garde pour répondre aux Sessions sans le lancer.
 _Avoid_: cache, snapshot
 
+**Nom exposé**:
+Le nom sous lequel une Session voit un tool : `<entrée>_<tool>`, que le Gateway construit à partir du nom de l'entrée et du nom d'origine. Le Gateway route par une table qui relie chaque Nom exposé à son entrée et à son nom d'origine, sans jamais découper le nom.
+_Avoid_: nom namespacé, nom préfixé
+
 **Découverte**:
 Le lancement d'un Serveur agrégé dans le seul but de remplir ou de rafraîchir son Instantané.
 _Avoid_: sonde, probe, préchauffage (le préchauffage lance tous les Serveurs agrégés pour une mesure)
