@@ -17,11 +17,11 @@ Une entrée de config du Gateway : un serveur MCP, tiers ou maison, lancé et ro
 _Avoid_: backend, upstream, downstream
 
 **Serveur maison**:
-Le Serveur agrégé écrit dans ce repo, qui expose les APIs internes à raison d'un Module par API.
+Le serveur MCP écrit dans ce repo, qui expose les APIs internes à raison d'un Module par API. Chaque Module y tourne comme un Serveur agrégé distinct.
 _Avoid_: serveur d'APIs internes, internal-apis
 
 **Module**:
-La partie du Serveur maison qui enveloppe une API interne ; ses tools portent le préfixe `<api>_` et sa config vient des variables `<API>_*`.
+La partie du Serveur maison qui enveloppe une API interne. Il tourne comme un Serveur agrégé à part, dont l'entrée porte son nom ; ses tools portent le préfixe `<api>_` et sa config vient des variables `<API>_*`.
 _Avoid_: plugin, adapter, connecteur
 
 **API interne**:
