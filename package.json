@@ -55,7 +55,8 @@
     "test:integration": "bun run --filter '*' test:integration",
     "test:e2e": "bun run build && bun run --filter @umcp/e2e test",
     "test:e2e:cgroup": "bun run build && sudo systemd-run --pipe --wait --collect --uid=$(id -u) --gid=$(id -g) --setenv=PATH=\"$PATH\" --setenv=HOME=\"$HOME\" --working-directory=$PWD -p Delegate=yes -p DelegateSubgroup=gateway \"$(command -v bun)\" run --filter @umcp/e2e test:cgroup",
-    "build": "bun run --filter @umcp/cli build"
+    "build": "bun run --filter @umcp/cli build",
+    "dev": "bun tools/dev.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
