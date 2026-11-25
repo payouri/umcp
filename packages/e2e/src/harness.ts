@@ -44,6 +44,13 @@ export interface RunningBinary {
 export interface StartOptions {
   /** The `mcpServers` of the Config the binary starts with. */
   mcpServers?: Record<string, unknown>;
+  /**
+   * The whole Config file, as text, in place of `mcpServers`. Its servers are
+   * not checked at start: the caller decides what it expects of them.
+   */
+  configText?: string;
+  /** The binary's `PATH`, in place of the test's own. */
+  path?: string;
 }
 
 async function freePort(): Promise<number> {
@@ -65,13 +72,14 @@ export async function startBinary(
   await mkdir(join(dir, 'universal-mcp'));
   await writeFile(
     join(dir, 'universal-mcp', 'config.jsonc'),
-    JSON.stringify({ mcpServers: options.mcpServers ?? {} }),
+    options.configText ??
+      JSON.stringify({ mcpServers: options.mcpServers ?? {} }),
   );
 
   const port = await freePort();
   const child: ChildProcess = spawn(umcpBin(), ['serve', '--port', `${port}`], {
     env: {
-      PATH: process.env.PATH,
+      PATH: options.path ?? process.env.PATH,
       HOME: process.env.HOME,
       XDG_CONFIG_HOME: dir,
       UMCP_TOKEN: TOKEN,

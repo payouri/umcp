@@ -12,6 +12,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@hono/zod-openapi": "catalog:"
+    "@hono/zod-openapi": "catalog:",
+    "jsonc-parser": "catalog:"
   }
 }

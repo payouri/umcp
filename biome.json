@@ -85,6 +85,10 @@
           }
         }
       }
+    },
+    {
+      "includes": ["examples/**"],
+      "formatter": { "enabled": false }
     }
   ],
   "files": {

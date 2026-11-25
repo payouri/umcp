@@ -30,6 +30,7 @@
       },
       "devDependencies": {
         "@hono/zod-openapi": "catalog:",
+        "jsonc-parser": "catalog:",
       },
     },
     "packages/e2e": {

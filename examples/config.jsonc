@@ -1,0 +1,90 @@
+{
+  "$schema": "./config.schema.json",
+
+  // Réglages rechargés à chaud. Absents, ils prennent leur valeur par défaut :
+  // "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info" },
+
+  "profiles": {
+    "dev": ["mongo", "mongo-write", "heroku"],
+    "observability": ["coolify", "grafana"]
+  },
+
+  // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
+  "defaultVersions": {
+    "npm": { "mongodb-mcp-server": "3.2.2" }
+  },
+
+  "mcpServers": {
+    // Lecture seule sur les 4 clusters.
+    "mongo": {
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server"],
+      "callTimeout": "15m", // les aggregate dépassent les 5 min par défaut
+      "env": {
+        "MDB_MCP_READ_ONLY": "true",
+        "MDB_MCP_DISABLED_TOOLS": "connect",
+        "MDB_MCP_CONNECTION_STRINGS": {
+          "main": "${secret:mongo/main}",
+          "staging": "${secret:mongo/staging}",
+          "analytics": "${secret:mongo/analytics}",
+          "archive": "${secret:mongo/archive}"
+        }
+      }
+    },
+
+    // Écriture seulement. Aucune connexion ouverte en écriture au départ.
+    // delete reste coupé tant que le relais d'elicitation n'est pas testé (V1.2).
+    "mongo-write": {
+      "disabled": true,
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server"],
+      "env": {
+        "MDB_MCP_READ_ONLY": "false",
+        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs",
+        "MDB_MCP_CONNECTION_STRINGS": {}
+      }
+    },
+
+    // Le CLI heroku >= 11 est épinglé dans l'entrée (le 10.17 du poste n'a pas `repl`).
+    "heroku": {
+      "command": "npx",
+      "args": ["-y", "-p", "@heroku/mcp-server@1.2.13", "-p", "heroku@11.12.1", "heroku-mcp-server"],
+      "env": { "HEROKU_API_KEY": "${secret:heroku/HEROKU_API_KEY}" }
+    },
+
+    // Clone local en 4.3.1 : npm n'a que la 4.1.1, en retard sur l'API coolify.
+    "coolify": {
+      "command": "node",
+      "args": ["${HOME}/.local/share/coolify-mcp-server/build/index.js"],
+      "env": {
+        "COOLIFY_BASE_URL": "https://coolify.example.net",
+        "COOLIFY_TOKEN": "${secret:coolify/COOLIFY_TOKEN}"
+      }
+    },
+
+    // docker se lance tel qu'écrit : memoryMax ne l'atteint pas, d'où -m.
+    "grafana": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm", "-m", "256m",
+        "-e", "GRAFANA_URL", "-e", "GRAFANA_API_KEY",
+        "mcp/grafana@sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014",
+        "-t", "stdio"
+      ],
+      "env": {
+        "GRAFANA_URL": "https://grafana.example.net",
+        "GRAFANA_API_KEY": "${secret:grafana/GRAFANA_API_KEY}"
+      }
+    },
+
+    // Serveur maison : le binaire du Gateway se relance lui-même, un Module par entrée.
+    "fs": {
+      "command": "umcp",
+      "args": ["modules", "fs"],
+      "env": {
+        "FS_BASE_URL": "https://fs.example.net",
+        "FS_API_KEY": "${secret:fs/FS_API_KEY}"
+      }
+    }
+  }
+}
