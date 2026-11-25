@@ -1208,7 +1208,7 @@ Pas de plist ni de Dockerfile dans ce spec, seulement les écarts à la V1 :
 
 ## 15. Jalons (livrable 6)
 
-Huit jalons : V0, V1, puis V1.1 à V1.6. Les V1.x ont chacune leur milestone sur GitHub. **La V2 du brief disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
+Neuf jalons : V0, V1, puis V1.1 à V1.7. Les V1.x ont chacune leur milestone sur GitHub. **La V2 du brief disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
 
 ### 15.1 V0 : tracer bullet
 
@@ -1336,6 +1336,10 @@ Refonte globale de l'identité visuelle de l'UI et personnalisation des composan
 ### 15.8 V1.6 : repo public
 
 Un repo public pour partager le projet, après le scrubbing des données sensibles et personnelles. Le contenu détaillé et la recette restent à écrire.
+
+### 15.9 V1.7 : portabilité
+
+Portabilité du Gateway, via Docker ou une alternative. Le Dockerfile et le compose de la V1.1 en sont un point de départ. Le contenu détaillé et la recette restent à écrire.
 
 ## 16. Mesure de la RAM (livrable 7)
 
