@@ -43,7 +43,7 @@ describe('logger', () => {
   test('keeps every line parseable after its prefix', () => {
     const { log, lines } = capture();
     log.info('e', { text: 'a\nb"c' });
-    const record = JSON.parse((lines[0] ?? '').slice(3));
+    const record = JSON.parse((lines[0] ?? '').slice(3)) as { text: string };
     expect(record.text).toBe('a\nb"c');
   });
 

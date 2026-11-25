@@ -40,7 +40,7 @@
       "args": ["-y", "mongodb-mcp-server"],
       "env": {
         "MDB_MCP_READ_ONLY": "false",
-        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs",
+        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs,atlas-local-create-deployment",
         "MDB_MCP_CONNECTION_STRINGS": {}
       }
     },

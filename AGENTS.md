@@ -1,4 +1,62 @@
+<!--
+Date de l'audit : 2026-11-25
+À relire quand une commande du repo, une couche de test ou un chemin de la section « Où vont les choses » change.
+-->
+
 # universal-mcp
+
+Gateway MCP local : un seul process lance les serveurs MCP partageables et les expose en HTTP à toutes les Sessions Claude Code. Le vocabulaire est dans `CONTEXT.md`, l'architecture dans `docs/spec.md`, les décisions dans `docs/adr/`, et les règles que les outils ne tranchent pas dans `CODING_STANDARDS.md`.
+
+## Limites
+
+**Toujours**
+
+- Lancer la porte de fin (section « Avant de dire fini ») avant de dire qu'une tâche est finie.
+- Garder le diff au périmètre de l'issue (`CODING_STANDARDS.md`, section 1).
+
+**Demander d'abord**
+
+- Ajouter une dépendance. Elle entre au catalog, en version exacte.
+- Modifier `.github/workflows/`, `biome.json`, `.oxlintrc.json`, `bunfig.toml`, ou un ADR de `docs/adr/`.
+- Modifier ce qui fait tenir le lint et la porte : `tools/lint/`, `tools/check-lint-directives.ts`, `tools/check-workspace.ts`, et les scripts `lint`, `check` et `test:unit` de `package.json`.
+- Modifier les hooks Claude Code : `.claude/settings.json` et `tools/claude-hook.*`.
+
+**Jamais**
+
+- Ajouter une exception de lint pour faire passer un fichier. La revue la refuse, et les messages d'erreur de `biome.json` le disent.
+- Écrire `mock.module` dans un test. Le lint échoue (`tools/lint/no-mock-module.grit`, branché dans `biome.json`). `bun test` tourne dans un seul process : un faux posé par `mock.module` fuit dans les fichiers suivants.
+- Pousser sur `main`. Aucun outil local ne l'empêche. La CI tourne sur le push, donc après coup, et le travail sort de la revue.
+
+## Commandes
+
+Bun doit être la 1.4.4, celle de `~/.bun/bin`. Avant tout, `export PATH="$HOME/.bun/bin:$PATH"`. Dans un worktree neuf, lancer `bun install` avant le reste.
+
+Du plus étroit au plus large :
+
+1. Un fichier de test : `bun test packages/gateway/src/paths.test.ts`. Le retour est immédiat pendant qu'on écrit le test. Le preload de version s'applique aussi.
+2. Un paquet : `bun run --filter @umcp/contracts test:unit`. Il lance les tests d'un seul paquet, avec son preload. Il attrape les erreurs de résolution d'imports sans attendre la suite complète.
+3. Lint : `bun run lint`. Biome, avec le format et les règles de Bun confiné, puis oxlint sur les règles typées.
+4. Typecheck : `bun run typecheck`. C'est le seul garde-fou des types (voir les pièges).
+5. Build : `bun run build`. Il produit `dist/umcp` par `tools/build.ts`. Il ne vérifie pas les types.
+
+Les couches de test complètes sont `bun run test:unit`, `bun run test:integration` et `bun run test:e2e`. L'e2e reconstruit le binaire avant de tourner.
+
+## Pièges
+
+- **Le Bun du système est trop ancien.** `/usr/bin/bun`, installé par le paquet de la distribution, est en 1.3.5. Le preload `tools/check-bun-version.ts` compare la version du process à celle de `packageManager` et échoue sur tout écart. La 1.4.4 se trouve dans `~/.bun/bin`, qui n'est pas dans le PATH des shells non interactifs.
+- **`bun test` et `bun build --compile` ne vérifient pas les types.** Un fichier contenant `const x: number = 'a'` passe `bun test`. Seul `bun run typecheck` le refuse.
+- **Sous Bun, `child.stdin` ne lève jamais `EPIPE`.** Un enfant qui s'arrête se détecte par sa promesse `exited` (`docs/spec.md`, section 9.2). Ne pas écrire de gestion d'`EPIPE` : elle ne se déclenchera pas.
+- **`bun test` lance tous les fichiers dans un seul process.** Un état global ou un module remplacé dans un test reste en place pour les suivants. Les faux passent par l'interface `Platform` (`docs/spec.md`, section 3.6).
+- **Avec le linker isolé, une dépendance absente du `package.json` du paquet ne se résout pas.** Un `import { z } from 'zod'` dans `packages/platform` échoue tant que ce paquet ne déclare pas `zod`, même si un autre paquet l'installe. Ajouter la dépendance au paquet qui l'importe.
+
+## Où vont les choses
+
+Classé par tâche ; le détail des dossiers est dans `docs/spec.md`, section 3.3.
+
+- **Nouveau tool d'un Module** : un fichier par tool dans `packages/modules/src/<module>/tools/`. Les schémas de réponse sont dans `<module>/schemas.ts`, en ne déclarant que les champs lus. Le Module se déclare dans `packages/modules/src/registry.ts`. Le Module `fs` est le pilote (`docs/spec.md`, section 12).
+- **Nouvelle route d'admin** : la route et son schéma d'abord, dans `packages/contracts/src/api/<domaine>.ts`, exportés par `packages/contracts/src/index.ts`. Puis l'implémentation dans `packages/gateway/src/api/`, par `app.openapi(route, handler)`. L'UI et `e2e` appellent la route par le client typé de `contracts`.
+- **Nouvel appel à Bun** (serve, spawn, systemd-creds, fichiers) : une méthode de l'interface `Platform` dans `packages/platform/src/platform.ts`, son implémentation dans `packages/platform/src/bun/`, et son faux dans `packages/platform/src/fake/`. Hors de `platform`, Biome refuse `Bun` et les imports `bun:*`, sauf `bun:test` dans les tests.
+- **Nouveau test d'intégration** : `packages/<paquet>/test/integration/` pour `gateway`, avec des `XDG_*` temporaires. Le binaire se teste dans `packages/e2e`. Un test unitaire reste à côté du code, en `foo.test.ts`.
 
 ## Agent skills
 
@@ -13,3 +71,20 @@ The five canonical defaults, plus `epic` for parent issues. See `docs/agents/tri
 ### Domain docs
 
 Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Standards de code
+
+`CODING_STANDARDS.md` liste les règles que Biome, oxlint, `tsc` et les tests ne tranchent pas. Lire sa section concernée avant d'écrire un module, un test ou un journal.
+
+## Avant de dire fini
+
+```
+bun run check
+```
+
+Le script `check` de `package.json` lance `lint`, `typecheck` puis `test:unit`. C'est aussi lui que le hook d'arrêt de `.claude/settings.json` exécute : une étape ajoutée à la porte va dans ce script. Le hook ne bloque qu'une fois par tour : après une correction faite sur son retour, il laisse s'arrêter sans relancer la porte. Relancer `bun run check` soi-même avant de dire fini.
+
+Puis la couche que le changement touche :
+
+- `bun run test:integration` pour un changement dans `gateway` ou dans un test d'intégration.
+- `bun run test:e2e` pour un changement dans `cli`, `ui`, `tools/build.ts` ou le comportement du binaire.

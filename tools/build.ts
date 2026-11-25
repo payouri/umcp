@@ -23,6 +23,6 @@ const result = await Bun.build({
 });
 
 if (!result.success) {
-  for (const log of result.logs) console.error(log);
+  for (const log of result.logs) process.stderr.write(`${String(log)}\n`);
   process.exit(1);
 }

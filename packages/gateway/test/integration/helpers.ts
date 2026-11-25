@@ -63,7 +63,9 @@ export async function startHarness(
     platform,
     rawLines,
     get logs() {
-      return rawLines.map((line) => JSON.parse(line.slice(3)));
+      return rawLines.map(
+        (line) => JSON.parse(line.slice(3)) as Record<string, unknown>,
+      );
     },
     async connect(options) {
       const client = new Client(

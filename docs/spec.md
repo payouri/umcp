@@ -109,8 +109,8 @@ Le nom de l'entrée sert de préfixe aux tools (section 5.3) : la règle « pas 
 ```
 package.json            workspaces, catalog, overrides zod, packageManager bun@1.4.4, scripts test:* et build
 bunfig.toml             linker isolated, exact, minimumReleaseAge, plugin tailwind, preload de test
-biome.json              format et lint, dont la règle qui confine Bun (3.5)
-.oxlintrc.json          règles typées seules
+biome.json              format et lint, avec les règles maison du 4.3, dont celle qui confine Bun (3.5)
+.oxlintrc.json          règles TypeScript typées, plus ban-ts-comment (4.3)
 tsconfig.base.json      strict, verbatimModuleSyntax
 bun.lock
 .github/workflows/ci.yml   un job par couche : lint, unit, integration, e2e, e2e cgroup
@@ -119,8 +119,15 @@ tools/measure/measure.py     le script de mesure de la RAM, sert à la recette
 tools/check-bun-version.ts   preload de test : échoue si Bun.version diffère de l'épingle
 tools/build.ts               le build du binaire, par Bun.build avec le plugin Tailwind (3.5)
 tools/tailwind-version.ts    vérifie que le catalog épingle le Tailwind du plugin (4.4)
+tools/check-workspace.ts     vérifie les dépendances entre paquets contre le tableau ci-dessous (test unitaire)
+tools/check-lint-directives.ts  étape de lint : refuse une suppression oxlint sans raison (4.3)
+tools/lint/no-mock-module.grit  plugin GritQL de Biome qui interdit mock.module (4.3)
+tools/claude-hook.ts         hooks Claude Code : biome check sur le fichier édité, porte de fin à l'arrêt
+tools/claude-hook.sh         lance claude-hook.ts avec le Bun de ~/.bun, depuis la racine du projet
+.claude/settings.json   branche ces hooks, facultatifs : la CI reste la porte
 docs/spec.md  docs/adr/  docs/branchement.md
 CONTEXT.md  CLAUDE.md  AGENTS.md
+CODING_STANDARDS.md     les règles de code qu'aucun outil ne tranche, lues par /code-review
 dist/umcp               sortie du build --compile, ignorée par git
 
 packages/
@@ -181,7 +188,7 @@ Les paquets sont à plat sous `packages/`. On n'en crée que là où une fronti�
 
 | Paquet | Dépend de |
 | --- | --- |
-| `cli` | `gateway`, `platform`, `modules`, `ui` (import HTML) |
+| `cli` | `gateway`, `platform`, `modules`, `ui` (import HTML), `contracts` (client des sous-commandes d'admin) |
 | `gateway` | `contracts`, `platform` (type seul), `modules` (`registry`) |
 | `ui` | `contracts` |
 | `e2e` | `contracts` |
@@ -264,7 +271,7 @@ Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
 
 - **Tests** : `bun test` partout, UI comprise, avec happy-dom et Testing Library, sans vitest ni mode navigateur.
 - **Front** : React, bundlé par Bun, sans Vite. Le serveur importe `index.html` ; en dev, `Bun.serve` le sert avec le rechargement à chaud ; en prod, `--compile` embarque le JS et le CSS (*full-stack executable*). Détail de l'UI : section 11.
-- **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. oxlint tourne en `--type-aware` (via `oxlint-tsgolint`), limité aux règles TypeScript typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre. Ses autres catégories sont coupées, et les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier.
+- **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. Biome porte aussi les règles maison : le confinement de Bun (3.5), `any`, `console` (le logger est la seule sortie, section 13), `export default`, `hono/client` dans `ui`, et le plugin GritQL `tools/lint/no-mock-module.grit`. oxlint tourne en `--type-aware` (via `oxlint-tsgolint`). Toutes ses catégories sont coupées et ses règles s'activent une à une, toutes dans le plugin `typescript`. La plupart sont typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. Une seule règle syntaxique s'y ajoute, `ban-ts-comment`, qui interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance Biome avec `--error-on-warnings`, donc un avertissement le fait échouer, puis oxlint et `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `biome.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
 - **HTTP** : Hono. `/mcp` est servi par `createMcpHandler` de `@modelcontextprotocol/server`, monté tel quel avec `app.all`, sans adaptateur Hono. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
 - **Validation** : zod 4.6.7, en une seule copie forcée par `overrides` à la racine. Le SDK v2 accepte `^4.2.0`.
 - **Typage** : `typescript` 7 (le compilateur natif), qui ne sert qu'à `tsc --noEmit`.
@@ -539,7 +546,7 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
       "args": ["-y", "mongodb-mcp-server"],
       "env": {
         "MDB_MCP_READ_ONLY": "false",
-        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs",
+        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs,atlas-local-create-deployment",
         "MDB_MCP_CONNECTION_STRINGS": {}
       }
     },
@@ -592,7 +599,7 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
 Notes sur l'exemple :
 
 - **`mongo` et `mongo-write`** sont deux Serveurs agrégés du même paquet, qui partagent sa Version par défaut. `mongo` porte les quatre connexions en lecture seule et coupe `connect` (et donc `disconnect`) par l'option native du serveur. `mongo-write` n'expose que les tools d'écriture (`create`, `update`) et `list-connections`, pour que la Session voie quelles connexions acceptent l'écriture. **Ouvrir une connexion en écriture**, c'est ajouter sa ligne `${secret:mongo/<nom>}` dans `mongo-write` et réactiver l'entrée ; la refermer, c'est la retirer. Aucun Profil ne filtre par cluster.
-- **`MDB_MCP_DISABLED_TOOLS` de `mongo-write`** : il n'existe pas de catégorie « metadata sauf `list-connections` », d'où la liste nommée. **À vérifier au V0** contre la 3.2.2.
+- **`MDB_MCP_DISABLED_TOOLS` de `mongo-write`** : il n'existe pas de catégorie « metadata sauf `list-connections` », d'où la liste nommée. Vérifiée au V0 contre la 3.2.2 : `atlas-local-create-deployment` passait au travers, d'où son nom en fin de liste.
 - **`coolify`** : `"command": "node"` prend le node géré par le Gateway (section 8.1). `${HOME}` est expansé depuis l'env transmis (section 8.6).
 - **`grafana`** : `mcp/grafana` ne publie pas de label de version, d'où l'épingle par digest (révision `76ed7db`, image du 2026-07-08). docker reçoit `GRAFANA_URL` et `GRAFANA_API_KEY` par `-e VAR` sans valeur, depuis l'env que le Gateway lui donne.
 - **`fs`** et **`react-render-profile`** ne sont dans aucun Profil projet : on les atteint par `/mcp` ou `/mcp/all`. *Précision du spec* : react-render-profile, Serveur partageable relevé par la carte, n'a pas d'entrée dans l'exemple ; il s'ajoute à la bascule comme les autres.

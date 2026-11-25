@@ -30,7 +30,7 @@
           "level": "error",
           "options": {
             "deniedGlobals": {
-              "Bun": "Les API Bun sont confinees dans packages/platform."
+              "Bun": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
             }
           }
         },
@@ -38,14 +38,25 @@
           "level": "error",
           "options": {
             "paths": {
-              "bun": "Les API Bun sont confinees dans packages/platform."
+              "bun": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
             },
             "patterns": [
               {
                 "group": ["bun:*"],
-                "message": "Les modules bun:* sont confines dans packages/platform."
+                "message": "Les modules bun:* sont confines dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
               }
             ]
+          }
+        },
+        "noDefaultExport": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noTsIgnore": "error",
+        "noConsole": {
+          "level": "error",
+          "options": {
+            "allow": []
           }
         }
       }
@@ -64,6 +75,30 @@
       }
     },
     {
+      "includes": ["packages/ui/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "bun": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue.",
+                  "hono/client": "L'UI appelle l'API par le client type de @umcp/contracts, pas par hono/client. Une exception ajoutee dans la config ne passera pas la revue."
+                },
+                "patterns": [
+                  {
+                    "group": ["bun:*"],
+                    "message": "Les modules bun:* sont confines dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["**/*.test.ts", "**/*.test.tsx"],
       "linter": {
         "rules": {
@@ -72,12 +107,36 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "bun": "Les API Bun sont confinees dans packages/platform."
+                  "bun": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
                 },
                 "patterns": [
                   {
                     "group": ["bun:*", "!bun:test"],
-                    "message": "Seul bun:test est permis dans les tests."
+                    "message": "Seul bun:test est permis dans les tests, le reste passe par l'interface Platform. Une exception ajoutee dans la config ne passera pas la revue."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/ui/**/*.test.ts", "packages/ui/**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "bun": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue.",
+                  "hono/client": "L'UI appelle l'API par le client type de @umcp/contracts, pas par hono/client. Une exception ajoutee dans la config ne passera pas la revue."
+                },
+                "patterns": [
+                  {
+                    "group": ["bun:*", "!bun:test"],
+                    "message": "Seul bun:test est permis dans les tests, le reste passe par l'interface Platform. Une exception ajoutee dans la config ne passera pas la revue."
                   }
                 ]
               }
@@ -88,10 +147,13 @@
     },
     {
       "includes": ["examples/**"],
-      "formatter": { "enabled": false }
+      "formatter": {
+        "enabled": false
+      }
     }
   ],
   "files": {
     "includes": ["**", "!docs", "!dist", "!bun.lock"]
-  }
+  },
+  "plugins": ["./tools/lint/no-mock-module.grit"]
 }
