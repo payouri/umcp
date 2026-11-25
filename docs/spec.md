@@ -1,0 +1,1364 @@
+# Spec du scaffold : Gateway MCP universel
+
+Ce document répond au brief. Il donne l'état final de chaque décision, avec assez de détail pour qu'une session d'implémentation le découpe en tickets et code le V0 puis la V1 sans rien trancher de nouveau.
+
+## Comment le lire
+
+- **Vocabulaire** : les termes du domaine (Gateway, Session, Serveur agrégé, Profil, Instantané, Coffre, Jeton…) sont définis dans [`CONTEXT.md`](../CONTEXT.md). Ce document les emploie dans ce sens et ne les redéfinit pas.
+- **Motifs** : le pourquoi des quatre choix structurants est dans les ADR de [`docs/adr/`](adr/). Ici, on ne garde que la règle.
+- **Historique** : le document donne l'état après tous les amendements des décisions successives. Il n'a pas besoin d'autre source pour coder. Les options écartées les plus lourdes sont résumées dans les ADR.
+- **« À vérifier au V0 »** marque une hypothèse technique qu'aucun essai n'a encore confirmée. Toutes sont regroupées dans le jalon V0 (section 15.1), avec leur repli.
+- **« Laissé à l'implémentation »** marque un détail que la carte n'a pas tranché parce qu'il ne change aucun comportement visible. La session d'implémentation le choisit librement.
+- **Langue** : la doc et l'UI sont en français, le code en anglais. La table de correspondance est en section 3.4.
+
+### Livrables du brief
+
+| Livrable | Section |
+| --- | --- |
+| 1. Recommandation : construire ou adopter | [2](#2-construire-le-gateway-livrable-1) et [ADR 0001](adr/0001-construire-le-gateway.md) |
+| 2. Arborescence du repo | [3](#3-arborescence-du-repo-livrable-2) |
+| 3. Stack et dépendances épinglées | [4](#4-stack-et-dépendances-livrable-3) et [ADR 0002](adr/0002-typescript-sur-bun.md) |
+| 4. Format du fichier de config et exemple | [6](#6-la-config-livrable-4) |
+| 5. Déploiement local et `claude mcp add` | [14](#14-déploiement-local-livrable-5) |
+| 6. Jalons | [15](#15-jalons-livrable-6) |
+| 7. Mesure de la RAM avant et après | [16](#16-mesure-de-la-ram-livrable-7) |
+| 8. Questions ouvertes pour le mainteneur | [17](#17-questions-ouvertes-pour-le-mainteneur-livrable-8) |
+
+Les sections 5 et 7 à 13 décrivent le comportement du Gateway : protocole, Profils, lancement, supervision, Coffre, API, UI, Serveur maison et logs.
+
+## 1. Objectif, critères et périmètre
+
+Une Session Claude Code ouverte en plus ne relance plus aucun process MCP. Un daemon local, le Gateway, lance une seule fois chaque Serveur partageable et expose ses tools sur un endpoint streamable HTTP.
+
+### 1.1 Critères de succès
+
+Les cinq critères du brief, tels que la carte les a reformulés. La recette de la V1 (section 15.2) les prouve un par un.
+
+1. **Une seule entrée MCP HTTP, et aucun Serveur partageable en stdio.** Les Sessions n'ont que l'entrée `umcp`, ni dans `~/.claude.json` ni dans les `.mcp.json` des projets. Les Serveurs par session (chrome-devtools, shadcn) restent en stdio dans chaque Session : ils sortent du critère.
+2. **Chaque Serveur agrégé tourne au plus une fois**, quel que soit le nombre de Sessions.
+3. **La RAM reste stable entre 1 et 5 Sessions**, mesurée sur les Serveurs agrégés seulement :
+   - le MainPID du Gateway au repos pèse au plus **100 Mio de PSS**, au démarrage comme au retour au repos ;
+   - une Session de plus coûte au plus **10 Mio** à la cgroup de l'unit, Serveurs agrégés préchauffés ;
+   - après 1 h à N = 5, le MainPID n'a pas pris plus de **10 Mio**.
+
+   Méthode et seuils : section 16.
+4. **Ajouter un Serveur agrégé ne demande aucune modification de config côté client.** Il apparaît dans le Profil `all`, dans `/mcp` tant qu'aucun Profil par défaut n'est actif, et dans chaque Profil qui l'inclut. Modifier le contenu d'un Profil ou changer le Profil par défaut se fait aussi côté Gateway seulement. Seul le choix du Profil d'un projet touche le client, une fois par projet. Les Sessions déjà ouvertes reçoivent le changement par `list_changed`, **au mieux** : il n'est garanti qu'à la Session suivante, ou après un Reconnect dans `/mcp` (trois limites de Claude Code, voir section 5.4).
+5. **Le Gateway démarre seul et redémarre après un crash** : à l'ouverture de session par défaut, au boot avec `umcp install --at-boot`, et `Restart=on-failure` le relance.
+
+### 1.2 Périmètre de la V1
+
+- **Plateforme** : Linux avec `systemd --user`. launchd et Docker arrivent en V1.1 (section 14.8).
+- **Inclus** : le Gateway, son UI d'administration, le Serveur maison avec un Module pilote (`fs`), le service systemd, la doc de branchement.
+- **Le Gateway agrège des tools et des instructions, rien d'autre.** Il n'annonce aux Sessions ni resources ni prompts, donc pas de `resources.subscribe`. Aucun serveur du parc n'en dépend, et les ajouter plus tard ne casse aucune Config.
+
+### 1.3 Hors périmètre
+
+- **Serveurs par session** (chrome-devtools, shadcn) : ils gardent un état propre à une Session ou à un dossier, et restent en stdio.
+- **latitude** : MCP distant, à brancher en HTTP direct dans Claude Code (ce qui supprime `mcp-remote`). Le Gateway n'agrège que du stdio.
+- **Multi-utilisateur, RBAC, exposition sur Internet.** Le service écoute sur `127.0.0.1` seulement.
+- **Les APIs internes au-delà de la pilote** : elles s'ajouteront comme Modules, sans décision d'architecture.
+- **Les gains rapides sans Gateway** (installation sans wrapper `npm exec`, retrait du `mongodb-mcp-server` 1.10 du scope user) : une action ponctuelle hors de ce projet. Le « avant » reste la baseline mesurée.
+- **Flux SSE et notifications bureau ou push de l'UI** : un effort futur.
+- **Une version publique de l'outil** : un effort futur, qui nettoiera la Config d'exemple. Celle de ce spec porte des noms d'exemple.
+
+## 2. Construire le Gateway (livrable 1)
+
+**On construit le Gateway, UI comprise.** On reprend les idées des gateways existants, pas leur code : ni NOTICE ni stack héritée. La recommandation argumentée d'une page est l'[ADR 0001](adr/0001-construire-le-gateway.md).
+
+En bref : sur 11 gateways étudiés, aucun ne remplit le critère clé du brief, une UI qui gère les serveurs et des credentials chiffrés au repos, jamais réaffichés. MCPHub 1.2.2, le plus proche, demanderait un fork profond pour les secrets, sur un upstream qui modifie près de 200 fichiers par semaine, et pèse 156 Mio au repos contre 57 pour un serveur Bun nu. Il n'y a pas d'intérim MCPHub.
+
+L'ADR liste les comportements de MCPHub à reproduire et ses pièges à éviter. Ce spec couvre chacun d'eux :
+
+| Comportement ou piège | Section |
+| --- | --- |
+| Un client partagé par Serveur agrégé, appels concurrents compris | 5.2 |
+| Un Instantané persistant qui sert `tools/list` sans lancer les serveurs | 9.6 |
+| Le chemin `2026-07-28` sans état, qui survit à un redémarrage | 5.2 |
+| Coupure immédiate des flux `subscriptions/listen` à l'arrêt | 9.5 |
+| Piège : la fin d'un process stdio non détectée | 9.2 |
+| Piège : tout l'env du Gateway transmis aux serveurs | 8.5 |
+| Piège : `$VAR` expansé dans `args` sans échappement | 8.6 |
+| Piège : `/health` qui confond un serveur endormi et un serveur crashé | 9.7, 9.8 |
+| Piège : un Profil inconnu servi en 200 avec 0 tool | 7.2 |
+| Piège : les instructions des serveurs non relayées | 7.4 |
+
+## 3. Arborescence du repo (livrable 2)
+
+### 3.1 Noms
+
+- Le binaire s'appelle **`umcp`**, comme l'entrée documentée côté client (les tools y apparaissent en `mcp__umcp__…`).
+  - `umcp serve --port <n>` lance le Gateway. C'est la commande d'`ExecStart=`.
+  - `umcp modules <module>` lance un Module du Serveur maison en stdio.
+  - `umcp install` et `umcp uninstall` installent et retirent le service (section 14.4).
+  - `umcp` seul affiche l'aide.
+- L'unit s'appelle `umcp.service`, les paquets internes `@umcp/*`.
+- Les dossiers XDG et la credential systemd gardent le nom long : `universal-mcp/`, `universal-mcp-key`.
+
+### 3.2 Un Serveur agrégé par Module
+
+`umcp modules <module>` ne lance qu'un Module. Chaque Module a sa propre entrée dans la Config, qui porte son nom :
+
+```jsonc
+"fs": { "command": "umcp", "args": ["modules", "fs"], "env": { … } }
+```
+
+Le nom de l'entrée sert de préfixe aux tools (section 5.3) : la règle « pas de double préfixe » ne tient que si l'entrée porte le nom du Module. Le Gateway sait aussi quel Module une entrée lance, donc quelles variables `<API>_*` vérifier avant le lancement (`config_missing`). Chaque Module a son propre lazy-load, sa propre inactivité et ses propres crashs. Le coût est d'un process par Module actif, qui partage les pages du binaire avec le Gateway.
+
+### 3.3 Arborescence
+
+```
+package.json            workspaces, catalog, overrides zod, packageManager bun@1.4.4, scripts test:* et build
+bunfig.toml             linker isolated, exact, minimumReleaseAge, plugin tailwind, preload de test
+biome.json              format et lint, dont la règle qui confine Bun (3.5)
+.oxlintrc.json          règles typées seules
+tsconfig.base.json      strict, verbatimModuleSyntax
+bun.lock
+.github/workflows/ci.yml   un job par couche : lint, unit, integration, e2e, e2e cgroup
+examples/config.jsonc   la Config d'exemple (6.10), validée par un test contre le schéma
+tools/measure/measure.py     le script de mesure de la RAM, sert à la recette
+tools/check-bun-version.ts   preload de test : échoue si Bun.version diffère de l'épingle
+docs/spec.md  docs/adr/  docs/branchement.md
+CONTEXT.md  CLAUDE.md  AGENTS.md
+dist/umcp               sortie du build --compile, ignorée par git
+
+packages/
+  cli/
+    src/main.ts           lit la sous-commande, route, affiche l'aide sinon
+    src/commands/serve.ts     --port, --log-payloads, --log-format ; construit la plateforme,
+                              appelle createGateway, puis platform.serve
+    src/commands/modules.ts   <module> ; démarre ce Module en stdio
+    src/commands/install.ts   installation et mise à jour du service (14.4)
+    src/commands/install/umcp.service   l'unit, importée en texte et embarquée dans le binaire
+    src/commands/uninstall.ts
+  gateway/
+    src/gateway.ts        createGateway(deps) : assemble le Gateway
+    src/paths.ts          chemins XDG (config, state, data)
+    src/log/              logger maison, masquage compris (13)
+    src/http/             app Hono, middleware Host/Origin et bearer, /health, redirection / → /ui/
+    src/api/              implémentation des routes /api/, ETag / If-Match, /api/state, préchauffer, arrêter tout
+    src/mcp/              /mcp et /mcp/<profil> : Sessions, Profils, table des Noms exposés,
+                          assemblage des instructions, relais (progress, annulation, plus tard elicitation)
+    src/servers/          cycle de vie d'un Serveur agrégé : états, lazy-load, inactivité, backoff,
+                          en échec, Découverte, transport stdio maison
+    src/snapshots/        Instantanés sous $XDG_STATE_HOME
+    src/launch/           parseurs npx, uvx, node, docker ; magasin de paquets ; runtimes téléchargés ;
+                          runtimes.json (versions et SHA-256, fixés par release) ; env transmis ; ${VAR}
+    src/config/           lecture JSONC, rechargement à chaud, écritures feuille par feuille,
+                          config.schema.json écrit au démarrage
+    src/vault/            Coffre (AES-GCM, clé systemd-creds), Secrets, Jetons, sauvegarde .age
+    src/problems/         Problèmes déduits de l'état, Erreurs d'exécution en mémoire
+    test/integration/     un vrai client du SDK MCP contre createGateway, en process
+    test/fixtures/        faux serveurs MCP stdio écrits avec le SDK
+  platform/
+    src/platform.ts       l'interface Platform
+    src/bun/              serve, spawn avec cgroup, repli en groupe de process, appels systemd-creds
+    src/fake/             le faux injecté par les tests
+  contracts/
+    src/config/           schémas zod de la Config, parsing d'un collage mcpServers
+    src/api/              schémas des corps (ServerState, Problem…) et définitions des routes
+    src/client.ts         client typé : call(route, { params, query, body }), réponse validée
+  ui/
+    index.html, styles.css, components.json
+    src/main.tsx, src/app.tsx (routes wouter)
+    src/sections/         servers, profiles, secrets, tokens, backup
+    src/components/ui/    composants shadcn copiés
+    src/lib/
+  modules/
+    src/main.ts           serveur MCP stdio : lit <module> et n'enregistre que lui
+    src/registry.ts       Modules connus (nom → définition), lu par le Gateway pour config_missing
+    src/http/             helper commun : auth, timeout, extraction du code métier, classement des erreurs
+    src/fs/module.ts      préfixe fs_, variables FS_BASE_URL / FS_API_KEY, auth x-api-key
+    src/fs/tools/         un fichier par tool : list-directory.ts, search.ts, list-transfers.ts
+    src/fs/schemas.ts     schémas de réponse écrits à la main, limités aux champs lus
+    src/fs/openapi/       si l'API publie un OpenAPI : snapshot.json et schemas.gen.ts, commités
+    scripts/gen-schemas.ts   régénère schemas.gen.ts depuis le snapshot
+  e2e/                    tests du binaire compilé (UMCP_BIN, par défaut dist/umcp)
+```
+
+Les paquets sont à plat sous `packages/`. On n'en crée que là où une frontière doit tenir : navigateur ou Bun, process distinct, API `Bun.*` confinées. Tous les Modules vivent dans un seul paquet, avec un dossier par Module.
+
+| Paquet | Dépend de |
+| --- | --- |
+| `cli` | `gateway`, `platform`, `modules`, `ui` (import HTML) |
+| `gateway` | `contracts`, `platform` (type seul), `modules` (`registry`) |
+| `ui` | `contracts` |
+| `e2e` | `contracts` |
+| `modules`, `platform`, `contracts` | aucun paquet du repo |
+
+Le logger vit dans `gateway`, et les Modules l'emploient aussi (section 13). *Laissé à l'implémentation* : le logger peut sortir dans un petit paquet partagé si l'import depuis `modules` crée un cycle.
+
+### 3.4 Langue du code
+
+Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en français. La colonne *Avoid* de `CONTEXT.md` ne s'applique qu'à la prose.
+
+| Glossaire | Code |
+| --- | --- |
+| Gateway, Session, Agent, Module, Config, Secret | `gateway`, `session`, `agent`, `module`, `config`, `secret` |
+| Serveur agrégé | `server` |
+| Profil, Profil par défaut | `profile`, `defaultProfile` |
+| Instantané | `snapshot` |
+| Nom exposé | `exposedName` |
+| Découverte | `discovery` |
+| En échec | `failed` |
+| Problème, Erreur d'exécution | `problem`, `runtimeError` |
+| Version par défaut | `defaultVersion` |
+| Coffre | `vault` |
+| Jeton | `token` |
+
+### 3.5 Règles de structure
+
+- **La couche Bun est imposée par Biome.** La configuration pose `noRestrictedGlobals` sur `Bun` et `noRestrictedImports` sur `bun` et `bun:*`, avec deux exceptions par `overrides` : `packages/platform/**`, et `bun:test` dans les `*.test.ts`. La CI échoue sur la règle. Réserver `@types/bun` à `platform` ne suffirait pas, puisque tous les tests importent `bun:test`.
+- **`cli` est la racine de composition.** `gateway` ne connaît que le type `Platform` et reçoit une instance par `createGateway({ platform, … })`. `cli` construit la vraie plateforme, importe `@umcp/ui/index.html` et passe le tout à `platform.serve`. Ni `gateway` ni `platform` ne dépendent de `ui`.
+- **Un seul `main`.** Les sous-commandes sont des fichiers de `commands/`. Une sous-commande future (`init`, `migrate`…) qui agit sur un Gateway lancé passe par l'API d'admin avec le client de `contracts` ; si elle agit hors ligne sur la Config, elle importe `gateway/config`. Les arguments se lisent avec `parseArgs` de `node:util`, sans framework CLI.
+- **`@umcp/contracts` porte tout ce qui traverse le fichier ou le réseau.** Les routes de l'API d'admin y sont des objets au format de `createRoute` (`@hono/zod-openapi`). `gateway` les implémente par `app.openapi(route, handler)`. L'UI, `e2e` et les sous-commandes d'admin appellent l'API par le client typé de `contracts`, qui valide chaque réponse. Le front ne compile pas contre le code du Gateway, et le client RPC `hc` de Hono n'est pas utilisé.
+- **Dev** : `bun packages/cli/src/main.ts serve --port …`. **Build** : `bun build --compile --target=bun-linux-x64 packages/cli/src/main.ts --outfile dist/umcp`.
+
+### 3.6 Tests
+
+- Les tests unitaires sont à côté du code (`foo.test.ts`). L'intégration d'un paquet va dans `packages/<p>/test/`. Les tests du binaire vont dans `packages/e2e`.
+- Chaque couche se lance seule :
+  - dans chaque paquet, `test:unit` = `bun test ./src` et, s'il y a lieu, `test:integration` = `bun test ./test` ;
+  - à la racine, `test:unit` et `test:integration` lancent `bun run --filter '*' <script>` ;
+  - `test:e2e` = `bun run build && bun run --filter @umcp/e2e test`. Le paquet lit `UMCP_BIN`, ce qui permet de tester un binaire déjà construit. Il couvre le smoke test (`/health`, `umcp modules fs`, un appel MCP, l'index de `/ui/` avec sa feuille Tailwind) dans le mode de repli en groupe de process ;
+  - `test:e2e:cgroup` est à part, parce qu'il passe par `sudo systemd-run -p Delegate=yes` ;
+  - `test` lance tout, sauf le mode cgroup.
+- En CI, chaque couche est un job.
+- `bun test` exécute tous les fichiers dans un seul process : les faux s'injectent par la couche `platform`, jamais par `mock.module`.
+- Les tests d'intégration de `gateway` utilisent un `XDG_CONFIG_HOME` (et `XDG_STATE_HOME`, `XDG_DATA_HOME`) temporaire, et un fournisseur de clé par fichier.
+
+Tests imposés par d'autres sections, à ne pas oublier :
+
+| Test | Couche | Section |
+| --- | --- | --- |
+| Client stdio sous Bun (spawn, crash détecté par `exited`, jamais par `EPIPE`) | intégration | 9.2 |
+| Aucun Secret témoin dans la Config, le Coffre, l'état, le journal, `/health`, l'API | intégration | 10.5 |
+| Le schéma de la Config a une description par champ et un défaut par option | unitaire | 6.9 |
+| La Config d'exemple passe le schéma | unitaire | 6.10 |
+| Profil inconnu : 404, et Claude Code ne rejoue pas | intégration | 7.2 |
+| Plafond RAM au repos sur le binaire | e2e (CI) | 16.3 |
+| Isolation cgroup et repli en groupe de process | e2e cgroup / e2e | 9.1 |
+| `progressToken` dans les `tools/call` de Claude Code | e2e avec Claude Code (V0) | 5.5 |
+| Confirmation d'un `drop-collection` sur `mongo-write` dans Claude Code | e2e avec Claude Code (V1.2) | 5.6 |
+
+## 4. Stack et dépendances (livrable 3)
+
+Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
+
+### 4.1 Langage et runtime
+
+- **TypeScript sur Bun ≥ 1.4**, avec le SDK MCP v2 (`@modelcontextprotocol/server` et `/client`) sans surcouche, pour le Gateway comme pour le Serveur maison.
+- **Les API Bun sont confinées dans `packages/platform`** : `Bun.serve`, `Bun.spawn` (avec `cgroup`), et les appels à `systemd-creds`. Tout le reste n'emploie que les API web (`Request`/`Response`, WebCrypto) et les modules `node:` communs aux deux runtimes. Il n'y a ni adaptateur Node ni job CI Node : si un bug Bun bloque, le passage à Node se limite à la couche (`@hono/node-server` remplace l'adaptateur HTTP).
+- **Un seul binaire** `bun build --compile`, qui contient le Gateway, le Serveur maison et l'UI. Le Gateway relance ce binaire (`umcp modules <module>`) pour démarrer un Module ; les deux process partagent les pages du runtime.
+- **Pas d'addon N-API** : sous `--compile`, un addon garde le chemin de la machine de build (oven-sh/bun#48126). Donc pas de SQLite chiffré : le Coffre est un fichier chiffré par WebCrypto (section 10). `bun:sqlite` n'est utilisé nulle part en V1, et `Bun.secrets` ne sert qu'en V1.1 sous macOS.
+- **Risques acceptés** : le segfault HTTP oven-sh/bun#15281, que `Restart=` couvre (un redémarrage ne coûte qu'un appel aux Sessions) ; l'absence d'`EPIPE` sur `child.stdin` (oven-sh/bun#45882), que le superviseur contourne (section 9.2).
+
+### 4.2 Workspaces
+
+- Workspaces Bun, sans Nx ni Turborepo. Les paquets internes sont liés en `workspace:*`, et les tâches se lancent avec `bun run --filter`.
+- `bunfig.toml` : `[install] linker = "isolated"` (pas de dépendance fantôme), `exact = true`, `minimumReleaseAge = 86400`, le plugin `bun-plugin-tailwind`, et le preload de test `tools/check-bun-version.ts`.
+- Aucune étape de build par paquet : chaque paquet exporte ses sources `src/*.ts`, et le seul artefact est le binaire.
+
+### 4.3 Tests, front, lint, HTTP, validation
+
+- **Tests** : `bun test` partout, UI comprise, avec happy-dom et Testing Library, sans vitest ni mode navigateur.
+- **Front** : React, bundlé par Bun, sans Vite. Le serveur importe `index.html` ; en dev, `Bun.serve` le sert avec le rechargement à chaud ; en prod, `--compile` embarque le JS et le CSS (*full-stack executable*). Détail de l'UI : section 11.
+- **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. oxlint tourne en `--type-aware` (via `oxlint-tsgolint`), limité aux règles TypeScript typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre. Ses autres catégories sont coupées, et les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier.
+- **HTTP** : Hono, avec `@modelcontextprotocol/hono` pour `/mcp`. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
+- **Validation** : zod 4.6.7, en une seule copie forcée par `overrides` à la racine. Le SDK v2 accepte `^4.2.0`.
+- **Typage** : `typescript` 7 (le compilateur natif), qui ne sert qu'à `tsc --noEmit`.
+
+### 4.4 Versions épinglées
+
+Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
+
+| Rôle | Paquet | Version |
+| --- | --- | --- |
+| Runtime | `bun` / `@types/bun` | 1.4.4 / 1.4.4 |
+| SDK MCP | `@modelcontextprotocol/server`, `/client` | 2.4.0 |
+| | `@modelcontextprotocol/hono` | 2.0.2 |
+| HTTP | `hono` | 4.13.17 |
+| | `@hono/zod-validator` | 0.9.1 |
+| | `@hono/zod-openapi` | 1.6.3 |
+| Validation | `zod` | 4.6.7 |
+| Config JSONC | `jsonc-parser` | 3.3.1 |
+| Sauvegarde | `age-encryption` | *à épingler au V0* (dernière version de plus d'un jour) |
+| UI | `react`, `react-dom` | 19.3.1 |
+| | `@types/react`, `@types/react-dom` | 19.3.0 |
+| État serveur | `@tanstack/react-query` | 5.107.1 |
+| Routage du front | `wouter` | 3.13.0 |
+| Styles | `tailwindcss` / `bun-plugin-tailwind` | 4.3.5 / 0.1.2 |
+| Composants | `radix-ui` | 1.8.1 |
+| | `shadcn` (CLI, en dev seulement) | 4.23.0 |
+| Utilitaires | `class-variance-authority` / `clsx` / `tailwind-merge` / `tw-animate-css` | 0.7.1 / 2.1.1 / 3.7.0 / 1.4.0 |
+| Icônes, toasts | `lucide-react` / `sonner` | 1.70.0 / 2.0.8 |
+| Types | `typescript` | 7.0.2 |
+| Lint et format | `@biomejs/biome` | 2.6.6 |
+| | `oxlint` / `oxlint-tsgolint` | 1.92.0 / 7.0.2006 |
+| Tests de l'UI | `happy-dom`, `@happy-dom/global-registrator` | 21.0.4 |
+| | `@testing-library/react` / `/dom` | 16.3.3 / 10.4.2 |
+
+Les runtimes que le Gateway télécharge pour les Serveurs agrégés (node avec npm, uv) ont leurs versions et leurs SHA-256 fixés dans `packages/gateway/src/launch/runtimes.json`, à chaque release (section 8.4).
+
+### 4.5 Où chaque version s'épingle
+
+- **Bun** : `"packageManager": "bun@1.4.4"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Sur le poste, le Bun du système (paquet de la distribution, 1.3.5) est trop ancien : on installe la 1.4.4 avec le script officiel, dans `~/.bun`. Le preload de test échoue si `Bun.version` diffère de l'épingle.
+- **Paquets npm** : à l'exact dans `workspaces.catalog` du `package.json` racine ; les paquets du repo y renvoient par `catalog:`. L'`overrides` force zod.
+- **`bun.lock`** est commité, et la CI installe avec `bun install --frozen-lockfile`.
+- **Actions GitHub** : épinglées par SHA, avec la version en commentaire.
+
+### 4.6 Montée de version
+
+- Bun monte à la main, par une PR qui change `packageManager` et `@types/bun`. On évite les x.y.0.
+- La porte est la CI habituelle : `bun test` complet, dont l'intégration du client stdio, plus le smoke test du binaire compilé. La même porte vaut pour une montée du SDK MCP, de node ou d'uv.
+
+## 5. Sessions et protocole
+
+Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tirent la conséquence de deux décisions qui se croisent. Ils sont à relire avec le mainteneur.
+
+### 5.1 Écoute, routes et authentification
+
+- Le Gateway écoute sur **`127.0.0.1:7337`**, sans option d'adresse. Le port vient du drapeau `--port` (7337 par défaut). Les clients visent `127.0.0.1`, jamais `localhost`, pour ne pas tenter `::1`. Un port occupé fait sortir le binaire en erreur.
+- Un seul port sert toutes les routes :
+
+  | Route | Rôle |
+  | --- | --- |
+  | `/mcp`, `/mcp/` | Le Profil par défaut, ou tout (section 7.2) |
+  | `/mcp/<profil>` | Un Profil ; `all` expose tout |
+  | `/api/*` | API d'admin (section 11.2) |
+  | `/ui`, `/ui/*` | UI, routage *history* |
+  | `/health` | État machine (section 9.8) |
+  | `/` | Redirection vers `/ui/` |
+
+- **Un middleware global** protège toutes les routes, `/health` compris : la garde `Host`/`Origin` (contre le DNS rebinding : `createMcpHandler` ne l'arme pas), puis le bearer. Seuls les assets de l'UI y échappent ; ce n'est que du code public, sans secret.
+- **Le bearer est un Jeton** (section 10.7). Le Gateway compare l'empreinte SHA-256 du jeton reçu à celles du Coffre. Chaque requête porte ensuite le nom du Jeton, pour les logs et l'UI ; tous les Jetons voient la même chose.
+- Une requête refusée (Jeton inconnu, `Host` ou `Origin` interdit) donne une ligne `warn` dans le journal.
+- *Laissé à l'implémentation* : la liste exacte des `Host` et `Origin` admis, du moment qu'elle se limite au loopback sur le port d'écoute.
+
+### 5.2 Relais vers les Serveurs agrégés
+
+**Côté Sessions.**
+
+- Le Gateway sert les deux révisions du protocole : `2026-07-28`, sans état, que Claude Code négocie par défaut, et `2025-11-25`.
+- Il annonce la capability `tools`, avec `listChanged: true`, et des `instructions` (section 7.4). Rien d'autre : ni resources, ni prompts, ni `resources.subscribe`.
+- Une session HTTP `2025-11-25` ne fait jamais naître ni mourir un process (C10). Claude Code n'envoie pas de `DELETE` : le Gateway purge ces sessions sur inactivité. *Laissé à l'implémentation* : le délai de purge.
+- Un redémarrage du Gateway ne coûte qu'un appel : Claude Code rouvre son flux `subscriptions/listen` en ~1 s (observé dans le spike).
+
+**Côté Serveurs agrégés.**
+
+- **Un client du SDK par instance de Serveur agrégé**, partagé par toutes les Sessions. Les appels concurrents passent sans verrou ni file (C11). Un serveur qui sérialise lui-même, comme la REPL de heroku, se règle par son `callTimeout`.
+- **Réémettre, ne jamais relayer brut** (C1) : chaque requête de Session repart par ce client, qui attribue ses propres ids, et la réponse revient par la pile d'appels de la requête d'origine.
+- **Remapper les `progressToken`** (C2) : le token de la Session n'est jamais transmis au serveur. Le Gateway utilise celui du client SDK et réécrit chaque notification vers la Session d'origine, avec le token d'origine.
+- **Traduire les annulations dans les deux sens** (C3) : d'une Session vers le serveur par l'`AbortSignal` du client ; d'un serveur vers la Session en traduisant l'id, sinon on ignore la notification.
+- **Serveur `2025-11-25`** : l'`initialize` déclare `capabilities: {}` (ni `roots`, ni `sampling`, ni `elicitation`), avec le `clientInfo` du Gateway (C4). Une requête serveur → client reçue quand même obtient une erreur JSON-RPC, sans rien relayer (C5). Ses `notifications/message` vont au journal du Gateway et aux Erreurs d'exécution, jamais aux Sessions (C7). Un `logging/setLevel` d'une Session n'est jamais transmis.
+- **Serveur `2026-07-28`** : le Gateway le sonde par `server/discover`, retombe sur `initialize` sinon, et garde la révision dans l'Instantané (C6). Le `_meta` de chaque requête porte le `logLevel` de la Session.
+  - *Précision du spec* : sans `logLevel` de la Session, le Gateway demande `error`. Un serveur `2026-07-28` n'émet de `notifications/message` que pour une requête qui porte ce champ ; sans lui, les erreurs des Modules (section 12.3) n'atteindraient jamais l'UI.
+  - *Précision du spec* : en V1, le `_meta` ne transmet aucune capability client. La transmission de `elicitation` arrive avec son relais, en V1.2 (section 5.6). `roots` et `sampling` ne sont jamais transmis : un serveur qui en a besoin n'est pas partageable (C13).
+- **Un crash** fait perdre les appels en vol de toutes les Sessions : chacune reçoit une erreur, et le serveur repart selon la supervision (C12, section 9).
+
+### 5.3 Nom exposé
+
+- Le Gateway expose chaque tool sous un **Nom exposé** `<entrée>_<tool>` : `mongo_find`, `mongo-write_insert-many`, `heroku_list_apps`.
+- **Séparateur `_`.** Un nom d'entrée n'en contient jamais (section 6.5), donc le premier `_` marque toujours la frontière. Côté client, `mcp__umcp__mongo_*` couvre `mongo` sans toucher `mongo-write`, ce qui sert aux règles de permission.
+- **Routage par table, jamais par découpage.** Le Gateway tient, depuis les Instantanés, une table qui relie chaque Nom exposé à son entrée et à son nom d'origine. L'appel part vers le Serveur agrégé avec le nom d'origine.
+- **Pas de double préfixe** : si le nom d'origine commence déjà par `<entrée>_`, le Gateway ne préfixe pas. L'entrée `fs` expose `fs_list_directory`, pas `fs_fs_list_directory`. La règle est générique, et se teste sur le nom **d'origine**, avant le remplacement de caractères.
+- **Caractères** : dans la partie tool, tout caractère hors de `[A-Za-z0-9_-]` devient `_` (`admin.tools.list` → `<entrée>_admin_tools_list`). L'API Anthropic refuse le `.`.
+- **Collision** : si deux tools d'une même entrée donnent le même Nom exposé, le Gateway lève un Problème et garde le premier dans l'ordre de l'Instantané.
+- **Longueur** : Claude Code écarte un tool dont `mcp__<serveur>__<tool>` dépasse 128 caractères. Le Gateway compte sur le nom documenté `umcp` : il reste 117 caractères pour le Nom exposé. Au-delà, il lève un Problème qui nomme le tool et propose de raccourcir l'entrée, et il expose le tool tel quel, sans troncature.
+- Le Gateway ne réécrit ni les descriptions ni les instructions des serveurs.
+- Renommer une entrée renomme ses tools : les règles de permission du client (`mcp__umcp__<ancien>_*`) sont à reprendre. La doc de branchement le dit.
+
+### 5.4 `list_changed`
+
+- Le Gateway notifie `notifications/tools/list_changed` à toutes les Sessions dont le Profil expose un serveur touché (C8) : Instantané modifié, entrée ajoutée, retirée ou activée, Profil modifié, Profil par défaut changé.
+- En `2026-07-28`, la notification part sur le flux `subscriptions/listen` de la Session.
+- Le résultat côté Claude Code reste **au mieux**, pour trois limites connues : il n'écoute `list_changed` que si le serveur déclare `tools.listChanged: true` (anthropics/claude-code#66084) ; le schéma d'un tool déjà chargé reste figé (anthropics/claude-code#97369) ; l'écoute se perd après une coupure du flux GET ou un redémarrage du Gateway (anthropics/claude-code#102476).
+
+### 5.5 Délai d'appel et battement de progression
+
+- Le délai d'appel d'une entrée (`callTimeout`, 5 min par défaut) est celui du Gateway. Chaque `notifications/progress` du serveur le relance. À l'échéance, le Gateway envoie `notifications/cancelled` au serveur et renvoie une erreur à la Session, sans redémarrer le serveur (le ping prouve qu'il vit). Une annulation venue de la Session est relayée au serveur.
+- Le client du SDK applique un délai par défaut à chaque requête (60 s en v1, à vérifier en v2) : le Gateway passe toujours le délai explicitement.
+- **Battement** : Claude Code annule un appel HTTP qui reste 5 min sans réponse ni progression (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`). Tant qu'un appel relayé attend sa réponse **et** que le serveur répond au ping, le Gateway envoie toutes les 60 s une `notifications/progress` sur le `progressToken` de la Session, sans faire avancer `progress`. La vraie progression du serveur passe telle quelle.
+- **À vérifier au V0** : Claude Code envoie-t-il un `progressToken` dans ses `tools/call` ? Si non, le battement tombe, et `docs/branchement.md` explique comment relever `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`.
+
+### 5.6 Relais de l'elicitation (V1.2)
+
+- `mongodb-mcp-server` exécute `drop-database`, `drop-collection`, `drop-index` et `delete-many` **sans confirmation** quand son client ne déclare pas l'elicitation. Le client de `mongo-write`, c'est le Gateway.
+- En V1.2, pour les Serveurs agrégés `2026-07-28`, le Gateway relaie l'elicitation sans garder d'état : il transmet dans le `_meta` la capability `elicitation` de la Session, renvoie à la Session le résultat `inputRequired`, et la nouvelle requête, qui porte `inputResponses`, repasse par lui vers le même serveur. Les serveurs `2025-11-25` restent sans capability client.
+- Test (e2e avec Claude Code) : un `drop-collection` sur `mongo-write`, via le Gateway, déclenche la confirmation dans Claude Code. Une fois vert, on retire `delete` des `MDB_MCP_DISABLED_TOOLS` de `mongo-write`.
+
+## 6. La Config (livrable 4)
+
+### 6.1 Fichier
+
+- **JSONC**, lu et écrit avec `jsonc-parser`. Les virgules finales sont acceptées en lecture ; le Gateway n'en écrit jamais. (`Bun.JSONC` ne sait que lire, et perd les commentaires.)
+- **Chemin fixe** : `$XDG_CONFIG_HOME/universal-mcp/config.jsonc`, ou `~/.config/universal-mcp/config.jsonc` si la variable manque. Pas de drapeau `--config` en V1.
+- **Fichier absent** : le Gateway crée `{ "$schema": "./config.schema.json", "mcpServers": {} }`.
+- **La Config fait foi pour tout**, sauf pour les valeurs des Secrets (qu'elle nomme seulement) et pour les réglages de démarrage (le port, `--log-payloads`), passés en drapeaux au binaire. L'UI ne fait que modifier ce fichier et n'en garde aucune copie. L'état d'exécution (Instantanés, état des serveurs) vit sous `$XDG_STATE_HOME` et se reconstruit.
+
+### 6.2 Premier niveau
+
+Toutes les clés sont facultatives.
+
+```jsonc
+{
+  "$schema": "./config.schema.json",
+  "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info" },
+  "defaultProfile": { "name": "dev", "enabled": false },
+  "profiles": { "dev": ["mongo", "mongo-write", "heroku"] },
+  "defaultVersions": { "npm": { "mongodb-mcp-server": "3.2.2" }, "pypi": {} },
+  "mcpServers": { }
+}
+```
+
+- **`settings`** : réglages globaux rechargés à chaud, que vise `PATCH /api/settings`. En V1 :
+  - `idleTimeout` : 10 min par défaut, ou `"never"` (section 9.6) ;
+  - `openapi` : `false` par défaut (section 11.2) ;
+  - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13).
+- **`defaultProfile`** : `{ name, enabled }`. L'objet garde le nom quand l'interrupteur est coupé. Clé absente : pas de Profil par défaut. Un `name` inconnu lève un Problème, et `/mcp` expose tout. `all` est accepté.
+- **`profiles`** : `{ <nom>: [<serveur>…] }` (section 7).
+- **`defaultVersions`** : les Versions par défaut, imbriquées par registre (`npm`, `pypi`), car un même nom peut exister sur les deux. Versions exactes seulement. Le Gateway y écrit à la première résolution de `latest`, et l'UI quand une mise à jour est acceptée (section 8.2).
+- **`mcpServers`** : les entrées (section 6.3).
+
+### 6.3 Entrée
+
+- **Le format `mcpServers`** (`command`, `args`, `env`), plus des options à plat : `idleTimeout`, `startupTimeout`, `callTimeout`, `memoryMax`, `disabled`. Claude Code accepte ces clés sans avertissement ; une entrée de la Config se recolle donc chez lui (`claude mcp add-json` les supprime sans rien dire).
+- **`env`** : `Record<string, string | Record<string, string>>`. Une valeur objet est **plate**, et le Gateway la sérialise en JSON au lancement. Cas d'usage : `MDB_MCP_CONNECTION_STRINGS`, une seule variable qui contient `{nom: uri}`, avec un Secret par connexion. Chaque valeur, à plat ou dans un objet, est soit en clair, soit une référence `${secret:<nom>}` **entière** (section 10.2).
+- **`"type": "stdio"`** est accepté et ignoré. `"http"` et `"sse"` sont des erreurs d'entrée : le Gateway n'agrège que du stdio.
+- **Clés connues de Claude Code** (`timeout`, `alwaysLoad`, `bareElicitationCapability`) : acceptées et ignorées, sans Problème.
+- **Entrée désactivée** : `"disabled": true`. Clé absente : activée. Pour réactiver, `PATCH /api/servers/:name` supprime la clé, il n'écrit pas `false`. Claude Code ignore cette clé : recollée chez lui, l'entrée serait lancée.
+
+### 6.4 Durées, mémoire et valeurs par défaut
+
+- **Durées** : un nombre et une unité (`ms`, `s`, `m`, `h`) : `"60s"`, `"5m"`, `"90m"`. Composés (`"1h30m"`) et nombres nus refusés. `idleTimeout` accepte aussi `"never"`.
+- **`memoryMax`** : syntaxe systemd, en base 1024 (`"512M"`, `"1G"`), recopiée dans `memory.max`.
+- **Défauts** : `idleTimeout` reprend `settings.idleTimeout` ; `startupTimeout` 60 s ; `callTimeout` 5 min ; `memoryMax` sans défaut (pas de limite).
+- **La Config ne contient que les écarts.** L'UI affiche toutes les options avec leur défaut, mais n'écrit que celles qu'on a modifiées. Une entrée suit donc un changement de défaut apporté par une release.
+
+### 6.5 Noms
+
+- **Entrées et Profils** : `^[a-z0-9][a-z0-9-]{0,31}$`. Le nom d'un Profil est un segment d'URL, celui d'une entrée le préfixe de ses tools ; sans `_`, le namespacing reste sans ambiguïté. `all` est réservé aux Profils.
+- **Secrets** : `^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$`. L'UI propose `<serveur>/<VAR>` ; Mongo nomme les siens par connexion (`mongo/main`).
+- **Jetons** : *Précision du spec* : la règle des entrées (`^[a-z0-9][a-z0-9-]{0,31}$`), qui couvre les noms prévus (`claude-code`, `codex`, `ci`, `navigateur`).
+- Un nom collé hors règle est refusé en 422, et l'UI propose une version corrigée.
+
+### 6.6 Validation : le plus petit périmètre possible
+
+- **Erreur de fichier**, qui laisse en service la dernière config valide, en mémoire : JSONC illisible, racine qui n'est pas un objet, `mcpServers` qui n'est pas un objet, Profil nommé `all`. Une alerte est levée dans l'UI, `/health` et le journal, avec la ligne et la colonne.
+- **Clé inconnue**, à tous les niveaux : ignorée, avec un Problème « clé inconnue ». Une Config d'une version plus récente ne rend donc pas un binaire plus ancien inutilisable.
+- **Le reste est écarté au plus petit niveau, avec un Problème** :
+  - un réglage de `settings` invalide prend sa valeur par défaut ;
+  - un Profil invalide (nom hors règle, valeur qui n'est pas une liste) est écarté seul ;
+  - un doublon dans un Profil écrit à la main est dédoublonné (l'API, elle, répond 422) ;
+  - le champ `instructions` d'un Profil, réservé pour la V1.1, est ignoré avec un Problème s'il est écrit à la main, et refusé en 422 par l'API ;
+  - un `defaultProfile` mal formé est traité comme absent ;
+  - une version non exacte dans `defaultVersions` fait écarter sa ligne, et le paquet sera résolu de nouveau ;
+  - une entrée invalide est écartée seule et passe à l'état `invalid` ; tout le reste s'applique.
+- **Erreurs d'entrée** propres au lancement (section 8) : version `@^3` ou `@next`, `${secret:…}` dans `command` ou `args`, `${VAR}` sans `secret:` dans `env`, `type` `http` ou `sse`.
+
+### 6.7 Écriture par l'UI
+
+- **L'UI envoie une opération, jamais un fichier complet** : ajouter, modifier, retirer, activer ou désactiver une entrée ; créer, modifier ou supprimer un Profil ; régler le Profil par défaut ; modifier un réglage ; accepter une mise à jour de version.
+- **Le Gateway l'applique sur le fichier tel qu'il est sur disque** : il relit le fichier, valide le résultat, puis l'écrit d'un coup (fichier temporaire dans le même dossier, `rename`, mode `0600`).
+- **Écritures feuille par feuille** : un `PUT` compare l'ancienne et la nouvelle valeur et applique un `modify()` de `jsonc-parser` par feuille modifiée. Les commentaires survivent, sauf sur les feuilles réellement changées. Supprimer une entrée emporte le commentaire placé juste avant : c'est accepté.
+- **Conflit par entrée** : la lecture d'une entrée ou d'un Profil renvoie son empreinte en `ETag` ; l'écriture la renvoie en `If-Match`. Si l'entrée a changé sur disque, la réponse est **412**, et l'UI recharge l'entrée. Pas de fusion automatique. Tant que l'UI et une édition à la main ne touchent pas la même entrée, il n'y a pas de conflit.
+- **Empreinte** : SHA-256 tronqué de la **forme canonique** (valeur parsée, clés triées). Un reformatage ou un commentaire modifié à la main ne provoque pas de 412.
+- **Une opération qui produirait une entrée invalide est refusée en 422**, avec le chemin et le message de chaque erreur. L'UI n'écrit donc jamais d'entrée invalide ; une entrée `invalid` ne vient que d'une édition à la main.
+- *Laissé à l'implémentation* : l'empreinte de `defaultVersions` (une mise à jour acceptée n'est pas une édition concurrente au sens de l'UI ; un `If-Match` par paquet n'est pas exigé).
+
+### 6.8 Rechargement à chaud
+
+- Le Gateway surveille le **dossier** de la Config (les éditeurs enregistrent souvent par `rename`) et regroupe les écritures rapprochées sur ~200 ms. Les écritures de l'UI passent par le même chemin.
+- **Application d'un changement valide, entrée par entrée** :
+
+  | Changement | Effet |
+  | --- | --- |
+  | Entrée ajoutée | Découverte immédiate en tâche de fond (section 9.6), puis lancée au premier appel |
+  | Entrée modifiée (`command`, `args`, `env` hors valeurs de Secrets, version suivie) | Découverte immédiate ; l'instance en cours se vide (section 9.5) ; les nouveaux appels vont à une nouvelle instance |
+  | Secret référencé remplacé | Pas de Découverte ; l'instance en cours se vide ; le prochain appel lance une nouvelle instance |
+  | Entrée retirée ou désactivée | L'instance se vide, sans nouvelle instance ; un nouvel appel reçoit « tool inconnu » |
+  | Entrée inchangée | Rien |
+  | Options du Gateway seules (`idleTimeout`, `callTimeout`…), Profils, Profil par défaut, `settings` | Appliqués sans rien redémarrer |
+
+  Ensuite, le Gateway notifie `list_changed` (section 5.4), puis fait le ménage du magasin (section 8.4).
+- **Démarrage avec un fichier illisible** : le Gateway démarre quand même, sans aucun Serveur agrégé, avec l'UI, `/health` et l'alerte. Il ne plante pas, ce qui évite une boucle de `Restart=`.
+- *Précision du spec* : une modification des seules options du Gateway (délais, `memoryMax`) n'est pas une « entrée modifiée » au sens du tableau. Les délais s'appliquent aux appels suivants ; `memoryMax` s'applique au prochain démarrage du serveur.
+
+### 6.9 Schéma
+
+- **Le schéma zod de `@umcp/contracts` est la seule source.** Chaque champ porte une description dans `.meta()`, et chaque option facultative déclare sa valeur par défaut. Le formulaire de l'UI, le JSON Schema et l'OpenAPI en tirent leurs textes.
+- **Test unitaire** : il parcourt le schéma et échoue si un champ n'a pas de description, ou si une option facultative n'a pas de défaut déclaré (`memoryMax` mis à part).
+- **JSON Schema pour l'éditeur** : à chaque démarrage, le Gateway écrit `config.schema.json` (par `z.toJSONSchema`) à côté de la Config, que `"$schema": "./config.schema.json"` vise. Il marche hors ligne et suit la version du binaire.
+
+### 6.10 Config d'exemple
+
+C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux serveurs tiers et le Serveur maison) et montre chaque cas : Version par défaut partagée, épingle `-p`, objet dans `env`, entrée désactivée, `node` sur un clone, docker tel qu'écrit, auto-référence du binaire. Les URL sont des marqueurs. Elle vit dans `examples/config.jsonc`, et un test la valide contre le schéma.
+
+```jsonc
+{
+  "$schema": "./config.schema.json",
+
+  // Réglages rechargés à chaud. Absents, ils prennent leur valeur par défaut :
+  // "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info" },
+
+  "profiles": {
+    "dev": ["mongo", "mongo-write", "heroku"],
+    "observability": ["coolify", "grafana"]
+  },
+
+  // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
+  "defaultVersions": {
+    "npm": { "mongodb-mcp-server": "3.2.2" }
+  },
+
+  "mcpServers": {
+    // Lecture seule sur les 4 clusters.
+    "mongo": {
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server"],
+      "callTimeout": "15m", // les aggregate dépassent les 5 min par défaut
+      "env": {
+        "MDB_MCP_READ_ONLY": "true",
+        "MDB_MCP_DISABLED_TOOLS": "connect",
+        "MDB_MCP_CONNECTION_STRINGS": {
+          "main": "${secret:mongo/main}",
+          "staging": "${secret:mongo/staging}",
+          "analytics": "${secret:mongo/analytics}",
+          "archive": "${secret:mongo/archive}"
+        }
+      }
+    },
+
+    // Écriture seulement. Aucune connexion ouverte en écriture au départ.
+    // delete reste coupé tant que le relais d'elicitation n'est pas testé (V1.2).
+    "mongo-write": {
+      "disabled": true,
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server"],
+      "env": {
+        "MDB_MCP_READ_ONLY": "false",
+        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs",
+        "MDB_MCP_CONNECTION_STRINGS": {}
+      }
+    },
+
+    // Le CLI heroku >= 11 est épinglé dans l'entrée (le 10.17 du poste n'a pas `repl`).
+    "heroku": {
+      "command": "npx",
+      "args": ["-y", "-p", "@heroku/mcp-server@1.2.13", "-p", "heroku@11.12.1", "heroku-mcp-server"],
+      "env": { "HEROKU_API_KEY": "${secret:heroku/HEROKU_API_KEY}" }
+    },
+
+    // Clone local en 4.3.1 : npm n'a que la 4.1.1, en retard sur l'API coolify.
+    "coolify": {
+      "command": "node",
+      "args": ["${HOME}/.local/share/coolify-mcp-server/build/index.js"],
+      "env": {
+        "COOLIFY_BASE_URL": "https://coolify.example.net",
+        "COOLIFY_TOKEN": "${secret:coolify/COOLIFY_TOKEN}"
+      }
+    },
+
+    // docker se lance tel qu'écrit : memoryMax ne l'atteint pas, d'où -m.
+    "grafana": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm", "-m", "256m",
+        "-e", "GRAFANA_URL", "-e", "GRAFANA_API_KEY",
+        "mcp/grafana@sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014",
+        "-t", "stdio"
+      ],
+      "env": {
+        "GRAFANA_URL": "https://grafana.example.net",
+        "GRAFANA_API_KEY": "${secret:grafana/GRAFANA_API_KEY}"
+      }
+    },
+
+    // Serveur maison : le binaire du Gateway se relance lui-même, un Module par entrée.
+    "fs": {
+      "command": "umcp",
+      "args": ["modules", "fs"],
+      "env": {
+        "FS_BASE_URL": "https://fs.example.net",
+        "FS_API_KEY": "${secret:fs/FS_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Notes sur l'exemple :
+
+- **`mongo` et `mongo-write`** sont deux Serveurs agrégés du même paquet, qui partagent sa Version par défaut. `mongo` porte les quatre connexions en lecture seule et coupe `connect` (et donc `disconnect`) par l'option native du serveur. `mongo-write` n'expose que les tools d'écriture (`create`, `update`) et `list-connections`, pour que la Session voie quelles connexions acceptent l'écriture. **Ouvrir une connexion en écriture**, c'est ajouter sa ligne `${secret:mongo/<nom>}` dans `mongo-write` et réactiver l'entrée ; la refermer, c'est la retirer. Aucun Profil ne filtre par cluster.
+- **`MDB_MCP_DISABLED_TOOLS` de `mongo-write`** : il n'existe pas de catégorie « metadata sauf `list-connections` », d'où la liste nommée. **À vérifier au V0** contre la 3.2.2.
+- **`coolify`** : `"command": "node"` prend le node géré par le Gateway (section 8.1). `${HOME}` est expansé depuis l'env transmis (section 8.6).
+- **`grafana`** : `mcp/grafana` ne publie pas de label de version, d'où l'épingle par digest (révision `76ed7db`, image du 2026-07-08). docker reçoit `GRAFANA_URL` et `GRAFANA_API_KEY` par `-e VAR` sans valeur, depuis l'env que le Gateway lui donne.
+- **`fs`** et **`react-render-profile`** ne sont dans aucun Profil projet : on les atteint par `/mcp` ou `/mcp/all`. *Précision du spec* : react-render-profile, Serveur partageable relevé par la carte, n'a pas d'entrée dans l'exemple ; il s'ajoute à la bascule comme les autres.
+- **Pas de Profil par défaut** : `/mcp` expose tout. Avec tool search, un tool coûte 10 à 15 tokens de contexte.
+
+## 7. Profils
+
+### 7.1 Composition
+
+- Un Profil est un **ensemble de noms de Serveurs agrégés**. Pas d'exclusion, pas de tags, pas de motifs au tool en V1. L'ordre n'y compte pas, et un nom en double est refusé par l'API (422).
+- Un nouveau Serveur agrégé ne rejoint que `all`, et `/mcp` tant qu'aucun Profil par défaut n'est actif.
+- Chaque Module du Serveur maison est une entrée, donc s'ajoute à un Profil comme n'importe quel serveur.
+- Le Gateway ne masque aucun tool en V1, ni dans un Profil ni par une option de l'entrée. Pour couper un tool d'un serveur qui n'a pas d'option native, il reste la règle `deny` côté client. Un masque côté Gateway arrive en V1.1.
+- Profils livrés dans l'exemple : `dev` (`mongo`, `mongo-write`, `heroku`) et `observability` (`coolify`, `grafana`).
+
+### 7.2 Routes
+
+- `/mcp/<profil>` sert ce Profil. `/mcp/all` expose toujours tous les Serveurs agrégés ; le nom `all` est interdit aux Profils de l'utilisateur.
+- `/mcp` et `/mcp/` servent le Profil par défaut s'il est défini et actif, sinon tout.
+- **Profil inconnu : HTTP 404**, avec un message qui nomme le Profil demandé et liste les Profils existants. Pas de repli sur le défaut ni sur `all`, pas de connexion vide.
+- **À vérifier par le test d'intégration** : Claude Code lit un 404 comme « session inconnue », puis ré-initialise et rejoue l'appel. Sur un `initialize`, ce 404 doit produire un simple échec.
+
+### 7.3 Profil par défaut
+
+- Réglé côté Gateway par `defaultProfile` (`{ name, enabled }`), modifiable dans l'UI par `PUT /api/default-profile`. L'entrée user de Claude Code vise toujours `/mcp` et ne change jamais.
+- La Config d'exemple n'en définit pas.
+
+### 7.4 Instructions
+
+- Le Gateway assemble le champ `instructions` d'un Profil depuis les Instantanés de ses Serveurs agrégés, dans l'ordre des entrées de la Config. Chaque bloc commence par l'en-tête `## <entrée> (tools préfixés <entrée>_)`.
+- **Au-delà de 4 096 caractères** (ce que Claude Code charge), le Gateway lève un Problème sur le Profil et tronque lui-même : il laisse tomber les derniers blocs entiers et finit par une ligne qui signale la coupe.
+- En V1.1, un champ `instructions` du Profil, écrit par `PUT /api/profiles/:name`, remplacera tout le texte assemblé. En V1, ce nom est réservé (section 6.6).
+
+### 7.5 Références cassées et Profil vide
+
+- Un Profil qui cite une entrée absente lève un **Problème**, et reste servi avec les serveurs trouvés.
+- Une entrée désactivée ou En échec ne crée aucun Problème sur le Profil : elle ne fournit simplement aucun tool.
+- Supprimer un Serveur agrégé depuis l'UI le retire des Profils qui le citent, dans la même opération. La confirmation liste ces Profils et prévient quand l'un d'eux se retrouve vide.
+- Un Profil vide est valide et servi, sans Problème.
+
+### 7.6 Choix du Profil côté client
+
+Trois mécanismes, sans code propre dans le Gateway : chacun aboutit à une requête sur `/mcp/<profil>`.
+
+- **V1, documenté dans `docs/branchement.md`** : une entrée `local` du **même nom `umcp`**, qui gagne sur l'entrée user :
+
+  ```sh
+  claude mcp add --scope local --transport http umcp \
+    http://127.0.0.1:7337/mcp/<profil> \
+    --header 'Authorization: Bearer ${UMCP_TOKEN}'
+  ```
+
+  Rien n'est commité, aucune approbation n'est demandée, et l'entrée suit sous-dossiers et worktrees. Coûts : une commande par projet, l'avertissement « Conflicting scopes » permanent, et le header à répéter.
+- **V1.1, doc seulement** : un `.mcp.json` de projet (commité, imposé à l'équipe, approbation par projet), ou une variable dans l'URL de l'entrée user, `/mcp/${UMCP_PROFILE:-}` (elle dépend de l'environnement hérité par VS Code). C'est pour cette dernière que `/mcp/` vaut `/mcp`.
+
+## 8. Lancement des Serveurs agrégés
+
+Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
+
+### 8.1 Lanceurs
+
+- **`npx` et `uvx` sont interprétés, jamais exécutés.** Le Gateway lit le paquet et sa version dans les `args`, installe le paquet une fois dans son magasin, puis lance son exécutable directement, sans wrapper. Formes reconnues en V1 : `npx` avec `-y` et `-p` (plusieurs `-p` possibles), `uvx` avec `--from` et `--with`, et `uv tool run`.
+- **Forme non reconnue** (option npx inconnue, `-c`) : l'entrée se lance telle qu'écrite, wrapper compris, et lève le Problème « lancé avec wrapper ».
+- **`"command": "node"`** se lance tel qu'écrit, mais avec le node géré, téléchargé au premier besoin (sous `systemd --user`, le node de nvm n'est pas dans le `PATH`). Pas de Version par défaut, pas de ménage du magasin. C'est le cas de coolify, lancé depuis un clone.
+- **`"command": "umcp"`** : voir 8.9.
+- **Les autres lanceurs** (`docker`, `bunx`, `pnpm dlx`, `sh -c`, un chemin absolu) se lancent tels qu'écrits.
+- L'entrée garde la forme `mcpServers` dans les deux sens : un bloc copié depuis Claude Code se colle tel quel, et une entrée de la Config se recolle dans Claude Code. Le diagnostic passe par `/health` et le journal : `ps` montre `node …/packages/<paquet>@<version>/…`, pas `npx`.
+
+### 8.2 Versions
+
+- **`pkg@1.2.3`** : l'entrée est épinglée et ne reçoit aucune proposition de mise à jour.
+- **`pkg` ou `pkg@latest`** : l'entrée suit la **Version par défaut** du paquet, dans `defaultVersions` (section 6.2), commune à toutes les entrées qui le citent sans version.
+  - À la première installation, le Gateway résout `latest` et écrit la version dans la Config, par le même chemin d'écriture ciblée que l'UI.
+  - Elle ne bouge plus d'elle-même. Une vérification quotidienne, aussi lançable depuis l'UI, cherche les nouvelles versions, et l'UI propose « mettre à jour 3.2.2 → 3.3.0 ».
+  - Accepter modifie toutes les entrées qui la suivent : Découverte, puis vidage des instances en cours.
+- **Toute autre forme** (`@^3`, `@next`) : erreur d'entrée.
+- *Laissé à l'implémentation* : l'heure de la vérification quotidienne.
+
+### 8.3 Binaires dont dépend un serveur
+
+- Un binaire distribué comme paquet s'épingle **dans l'entrée**, avec la syntaxe `-p` de npx. Les exécutables de tous les paquets de l'entrée passent en tête du `PATH` du serveur. Pour heroku : `-p @heroku/mcp-server@1.2.13 -p heroku@11.12.1 heroku-mcp-server`. Sans CLI ≥ 11 dans son `PATH`, `@heroku/mcp-server` 1.2.13 lance un `heroku repl` qui n'existe pas en 10.17 et boucle, ou passe en silence à `npx -y heroku@latest`.
+- Un binaire qui n'est pas un paquet (docker) reste un prérequis du poste, documenté.
+
+### 8.4 Magasin et runtimes
+
+- **Runtimes** : chaque release du Gateway fixe une version de node (npm inclus) et d'uv, avec leurs SHA-256, dans `runtimes.json`. Le Gateway les télécharge au premier besoin, depuis nodejs.org et les releases GitHub d'uv, vérifie l'empreinte et les range dans `$XDG_DATA_HOME/universal-mcp/runtimes/`. uv installe lui-même un Python géré si un paquet en demande un. node, npm et uv ne sont plus des prérequis du poste.
+- **Paquets** : `$XDG_DATA_HOME/universal-mcp/packages/`, un dossier par paquet et par version, partagé entre les entrées. Installation par `npm install --prefix` ou un venv par paquet, avec les runtimes gérés : le résultat est celui de npx, scripts d'installation compris.
+- **Quand** : à la Découverte d'une entrée nouvelle ou modifiée, ou au lancement si le dossier manque. Une fois installé, un lancement ne touche plus au réseau.
+- **`PATH` du serveur** : le `.bin` des paquets de l'entrée, puis le runtime géré, puis le `PATH` du Gateway. L'`env` de l'entrée peut le redéfinir.
+- **Ménage** : après chaque changement de Config appliqué, le Gateway supprime les paquets et les runtimes que plus rien ne vise.
+- **Réseau sortant** : registre npm, PyPI, nodejs.org et GitHub, pour installer et pour la vérification quotidienne.
+
+### 8.5 Env transmis
+
+- **Base** : la liste blanche du SDK MCP (`getDefaultEnvironment()` : `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `TERM`), plus `LANG` et `XDG_RUNTIME_DIR`, copiées de l'env du Gateway. `PATH` est complété comme en 8.4.
+- **Ensuite, l'`env` de l'entrée**, Secrets résolus, qui peut tout redéfinir.
+- **Rien d'autre** : ni `UMCP_*`, ni `DISPLAY`, ni le reste de l'env du Gateway.
+- **Variable absente de l'entrée** : non transmise. **Référence vers un Secret absent ou vide** : `config_missing`, détecté avant tout lancement (section 9.7).
+
+### 8.6 `${VAR}` dans `command` et `args`
+
+- Le Gateway expanse `${VAR}` et `${VAR:-défaut}` (la syntaxe de Claude Code) **depuis l'env qu'il donne au serveur** (8.5), jamais depuis son propre environnement.
+- Une variable absente de cet env reste littérale, pour que les enveloppes `sh -c` marchent. `$VAR` sans accolades n'est pas expansé.
+- Si `${VAR}` vise une variable dont la valeur vient d'un Secret, le Gateway l'accepte mais lève le Problème « secret dans la ligne de commande » : la valeur est visible dans `ps` et `/proc/<pid>/cmdline`. Elle reste masquée dans toutes les sorties.
+- `${secret:…}` écrit directement dans `command` ou `args` est une erreur d'entrée.
+- Dans `env`, `${VAR}` sans `secret:` rend l'entrée invalide (« référence d'environnement non supportée, utilise `${secret:…}` »).
+
+### 8.7 Échec d'installation ou de lancement
+
+- Une installation, un téléchargement de runtime ou un lancement raté compte comme un **échec au démarrage**, donc comme un crash (section 9.3). La sortie de npm ou d'uv tient lieu de fin de stderr, masquée. Hors ligne, l'installation réessaie au rythme du backoff.
+- Pas de repli sur le node du poste.
+
+### 8.8 docker
+
+- Le Gateway ne parse pas `docker` en V1 : l'entrée se lance telle qu'écrite. L'opérateur y met la limite mémoire (`-m`) et une image fixe. La Version par défaut ne s'applique pas.
+- Le conteneur tourne sous dockerd, hors de la sous-cgroup du serveur : `memoryMax`, `cgroup.kill` et la RAM de `/health` ne l'atteignent pas. La doc le dit.
+- **À vérifier au V0** : le conteneur s'arrête à l'EOF de stdin (`-i` active `StdinOnce`).
+- Le parsing complet de `docker run` arrive en V1.4 (section 15).
+
+### 8.9 Serveur maison
+
+- Son entrée vise le binaire du Gateway par son nom : `"command": "umcp", "args": ["modules", "<module>"]`, avec les variables `<API>_*` du Module dans `env`.
+- Quand `command` vaut son propre nom, le Gateway relance le fichier qui tourne (`process.execPath`), sans chercher dans le `PATH`. En dev, il relance `bun` sur les sources. Le Serveur maison suit donc toujours la version du Gateway.
+
+## 9. Supervision
+
+### 9.1 Arbre de process
+
+- L'unit porte `Delegate=yes` et `DelegateSubgroup=gateway` : le MainPID vit dans la feuille `…/umcp.service/gateway`. Chaque Serveur agrégé vit dans une sous-cgroup sœur `…/umcp.service/srv-<nom>`, posée avant l'exec par `Bun.spawn({ cgroup })`, dans `platform`.
+- Le client SDK passe donc par un **transport stdio maison** bâti sur ce spawn : le `StdioClientTransport` du SDK lance par `child_process`, sans cgroup.
+- **Séquence d'arrêt** d'un serveur : fermer stdin, attendre 2 s ; `SIGTERM` à chaque pid de `cgroup.procs`, attendre 2 s ; `cgroup.kill` ; attendre `populated 0` dans `cgroup.events`, puis `rmdir`.
+- **`KillMode=mixed`** : à un `systemctl stop`, seul le Gateway reçoit `SIGTERM` et applique lui-même la séquence à tous ses serveurs, en parallèle.
+- **Sans délégation** (dev sous `bun`, CI), le Gateway le détecte au démarrage et se replie sur un **groupe de process** (`detached`, puis `kill(-pgid)`). `/health` affiche `isolation: "process-group"`. Après un `SIGKILL` du Gateway dans ce mode, rien ne nettoie : on compte sur l'EOF de stdin. C'est documenté, sans code de nettoyage.
+- La CI teste les deux modes (section 3.6).
+
+### 9.2 Crash
+
+- Un **crash** est une sortie non demandée, même avec le code 0. Il est détecté à la fin de l'enfant direct ou de son stdout, au premier des deux, **jamais à une erreur d'écriture** (pas d'`EPIPE` sous Bun, oven-sh/bun#45882). Dès la détection, le Gateway vide la sous-cgroup.
+- Pas de relance immédiate : c'est le prochain appel qui relance, sous réserve du backoff.
+- Les appels en cours échouent, avec une erreur qui nomme le serveur. **Ils ne sont pas rejoués** : le Gateway ne sait pas si un tool a des effets de bord.
+
+### 9.3 Backoff et En échec
+
+- On compte les crashs consécutifs ; un échec au démarrage compte comme un crash. Le compteur revient à zéro quand une instance a tourné 5 min, ou a été arrêtée normalement.
+- **Backoff** : la relance après le 1er crash est immédiate ; ensuite, délai minimal de 1 s, puis 2, 4, 8, plafonné à 30 s. Un appel qui arrive pendant le délai attend sa fin, puis déclenche la relance.
+- **En échec au 5e crash consécutif** : les appels échouent tout de suite, avec un message qui nomme le serveur, donne la cause et renvoie à l'UI. Le passage lève un Problème et une ligne `error`, avec le code de sortie ou le signal et la fin de stderr masquée. Les crashs précédents n'alertent pas : ils restent visibles dans `/health`.
+- **On ne sort jamais seul de l'état En échec** : il faut « Relancer » dans l'UI, une modification de l'entrée, le remplacement d'un Secret qu'elle référence, ou un redémarrage du Gateway.
+
+### 9.4 Délais
+
+Réglables par entrée (section 6.4) :
+
+- **Démarrage, `startupTimeout` (60 s)** jusqu'à la première réponse. Au-delà, on vide la sous-cgroup et on compte un crash.
+- **Ping MCP toutes les 30 s** tant que le serveur tourne. Après deux pings sans réponse en 10 s, le serveur est déclaré bloqué, arrêté et compté comme crashé. Le ping n'est pas une activité. Ces deux valeurs ne sont pas réglables.
+- **Appel, `callTimeout` (5 min)** : section 5.5.
+
+### 9.5 Arrêt et vidage
+
+- **Entrée modifiée ou Secret remplacé** : l'ancienne instance passe à `stopping`. Elle ne reçoit plus d'appel et termine ceux qu'elle a, chacun borné par son délai d'appel. Les nouveaux appels lancent tout de suite une nouvelle instance ; les deux coexistent le temps du vidage.
+- **Entrée retirée ou désactivée** : le même vidage, sans nouvelle instance.
+- **Arrêt du Gateway** : vidage plafonné à 10 s, puis séquence d'arrêt. Les flux `subscriptions/listen` sont coupés tout de suite. Claude Code rejoue une fois les appels coupés qui portent `readOnlyHint` ou `idempotentHint`.
+- **Arrêt sur inactivité, arrêt général** : aucun appel en cours, rien à vider.
+- **Retour au repos** : arrêter un serveur libère tout ce qui le concerne côté Gateway (client SDK, transport, tampons de stderr). Seul le dernier crash, de taille bornée, survit.
+
+### 9.6 Lazy-load, Instantané et Découverte
+
+- **Lazy-load** : un Serveur agrégé démarre au premier appel et s'arrête après `idleTimeout` (10 min) sans activité, ou jamais avec `"never"`. L'activité, ce sont les requêtes des Sessions vers ce serveur ; le délai court à partir de la fin du dernier appel. Le ping et la Découverte ne comptent pas.
+- **Instantané** : les tools (noms, schémas, annotations), les instructions, la version et la révision du protocole d'un serveur. Il est stocké sous `$XDG_STATE_HOME/universal-mcp/` et survit à un redémarrage. `tools/list` répond depuis les Instantanés, sans lancer de serveur.
+- **Découverte immédiate**, en tâche de fond, pour une entrée nouvelle ou modifiée : le Gateway installe si besoin, lance le serveur, lit ses tools, écrit l'Instantané et notifie `list_changed`. Le serveur s'endort ensuite normalement. Un Secret remplacé ne déclenche pas de Découverte.
+- **Rafraîchissement** à chaque démarrage du serveur et à chaque `notifications/tools/list_changed` qu'il émet. Pas de rafraîchissement périodique.
+- **Découverte en échec** : pas d'Instantané, donc aucun tool de ce serveur, et un Problème « Découverte en échec : aucun tool exposé ». Elle est retentée quand la cause est levée : Config corrigée, Secret saisi, ou « Relancer ».
+- **Changement de format** de l'Instantané à une mise à jour du binaire : tous les Instantanés sont invalidés et redécouverts.
+- *Laissé à l'implémentation* : le format sur disque de l'Instantané (un fichier JSON par entrée suffit) et la façon de marquer sa version de format.
+
+### 9.7 États d'un Serveur agrégé
+
+La valeur machine est en anglais ; le terme français sert dans la doc et l'UI. L'implémentation peut étendre la liste.
+
+| État | Valeur | Sens | Prochain appel |
+| --- | --- | --- | --- |
+| Endormi | `sleeping` | ne tourne pas, rien à signaler | le démarre |
+| Démarrage | `starting` | lancé, attend sa première réponse | attend |
+| Actif | `running` | répond | passe |
+| Arrêt | `stopping` | se vide de ses appels en cours | va à la nouvelle instance s'il y en a une, sinon « tool inconnu » |
+| Crashé | `crashed` | mort sans qu'on le demande, backoff en cours | attend la fin du délai, puis relance |
+| En échec | `failed` | 5 crashs consécutifs | échoue tout de suite |
+| Config manquante | `config_missing` | un Secret référencé est absent ou vide ; jamais lancé | échoue tout de suite |
+| Invalide | `invalid` | entrée rejetée par la validation | aucun tool |
+| Désactivé | `disabled` | `"disabled": true` | aucun tool |
+
+« Bloqué » n'est pas un état : un serveur bloqué passe à `crashed`, et la cause reste visible dans `/health`.
+
+### 9.8 `/health`
+
+- Le bearer est exigé, comme partout : systemd surveille le process, pas une URL.
+- **Toujours HTTP 200** quand le Gateway répond. `status` passe à `degraded` si la Config est en erreur, ou si un serveur est `failed`, `config_missing` ou `invalid`. Une réponse autre que 200 veut dire que le Gateway lui-même ne va pas.
+- **Fin de stderr** : gardée après un crash (50 lignes au plus, masquées), libérée au prochain démarrage réussi. Rien après un arrêt normal.
+- Aucune valeur de Secret, seulement des noms.
+
+```jsonc
+{
+  "status": "degraded",            // ok | degraded
+  "version": "0.1.0",
+  "uptime_s": 86400,
+  "isolation": "cgroup",           // cgroup | process-group
+  "config": { "state": "ok", "loaded_at": "…" },   // ou state: "error" + ligne/colonne
+  "memory": { "gateway_pss_mib": 61, "servers_mib": 412 },
+  "servers": {
+    "mongo": {
+      "state": "running", "since": "…", "pid": 4242,
+      "memory_mib": 180,           // memory.current de sa sous-cgroup (absent en process-group)
+      "in_flight": 1, "idle_timeout": "10m",
+      "tools": 23, "snapshot_at": "…", "protocol": "2025-11-25",
+      "crashes": 0
+    },
+    "heroku": {
+      "state": "failed", "since": "…", "crashes": 5,
+      "last_crash": { "at": "…", "cause": "exit", "code": 0,
+                      "stderr_tail": ["…«secret:heroku/HEROKU_API_KEY»…"] }
+    },
+    "fs": { "state": "config_missing", "missing": ["fs/FS_API_KEY"] }
+  }
+}
+```
+
+### 9.9 Préchauffer et Arrêter tout
+
+Deux routes de l'API d'admin, protégées par le bearer, sans bouton dans l'UI. Elles servent à `measure.py`, qui les appelle avec `curl`, et sont tenues stables.
+
+- **`POST /api/prewarm`** lance tous les Serveurs agrégés lançables (tous sauf `disabled`, `invalid`, `config_missing` et `failed`), et ne répond que quand chacun est `running` ou a échoué. Les serveurs préchauffés **ignorent `idleTimeout` jusqu'à l'arrêt général** : la mesure n'a pas besoin de toucher à la Config.
+- **`POST /api/stop-all`** arrête tout, gracieusement, et ne répond que quand toutes les sous-cgroups sont vides. Il rétablit le délai d'inactivité.
+
+### 9.10 Crash du Gateway
+
+- L'unit porte `Restart=on-failure`, `RestartSec=1s` et la limite de démarrage par défaut de systemd. À la mort du MainPID, systemd vide la cgroup de l'unit : aucun orphelin.
+- Au redémarrage : serveurs endormis, Instantanés relus, Sessions reconnectées en ~1 s, appels en cours perdus.
+- **L'état de supervision n'est pas persisté** (compteurs, En échec, fin de stderr, Erreurs d'exécution, dernière utilisation des Jetons) : un redémarrage du Gateway vaut « Relancer » pour tous.
+
+### 9.11 Limites de ressources
+
+- Aucune limite par défaut.
+- `memoryMax` par entrée s'écrit dans le `memory.max` de la sous-cgroup. Un dépassement tue ce serveur seul et compte comme un crash. En mode groupe de process, le réglage est ignoré et un Problème le signale.
+- Pas de `pids.max`.
+
+## 10. Coffre, Secrets et Jetons
+
+Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
+
+### 10.1 Coffre
+
+- **Ce qu'on protège** : la lecture du disque (sauvegardes, copie du dossier, dotfile commité), l'affichage à l'écran et les logs. Pas un process du même utilisateur : il lit déjà l'env de chaque serveur dans `/proc/<pid>/environ`.
+- **Fichier** : `$XDG_DATA_HOME/universal-mcp/secrets.json`, mode `0600`. Les noms y sont en clair ; chaque valeur est chiffrée en AES-256-GCM (WebCrypto), avec un IV aléatoire, et le nom du Secret comme données associées. Le Coffre garde aussi les empreintes SHA-256 des Jetons.
+- **Clé maître unique**, fournie par `platform` :
+
+  | Contexte | Fournisseur |
+  | --- | --- |
+  | V1, service `systemd --user` | `$CREDENTIALS_DIRECTORY/universal-mcp-key`, rempli par `LoadCredentialEncrypted=` depuis `~/.config/credstore.encrypted/`, scellée par `systemd-creds --user encrypt` (TPM2) |
+  | Dev (`bun` sur les sources) et tests | fichier de clé local |
+  | V1.1, launchd | Keychain via `Bun.secrets` |
+  | V1.1, Docker | secret monté dans le conteneur |
+
+- Le trousseau de l'OS (KWallet) n'est pas utilisé : il dépend du déverrouillage à la connexion, ce qui exclut un démarrage au boot.
+- **Perte de la clé** (TPM réinitialisé, carte mère changée) : il faut ressaisir ou restaurer tous les Secrets. La sauvegarde (10.6) est le filet.
+- **À vérifier au V0** : le chargement par `LoadCredentialEncrypted=`, dans une unit `--user`, d'un credential `--user` scellé par TPM2, sur le poste (systemd 261).
+
+### 10.2 Référencer un Secret
+
+- **Syntaxe** : `"HEROKU_API_KEY": "${secret:heroku/HEROKU_API_KEY}"`. La valeur reste une chaîne, et le préfixe `secret:` la distingue du `${VAR}` de Claude Code.
+- **Seulement comme valeur entière d'une variable d'`env`**, ou d'une clé d'un objet d'`env`. Pas au milieu d'une chaîne : si le secret est une URI qui contient le mot de passe, c'est l'URI entière qui va dans le Coffre. Pour la ligne de commande, voir 8.6.
+- **Un seul espace de noms**. Renommer une entrée ne casse pas la référence ; deux entrées peuvent viser le même Secret.
+- **Résolution** au moment de lancer le serveur, et nulle part ailleurs.
+
+### 10.3 Copier-coller et valeurs en clair
+
+- **Coller dans l'UI**, le chemin normal : l'UI liste chaque variable d'`env` avec une case « secret », précochée quand le nom contient `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASS`, `CREDENTIAL`, `URI`, `CONNECTION_STRING` ou `DSN`. Les valeurs cochées partent dans le Coffre, et le fichier reçoit une référence. Par ce chemin, un secret en clair n'atteint jamais le fichier.
+- **Coller un `${VAR}` dans l'UI** : `${VAR:-défaut}` devient la valeur littérale du défaut (variable retirée si le défaut est vide) ; `${VAR}` sans défaut devient une ligne à remplir, secrète ou non, ou à supprimer.
+- **Une valeur en clair dont le nom ressemble à un secret, écrite à la main**, est acceptée et le serveur tourne. L'UI la masque, lève le Problème « secret probable en clair » et propose « déplacer dans le Coffre » en un clic (`POST /api/secrets/import-plaintext`).
+- **Enveloppes `sh -c` qui chargent un fichier d'env** : acceptées telles quelles. Rapatrier ces secrets fait partie de la bascule (section 15).
+
+### 10.4 Cycle de vie d'un Secret
+
+- **L'API ne fait qu'écrire les valeurs.** En lecture, elle renvoie pour chaque Secret son nom, ses dates de création et de modification, les entrées qui le référencent, et son état : OK, vide ou orphelin. Jamais la valeur, pas même un aperçu.
+- **Remplacer un Secret** compte comme une modification des entrées qui le référencent, sans Découverte (section 6.8). Un serveur En échec qui le référence en sort.
+- **Supprimer un Secret encore référencé** : l'UI liste les entrées concernées et demande confirmation ; elles passent en `config_missing`.
+- **Secret orphelin** : signalé. Quand on retire la dernière entrée qui l'utilisait, l'UI propose de le supprimer.
+
+### 10.5 Masquage
+
+- Avant toute écriture vers l'extérieur, le Gateway remplace chaque valeur du Coffre par `«secret:<nom>»`. Ça vaut pour le stderr des serveurs, les `notifications/message`, les erreurs relayées aux Sessions, le journal, `/health`, l'API et l'UI. Le logger est le seul point de sortie (section 13).
+- **Secret objet** : chaque valeur de l'objet est masquée, ainsi que sa forme JSON complète et sa forme échappée en JSON.
+- **Secret de moins de 8 caractères** : masqué quand même, mais il lève le Problème « Secret trop court pour un masquage fiable ».
+- **Garde-fou en CI** : un test d'intégration enregistre des Secrets témoins et lance un faux serveur qui affiche son env sur stderr et dans une erreur. Il vérifie qu'aucun témoin n'apparaît dans la Config, le Coffre, le dossier d'état, le journal, `/health` ou les réponses de l'API. Seul l'env du process enfant les contient.
+
+### 10.6 Sauvegarde
+
+- **Export** : on saisit une phrase de passe deux fois ; l'UI fait télécharger `umcp-secrets-<date>.age`, qui contient les noms et les valeurs de tous les Secrets. Format age en mode phrase de passe, avec `age-encryption` (l'implémentation JS officielle), embarqué par `--compile`. L'export se relit avec `age -d`, même sans le Gateway. Aucune valeur n'est affichée.
+- **Restauration en deux appels, sans état côté serveur** : `POST /api/backup/inspect` reçoit le fichier et la phrase de passe et renvoie les noms et les conflits, sans valeur ; `POST /api/backup/restore` reçoit le fichier, la phrase de passe et, pour chaque Secret existant, « écraser » ou « garder ».
+- L'export ne contient que les Secrets : la Config se sauvegarde comme n'importe quel fichier.
+- Pas de bouton « révéler », pas de clé de secours affichée.
+
+### 10.7 Jetons
+
+- **Autant de Jetons que voulu**, un par Agent : un nom, l'empreinte SHA-256 de 256 bits aléatoires, gardée dans le Coffre, une date de création et une date de dernière utilisation (en mémoire seulement : après un redémarrage, l'UI affiche « pas encore utilisé depuis le démarrage »).
+- **Affiché une seule fois, à sa création.** Chaque Jeton se révoque à part. `umcp install` crée le premier, `claude-code`.
+- **Le nom sert à attribuer, pas à autoriser** : tous les Jetons voient la même chose, et le Profil reste choisi par l'URL. Restreindre un Jeton relèverait du RBAC, exclu.
+- **Rotation sans coupure** : créer un Jeton, mettre à jour le client, révoquer l'ancien.
+- *Laissé à l'implémentation* : l'encodage du jeton (base64url des 256 bits, éventuellement avec un préfixe lisible).
+
+## 11. API d'admin et UI
+
+### 11.1 Problèmes et Erreurs d'exécution
+
+**Les Problèmes** sont déduits de l'état courant. Ils durent tant que leur cause existe ; il n'y a rien à acquitter. Leur liste complète :
+
+| Problème | Sévérité | Porté par |
+| --- | --- | --- |
+| Fichier de Config illisible (ligne, colonne) | erreur | Config |
+| Entrée `invalid`, avec sa raison | erreur | entrée |
+| `config_missing`, avec les Secrets manquants | erreur | entrée |
+| En échec, avec la cause et la fin de stderr | erreur | entrée |
+| Découverte en échec : aucun tool exposé | erreur | entrée |
+| Clé inconnue | avertissement | Config ou entrée |
+| Réglage, Profil, ligne de `defaultVersions` ou `defaultProfile` écarté | avertissement | Config ou Profil |
+| Profil qui cite une entrée absente | avertissement | Profil |
+| `defaultProfile.name` inconnu | avertissement | Config |
+| Instructions d'un Profil tronquées (> 4 096 caractères) | avertissement | Profil |
+| Collision de Noms exposés | avertissement | entrée |
+| Nom exposé de plus de 117 caractères | avertissement | entrée |
+| Secret probable en clair | avertissement | entrée |
+| Secret dans la ligne de commande | avertissement | entrée |
+| Lancé avec wrapper | avertissement | entrée |
+| `memoryMax` ignoré en mode groupe de process | avertissement | entrée |
+| Secret trop court pour un masquage fiable | avertissement | Secret |
+| Payloads journalisés (`--log-payloads`) | avertissement | Gateway |
+
+*Précision du spec* : la colonne « Sévérité » suit la répartition du ticket UI (erreurs, avertissements) pour les cas qu'il nomme ; les cas ajoutés ensuite sont classés en avertissement, puisque le service continue.
+
+Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui mène à l'entrée, au Profil ou au Secret), en pastille sur la ligne du serveur, et en détail dans sa page.
+
+**Les Erreurs d'exécution** sont des événements datés :
+
+- **Source** : les `notifications/message` de niveau `error` ou plus grave, venues de n'importe quel Serveur agrégé. Les `reason` connus des Modules (`auth_rejected`, `unreachable`, `upstream_error`, `contract_mismatch`) ont un affichage dédié qui nomme le Module.
+- **Stockage** : en mémoire, 50 au plus par serveur, numérotées par une séquence. Non persistées.
+- **Affichage** : « Erreurs récentes » dans la page du serveur ; « dernière erreur il y a … » sur sa ligne ; le nombre d'erreurs **non vues** dans le bandeau. Ouvrir la page du serveur les marque comme vues ; le curseur « vu » est gardé dans `localStorage`.
+- Un crash isolé n'alerte pas : il reste visible par le compteur de crashs.
+- Pas de notification bureau ni push : le message d'erreur que reçoit la Session renvoie déjà à l'UI, et le journal garde tout.
+
+### 11.2 API
+
+- **Sous `/api/`, sans version.** L'UI et l'API sortent du même binaire et partagent les définitions de `contracts`. Seules les routes de mesure sont tenues stables.
+- **`/health` reste le contrat machine.** `/api/state` en dit plus (Problèmes, séquences d'erreurs, `boot_id`, état de la Config) ; les deux sont construits à partir du même état interne.
+- `/api/state` porte un `boot_id`, tiré au hasard au démarrage. Pour chaque serveur, il porte la séquence de sa dernière Erreur d'exécution. *Laissé à l'implémentation* : le reste de sa forme, définie dans `contracts`.
+- **Toute écriture sur une entrée ou un Profil porte un `If-Match`** (section 6.7). 412 sur conflit, 422 sur résultat invalide.
+- **Les noms de Secret contiennent des `/`** : ils sont encodés dans le chemin.
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| `GET` | `/api/whoami` | Nom du Jeton |
+| `GET` | `/api/state` | État que l'UI interroge |
+| `POST` | `/api/servers` | Ajouter une entrée |
+| `GET` / `PUT` / `DELETE` | `/api/servers/:name` | Lire (avec l'`ETag`), modifier, retirer (et retirer des Profils) |
+| `PATCH` | `/api/servers/:name` | Activer ou désactiver |
+| `POST` | `/api/servers/:name/restart` | Relancer, ce qui fait sortir de l'état En échec |
+| `POST` | `/api/servers/:name/stop` | Arrêter |
+| `GET` | `/api/servers/:name/errors?since=` | Erreurs d'exécution |
+| `POST` | `/api/prewarm` | Préchauffer (mesure) |
+| `POST` | `/api/stop-all` | Arrêter tout (mesure) |
+| `GET` / `POST` | `/api/profiles` | Lister, créer |
+| `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer |
+| `PUT` | `/api/default-profile` | Profil par défaut et son interrupteur |
+| `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `logLevel`) |
+| `GET` | `/api/secrets` | Lister, jamais de valeur |
+| `PUT` / `DELETE` | `/api/secrets/:name` | Écrire la valeur, supprimer |
+| `POST` | `/api/secrets/import-plaintext` | « Déplacer dans le Coffre » |
+| `GET` / `POST` | `/api/tokens` | Lister, créer (la valeur n'est rendue qu'une fois) |
+| `DELETE` | `/api/tokens/:name` | Révoquer |
+| `POST` | `/api/backup/export` | Export `.age` |
+| `POST` | `/api/backup/inspect` | Lire un export : noms et conflits |
+| `POST` | `/api/backup/restore` | Restaurer, avec les choix |
+| `GET` | `/api/openapi.json` | Document OpenAPI, s'il est activé |
+
+- *Précision du spec* : deux routes manquent au tableau du ticket UI, alors que l'UI en a besoin pour les versions (section 8.2). Elles prennent la forme `POST /api/versions/check` (vérification à la demande) et `POST /api/versions/:registry/:package` (accepter une mise à jour, avec la version visée dans le corps). De même, `PATCH /api/settings` couvre `idleTimeout` et `logLevel` en plus d'`openapi`.
+- **Document OpenAPI** : généré par `@hono/zod-openapi` à partir des routes de `contracts` ; servi à `GET /api/openapi.json`, derrière le bearer ; 404 quand `settings.openapi` vaut `false` (le défaut). Il couvre `/api/*` et `/health`, pas `/mcp`. Aucune visionneuse embarquée : on importe l'URL dans un outil externe (Bruno, Scalar, Insomnia).
+
+### 11.3 Écrans
+
+L'UI est en français. Les états s'affichent par leur terme français (section 9.7). Cinq sections et un bandeau global des Problèmes :
+
+- **Serveurs**, l'écran d'accueil.
+  - **Liste** : pour chaque Serveur agrégé, l'état, la RAM, le nombre de tools, les appels en cours, le compteur de crashs, la pastille d'un Problème et « dernière erreur il y a … ». Actions par ligne : l'interrupteur activer/désactiver, Relancer, Arrêter.
+  - **Mises à jour des Versions par défaut** : pour chaque paquet dont une version plus récente existe, « mettre à jour 3.2.2 → 3.3.0 ». Accepter modifie toutes les entrées qui suivent cette version. Un bouton lance la vérification à la demande. Une entrée épinglée ne reçoit aucune proposition.
+  - **Ajouter** : collage d'un bloc `mcpServers` (11.4).
+  - **Page de détail** : l'entrée dans son éditeur ; l'Instantané (tools et date de la Découverte, ou « Découverte en échec : aucun tool exposé ») ; le dernier crash, avec la fin de stderr masquée ; les Erreurs d'exécution récentes ; les appels en cours, avec pour chacun le Jeton, le tool et la durée écoulée ; Retirer, avec confirmation (qui liste les Profils touchés).
+- **Profils** : la liste, la création (`all` refusé), la suppression, et le Profil par défaut avec son sélecteur et son interrupteur. L'éditeur de composition est une liste de cases à cocher, une par Serveur agrégé, avec son état (désactivé, En échec) à côté du nom.
+- **Secrets** : la liste (nom, dates, entrées qui le référencent, état), l'écriture d'une valeur, la suppression avec confirmation.
+- **Jetons** : la liste avec la date de dernière utilisation, la création (valeur affichée une fois), la révocation. Révoquer le Jeton que l'UI utilise elle-même demande une confirmation explicite. Cet écran porte aussi l'interrupteur `openapi` et l'URL du document.
+- **Sauvegarde** : export et restauration (section 10.6).
+
+Préchauffer et Arrêter tout n'ont pas de bouton.
+
+### 11.4 Éditeur d'entrée
+
+- **Ajouter** : on colle un bloc JSON, qui pré-remplit un formulaire. On ajuste, puis on enregistre. Le parsing du collage, la conversion des `${VAR}` et la détection des noms qui ressemblent à un secret vivent dans `contracts`, exécutés côté client ; le serveur revalide.
+- **Le formulaire montre toutes les options**, facultatives comprises, avec leur défaut. Il suit le schéma zod partagé.
+- **`env` s'affiche toujours en tableau** : nom, valeur en clair ou référence `${secret:…}` avec l'état du Secret (OK, vide, absent), case « secret », et pour un secret probable en clair l'action « déplacer dans le Coffre ».
+- **Une bascule fait passer le reste de l'entrée du formulaire au JSON brut**, et inversement. `env` n'apparaît jamais dans le JSON : une valeur secrète en cours de saisie ne peut pas y fuir.
+- **Révéler** : l'œil ne révèle que la valeur en cours de saisie. Une fois envoyée, elle n'est jamais renvoyée, et le champ revient vide.
+- **Entrée `invalid`** : elle s'ouvre dans la vue JSON, avec son erreur, et se répare depuis l'UI. Si c'est `env` lui-même qui n'est plus un objet, la réparation se fait à la main dans le fichier.
+- **Collage** : une entrée sans version suit la Version par défaut ; `@^3` ou `@next` est refusé en 422 ; l'UI avertit quand des `${VAR}` figurent dans les `args`.
+- **Un bloc de plusieurs entrées** donne un formulaire par entrée ; « Importer » envoie une opération par entrée, validée à part.
+- **Collision de nom au collage** : pour chacune, on choisit de **remplacer** l'entrée existante (une modification, avec la vérification de conflit) ou de **renommer** l'entrée collée.
+- **Pas de renommage dans l'UI en V1** : on édite le fichier, ou on retire puis réajoute l'entrée.
+
+### 11.5 Accès
+
+- **Le même bearer que les Sessions**, gardé dans `localStorage`. Page de connexion : on colle un Jeton, que vérifie `GET /api/whoami`. Le client de `contracts` l'envoie ensuite en `Authorization: Bearer`. Un 401 ramène à la page de connexion. La déconnexion vide le `localStorage`.
+- **Pas de cookie** : sur `127.0.0.1`, les cookies ne sont pas isolés par port, et fuiraient vers un serveur de dev local. `localStorage` est isolé par origine, port compris.
+- **CSP stricte** (`default-src 'self'`), aucun script tiers.
+- **Premier accès** avec `$UMCP_TOKEN` (le Jeton `claude-code`). La doc conseille de créer ensuite un Jeton `navigateur`.
+
+### 11.6 Front
+
+- **Servi sous `/ui/`, en routage *history*.** `Bun.serve` déclare `"/ui"` et `"/ui/*"` vers l'import HTML ; tout le reste va à `app.fetch`. wouter s'utilise avec `base="/ui"`.
+- **État serveur par TanStack Query**, qui enveloppe le client de `contracts` : `refetchInterval: 2000` sur `/api/state`, pause quand l'onglet est masqué, invalidation après chaque action. Quand `boot_id` change, l'UI remet ses curseurs « vu » à zéro.
+- **Composants** : Tailwind 4 et shadcn/ui (primitives Radix), copiés dans le repo. On utilise les composants `Field` de shadcn, pas `Form` : pas de react-hook-form ni d'autre bibliothèque de formulaire, mais un état contrôlé et les schémas zod partagés. Le thème clair ou sombre suit le système.
+- **À vérifier au V0** :
+  - la route HTML joker et ses assets marchent dans le binaire `--compile` (repli : routage par hash, `useHashLocation`) ;
+  - `bun-plugin-tailwind` s'applique au build `--compile`, pas seulement au serveur de dev ;
+  - les définitions de routes de `contracts` satisfont `RouteConfig` sans faire entrer `@hono/zod-openapi` dans le bundle du front ;
+  - l'import HTML d'un autre paquet (`@umcp/ui/index.html`) marche sous `linker = "isolated"`, en dev comme dans le binaire.
+
+## 12. Serveur maison et Module fs
+
+### 12.1 Structure d'un Module
+
+- Un Module enveloppe une API interne. Il tourne comme un Serveur agrégé à part (`umcp modules <module>`), dont l'entrée porte son nom. Ses tools portent le préfixe `<api>_`, en `snake_case` sur le modèle `<api>_<verbe>_<objet>`.
+- **Config** : par variables d'env `<API>_*`, injectées par le Gateway comme pour n'importe quel serveur. Convention : `<API>_BASE_URL` et `<API>_API_KEY`. Il n'y a qu'un seul chemin de credentials, celui des serveurs tiers.
+- `registry.ts` déclare chaque Module connu (nom, variables requises), lu par le Gateway pour détecter `config_missing` avant le lancement.
+- **Schémas propres** : un Module décrit lui-même, en zod, les entrées et sorties HTTP qu'il consomme, en ne déclarant que les champs qu'il lit, en parsing tolérant. Il ne dépend jamais du code de son API. Si l'API publie un document OpenAPI, ses schémas peuvent en être générés **au build**, jamais à l'exécution : `scripts/gen-schemas.ts` régénère un `schemas.gen.ts` commité, depuis un `snapshot.json` commité. Les `inputSchema` des tools restent écrits à la main.
+- **Sortie façonnée, jamais brute** : les arguments sont validés par l'`inputSchema` ; la réponse est parsée par le schéma du Module, ce qui retire les champs non déclarés ; le tool renvoie un `structuredContent` conforme à un `outputSchema` déclaré, plus un `content` texte qui reprend le même JSON.
+- Le Module ne vérifie pas sa clé au démarrage et ne retente rien.
+
+### 12.2 Helper HTTP commun
+
+Un seul helper fait l'appel et classe l'issue :
+
+| Issue | Résultat |
+| --- | --- |
+| Erreur réseau, DNS, TLS, timeout | `unreachable` |
+| 401 | `auth_rejected` |
+| 5xx | `upstream_error` |
+| Autre 4xx | erreur métier, Session seulement |
+| 2xx hors schéma | `contract_mismatch` |
+| 2xx conforme | donnée typée |
+
+Chaque Module le configure sur trois points : l'auth (nom du header et variable source), l'extraction du code métier d'un 4xx, et le timeout (15 s par défaut). Le helper émet lui-même les notifications d'alerte. Aucun retry.
+
+### 12.3 Codes d'erreur communs
+
+Cinq codes communs à tous les Modules ; seuls les codes métier sont propres à chaque API.
+
+| Situation | Détecté par | Comportement |
+| --- | --- | --- |
+| Variable **absente** de l'entrée | le Gateway | Module désactivé volontairement : variable non transmise, pas d'alerte |
+| Variable déclarée mais vide, ou Secret introuvable | le Gateway, avant tout lancement | `config_missing` : état `config_missing`, Problème |
+| `401` de l'API | le Module | `auth_rejected` |
+| Erreur réseau | le Module | `unreachable` |
+| `5xx` de l'API | le Module | `upstream_error` |
+| 2xx hors schéma | le Module | `contract_mismatch` |
+| Erreur métier (`404`, `drive_ambiguous_path`, `unconfigured`…) | le Module | Session seulement : `isError`, avec le code de l'API recopié tel quel |
+
+Pour `auth_rejected`, `unreachable`, `upstream_error` et `contract_mismatch`, le tool renvoie `isError: true` **et** le Module émet une `notifications/message` de niveau `error`, avec `data: { module, reason }` (plus `tool` pour `contract_mismatch`). Le Gateway en fait une Erreur d'exécution. Le message de `contract_mismatch` nomme le chemin du champ fautif sans recopier la réponse brute ; un champ **ajouté** upstream ne déclenche rien.
+
+### 12.4 Module fs (pilote)
+
+- **API** : une API HTTP de fichiers en lecture seule, exposée derrière un proxy. `FS_BASE_URL` vise `https://<hôte>/api` (nginx retire le préfixe `/api`, donc les routes restent `/fs/:driveId/…` et `/transfer`).
+- **Auth Machine Access** : header `x-api-key` ← `FS_API_KEY`, la clé `API_KEY` du serveur. Statique, sans expiration. Conséquence assumée : le Module voit le Drive `local`, les Linked Drives du `User` de la clé API (pas ceux du compte de l'opérateur), et le client de téléchargement global.
+- **Lecture seule** : tous les tools portent `readOnlyHint: true`.
+- **Code métier** : le champ `code` du body d'un 4xx ; s'il manque (cas de `getTransfers`), `http_<statut>`.
+
+| Tool | Route | Ce qu'il valide |
+| --- | --- | --- |
+| `fs_list_directory` `{ driveId = "local", path }` | `GET /fs/:driveId/list-directory/<path>` | L'encodage d'un `path` qui contient des `/` |
+| `fs_search` `{ driveId = "local", search, fromPath?, limit?, includeDirectories? }` | `search-fs`, entrée dans le body | Une route sans chemin, le cas d'usage agent le plus réaliste |
+| `fs_list_transfers` `{ filter = "all" }` | `GET /transfer` | Une deuxième famille de ressources sous le même préfixe, et la recopie d'un code métier |
+
+- `driveId` est facultatif (`local` par défaut), pour que les tools restent valables quand une auth verra les Linked Drives.
+- Exemple de sortie : `fs_list_directory` renvoie `files` (nom, chemin, type, taille, date de modification), `total` et `page`, et laisse tomber `unreadableCount`, `totalPages` et les métadonnées du front. *Laissé à l'implémentation* : la liste exacte des champs de chaque tool, tranchée en écrivant le Module.
+- L'API ne publie pas d'OpenAPI aujourd'hui : les schémas sont écrits à la main.
+- Les instructions du Module sont écrites par lui. *Laissé à l'implémentation* : leur texte.
+
+## 13. Observabilité
+
+- **Destination et format** : une ligne JSON par événement sur stdout, que systemd transmet à journald. Le niveau passe par le préfixe `<N>` (`<3>` error, `<4>` warn, `<6>` info, `<7>` debug), que journald retire. Lecture : `journalctl --user -u umcp -o cat | jq`. Rétention : celle de journald par défaut. `umcp serve --log-format=pretty` est réservé au dev.
+- **Niveaux** : `error`, `warn`, `info`, `debug`, `info` par défaut, réglé par `settings.logLevel` et rechargé à chaud. Pas de niveau par serveur en V1.
+- **Règle pour classer tout nouvel événement** :
+  - `error` : quelque chose est cassé et attend une action humaine, ou le Gateway ne rend plus un service (crash, serveur En échec, Config illisible, installation ratée, erreur interne) ;
+  - `warn` : le service continue mais il est dégradé, ou une requête a échoué ou a été refusée pour une cause qui ne tient pas à l'appelant (Problème apparu, Erreur d'exécution, entrée écartée, Jeton refusé, `Host`/`Origin` interdit, lignes de stderr abandonnées, `tool.call` en `protocol_error` ou `gateway_error`) ;
+  - `info` : un changement d'état du Gateway ou d'un serveur, ou une action qui modifie quelque chose (démarrage et arrêt avec la raison, Découverte, rechargement, Problème résolu, écriture de l'UI, Secret ou Jeton créé, modifié ou révoqué avec son nom seulement, sauvegarde, version proposée), et chaque `tool.call` en `ok` ou `tool_error`. En usage normal, quelques lignes par minute hors appels ;
+  - `debug` : le trafic qui se répète (polling `/api/state`, `ping`, `tools/list`, `subscriptions/listen`, requêtes HTTP de l'UI et de l'API, `tool.call.start`), et ce qui ne sert qu'à déboguer.
+  - Ni l'ouverture ni la fermeture d'une Session ne sont journalisées.
+- **Appel de tool** : une ligne `tool.call` à la fin de l'appel, avec `ts`, `level`, `event`, `requestId`, `token`, `session` (s'il existe), `profile`, `tool` (Nom exposé), `server`, `durationMs`, `outcome` (`ok`, `tool_error`, `protocol_error`, `gateway_error`), `errorCode` (`timeout`, `server_failed`, `config_missing`, `crashed`, `unknown_tool`, ou un code commun d'un Module), `argsBytes` et `resultBytes`.
+- **Payloads** : par défaut, seule leur taille. `umcp serve --log-payloads` les journalise en `debug`, masqués et tronqués à 4 Kio ; tant qu'il est actif, le Problème « Payloads journalisés » reste levé. L'unit installée ne passe jamais ce drapeau.
+- **Stderr des Serveurs agrégés** : relié par un pipe et réémis à raison d'une ligne de log par ligne, en `info`, avec `server` et `source: "stderr"`, masqué et tronqué à 4 Kio. Limite : 200 lignes par 10 s et par serveur ; au-delà, un `warn` donne le nombre de lignes abandonnées. Une ligne JSON qui porte un `level` (celles des Modules) est réémise avec ses champs et son niveau, plus `server`. La fin de stderr gardée après un crash est un tampon à part.
+- **Masquage** : le logger est le seul point de sortie, et masque chaque valeur du Coffre (section 10.5) avant l'écriture.
+- **Logger** : maison, une centaine de lignes, écriture synchrone sur stdout. Les Modules l'emploient aussi.
+- L'historique des appels reste dans le journal : pas d'écran « Activité » dans l'UI.
+- Un collecteur OTEL est candidat pour une V1.3 (section 15). D'ici là, nos propres noms de champs.
+
+## 14. Déploiement local (livrable 5)
+
+### 14.1 Port
+
+**7337, sur `127.0.0.1`.** Hors de la plage éphémère du noyau (32768 à 60999) et des ports de dev courants (3000, 4317/4318, 5173, 8080, 9090). C'est la valeur par défaut du binaire ; l'unit l'écrit quand même dans `ExecStart=`. Si le port est occupé, le binaire sort en erreur, et la limite de démarrage de systemd coupe la boucle de relance.
+
+### 14.2 Unit
+
+`~/.config/systemd/user/umcp.service`, embarquée dans le binaire (`packages/cli/src/commands/install/umcp.service`) :
+
+```ini
+[Unit]
+Description=Gateway MCP universel
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/umcp serve --port 7337
+LoadCredentialEncrypted=universal-mcp-key
+Delegate=yes
+DelegateSubgroup=gateway
+KillMode=mixed
+Restart=on-failure
+RestartSec=1s
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=default.target
+```
+
+- **`Type=exec`, sans watchdog** : Bun n'a pas de `sd_notify`. Un Gateway figé se voit tout de suite dans les Sessions, et la doc donne `systemctl --user restart umcp`. Le watchdog arrive en V1.2.
+- **`TimeoutStopSec=20s`** : 10 s de vidage, ~4 s pour la séquence d'arrêt menée en parallèle, et une marge.
+- **Ni filet mémoire ni sandboxing en V1** : ils arrivent en V1.2. Pas de capabilities non plus : elles rendraient `smaps_rollup` illisible pour la mesure.
+- **Logs** : stdout et stderr vont à journald (section 13).
+- **Redémarrage** : `Restart=on-failure`, `RestartSec=1s` (section 9.10).
+
+### 14.3 Démarrage
+
+À l'ouverture de session par défaut (`Linger=no`, `WantedBy=default.target`). `umcp install --at-boot` lance `loginctl enable-linger`, qui n'exige pas root pour son propre compte, et le Gateway démarre alors au boot. `uninstall` ne désactive jamais le linger, dont d'autres units peuvent dépendre.
+
+### 14.4 `umcp install` et `umcp uninstall`
+
+`umcp install`, dans l'ordre :
+
+1. copier le binaire dans `~/.local/bin/umcp`, par renommage atomique ;
+2. écrire l'unit ;
+3. générer la clé maître et la sceller dans `~/.config/credstore.encrypted/universal-mcp-key` avec `systemd-creds --user encrypt`, **seulement si elle manque** : la régénérer rendrait le Coffre illisible ;
+4. créer le Jeton `claude-code` s'il manque, l'afficher une seule fois et le ranger selon `--token-to` (14.5) ;
+5. écrire une Config vide si elle manque ;
+6. lancer `claude mcp add` (14.6), sauf avec `--no-claude` ;
+7. `daemon-reload`, puis `enable --now`, ou `restart` si le Gateway tourne déjà.
+
+Relancer `install` sert de mise à jour. `umcp uninstall` arrête et retire l'unit et le binaire, mais garde la Config, le Coffre, la clé et l'état ; `--purge` efface tout, après confirmation. Le binaire sort de `bun run build` dans le repo : pas de paquet (AUR, releases) en V1.
+
+*Précision du spec* : à l'étape 4, `install` écrit l'empreinte du Jeton dans le Coffre, donc a besoin de la clé maître hors du service. Il la déchiffre avec `systemd-creds --user decrypt`, par le fournisseur de `platform`.
+
+### 14.5 Le jeton côté client
+
+L'entrée porte toujours `Authorization: Bearer ${UMCP_TOKEN}` ; Claude Code expanse la variable quelle que soit sa source. `--token-to` choisit où `install` l'écrit :
+
+- `settings` (défaut) : `env.UMCP_TOKEN` dans `~/.claude/settings.json`, sans toucher aux autres clés. Le jeton reste propre à l'Agent, vaut pour tout lancement (VS Code, terminal, SSH) et ne demande pas de reconnexion.
+- `environment.d` : `~/.config/environment.d/50-universal-mcp.conf`, en `0600`. Toute la session graphique en hérite, Codex compris, après une reconnexion.
+- `stdout` : affiché une fois, rien n'est écrit.
+
+Le jeton en clair dans l'entrée de `~/.claude.json` est exclu.
+
+### 14.6 `claude mcp add`
+
+`install` le lance si `claude` est dans le `PATH` et qu'aucune entrée `umcp` n'existe, et l'affiche sinon :
+
+```sh
+claude mcp add --transport http --scope user umcp http://127.0.0.1:7337/mcp \
+  --header 'Authorization: Bearer ${UMCP_TOKEN}'
+```
+
+Les guillemets simples empêchent le shell d'expanser la variable. Un bearer configuré empêche aussi Claude Code de tenter une découverte OAuth sur un 401.
+
+### 14.7 Doc de branchement
+
+`docs/branchement.md` s'écrit avec la V1. Son plan :
+
+1. l'installation et ses drapeaux (`--at-boot`, `--token-to`, `--no-claude`) ;
+2. l'entrée user, et les sources possibles de `UMCP_TOKEN` ;
+3. le choix du Profil par projet : une entrée `local` du même nom `umcp`, vers `/mcp/<profil>` (section 7.6) ;
+4. brancher un autre Agent : créer un Jeton dans l'UI, puis la même entrée avec ce jeton ;
+5. retirer de `~/.claude.json` et des `.mcp.json` les entrées stdio que le Gateway reprend ;
+6. renommer une entrée renomme ses tools : reprendre les règles de permission `mcp__umcp__<entrée>_*` ;
+7. l'exploitation : `systemctl --user status|restart umcp`, `journalctl --user -u umcp -f`, la mise à jour par `install`, `uninstall`, `loginctl enable-linger` ;
+8. docker : prérequis du poste pour les entrées qui le lancent, hors de portée de `memoryMax` et de `/health` (section 8.8) ;
+9. le repli si Claude Code n'envoie pas de `progressToken` : relever `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`.
+
+### 14.8 launchd et Docker (V1.1)
+
+Pas de plist ni de Dockerfile dans ce spec, seulement les écarts à la V1 :
+
+- **launchd** : la clé maître vient du Keychain (`Bun.secrets`) ; l'isolation passe par le groupe de process (déjà le repli de la V1) ; `RunAtLoad` et `KeepAlive`.
+- **Docker** : la clé vient d'un secret monté ; node et uv se téléchargent dans le conteneur ; les entrées lancées par `docker` exigent le socket docker monté, faute de quoi elles sont inutilisables.
+
+## 15. Jalons (livrable 6)
+
+Six jalons : V0, V1, V1.1, V1.2, V1.3 et V1.4. **La V2 du brief disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
+
+### 15.1 V0 : tracer bullet
+
+La V0 traverse toutes les couches en version mince. Ses vérifications tournent contre le vrai binaire et la vraie chaîne de build, que la plupart concernent.
+
+**Contenu**
+
+- Le monorepo avec ses sept paquets (section 3).
+- `umcp serve --port`, compilé par `--compile`, sur `127.0.0.1:7337`, avec la garde `Host`/`Origin` et **un bearer unique lu dans l'env**. Les Jetons nommés arrivent en V1.
+- La Config JSONC lue au démarrage et validée par le zod de `contracts`. Pas de rechargement à chaud, pas d'écriture.
+- Un seul Serveur agrégé, `mongo`, en lecture seule, avec une seule connexion (un cluster de dev si possible). **Provisoire** : le Coffre étant hors V0, l'URI est en clair dans l'`env` de l'entrée ; la Config du poste est en mode 600 et jamais commitée. Le serveur se lance au démarrage du Gateway, tel qu'écrit (`npx -y mongodb-mcp-server@3.2.2`, wrapper compris). Il est relayé sous son Nom exposé, dans les deux révisions du protocole.
+- `/mcp` seul, sans Profils, et un `/health` minimal.
+- Le logger : JSON sur stdout, préfixe `<N>`, ligne `tool.call`. Pas de masquage, faute de Coffre.
+- Une page UI témoin sous `/ui/`, en Tailwind, qui appelle une route de `contracts` et que le binaire embarque.
+- Une unit systemd témoin avec `LoadCredentialEncrypted=`.
+- La CI : unitaires, intégration avec un vrai client MCP, et régression du plafond RAM au repos sur le binaire (section 16.3).
+
+**Vérifications**, chacune avec son repli :
+
+| Vérification | Si elle échoue |
+| --- | --- |
+| Claude Code envoie un `progressToken` dans ses `tools/call` (5.5) | Le battement tombe ; la doc explique `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` |
+| `bun-plugin-tailwind` s'applique au build `--compile` (11.6) | Décision rouverte |
+| La route joker `/ui/*` et ses assets marchent dans le binaire (11.6) | Routage par hash (`useHashLocation`) |
+| `docker run -i` s'arrête à l'EOF de stdin (8.8) | Décision rouverte (la V1.4 couvre `docker kill`) |
+| La liste `MDB_MCP_DISABLED_TOOLS` de `mongo-write` tient contre la 3.2.2 (6.10) | Corriger la liste |
+| Les routes de `contracts` n'amènent pas `@hono/zod-openapi` dans le bundle du front (11.6) | Décision rouverte |
+| L'import de `@umcp/ui/index.html` marche sous `linker = "isolated"`, en dev et dans le binaire (11.6) | Décision rouverte |
+| `LoadCredentialEncrypted=` charge un credential `--user` scellé par TPM2 dans une unit `--user` (10.1) | Décision rouverte (ADR 0003) |
+
+**Hors V0** : Coffre, vraie UI, Profils, supervision (crash, backoff), lazy-load et inactivité, Instantané, rechargement à chaud, interprétation de `npx`/`uvx`, Modules, `install`/`uninstall`, réémission du stderr.
+
+**Recette**
+
+- Une vraie Session Claude Code, branchée en `--scope local` sur un projet de test, appelle un tool à travers le Gateway.
+- Deux Sessions ne lancent qu'un process du serveur.
+- Chaque vérification a un résultat noté : elle passe, son repli s'applique, ou la décision est rouverte.
+- La CI est verte.
+
+La V0 ne remplace rien sur le poste.
+
+### 15.2 V1 : le périmètre
+
+**Contenu** : tout le reste de ce spec. Coffre et Jetons, UI, Profils, supervision, lazy-load et Instantané, rechargement à chaud, interprétation de `npx`/`uvx`, Module fs, `install`/`uninstall`, toute l'observabilité (masquage, réémission du stderr et sa limite, `settings.logLevel`, `--log-payloads` et son Problème, Problème « Secret trop court »), et `docs/branchement.md`.
+
+**Seuil de bascule.** Les tickets de la V1 visent d'abord un état où le Gateway tourne en unit avec le Coffre, la supervision et l'interprétation de `npx`. À partir de là, le poste bascule serveur par serveur. Basculer un serveur, c'est retirer son entrée stdio de `~/.claude.json` ou des `.mcp.json`, saisir ses Secrets dans le Coffre et ajouter son entrée à la Config. Une copie des entrées retirées est gardée pour revenir en arrière.
+
+1. **mongo**, en premier, le plus gros gain. Avec lui :
+   - retirer l'entrée `mongodb-mcp-server@1.10.0` du scope user ;
+   - désactiver le plugin mongodb, et copier ses skills dans `~/.claude/skills/` (licence Apache-2.0), en corrigeant la référence morte `mcp__mongodb__collection-schema` dans `mongodb-schema-design` et `mongodb-natural-language-querying`. Les mises à jour se suivent depuis `mongodb/agent-skills` ;
+   - les 4 `mongo-*` (un par cluster) et leurs enveloppes `sh -c` qui chargent un fichier d'env disparaissent au profit de `mongo`.
+2. **heroku**, avec la migration de `HEROKU_API_KEY`, aujourd'hui en clair dans `~/.claude.json`, vers le Coffre.
+3. **coolify**, puis **grafana** (ses enveloppes `sh -c` qui chargeaient `~/.config/*-mcp/env` disparaissent), puis **fs**.
+4. *Précision du spec* : **react-render-profile**, Serveur partageable, bascule aussi ; son entrée est à ajouter à la Config.
+
+La recette mesure ensuite un poste entièrement basculé, après plusieurs jours d'usage réel.
+
+**Recette** : les cinq critères (section 1.1), chacun avec sa preuve.
+
+1. Une seule entrée HTTP, aucun Serveur partageable en stdio : `claude mcp list` sur le poste, et les `.mcp.json` des projets nettoyés.
+2. Chaque Serveur agrégé tourne une fois : avec 5 Sessions, un seul process par serveur dans la cgroup de l'unit.
+3. RAM stable : la mesure officielle de la section 16, qui vérifie les trois seuils.
+4. Ajouter un serveur ne touche aucune config client : on ajoute une entrée par l'UI ; une Session ouverte la voit par `list_changed`, au mieux, et une nouvelle Session la voit à coup sûr.
+5. Démarrage et redémarrage : l'unit démarre à l'ouverture de session, ou au boot avec `--at-boot`, et systemd relance le Gateway après un `kill -9` du MainPID.
+
+S'y ajoutent l'e2e vert avec Claude Code et `docs/branchement.md` complète.
+
+### 15.3 V1.1
+
+**Contenu** : masque de tools côté Gateway ; champ `instructions` d'un Profil ; artefacts launchd et Docker (plist, Dockerfile, compose) ; doc du `.mcp.json` de projet et de la variable `${UMCP_PROFILE:-}`, sans code de plus.
+
+**Recette**
+
+- Un tool masqué dans un Profil disparaît de son `tools/list`, et un appel à ce tool est refusé.
+- Un `instructions` écrit par `PUT /api/profiles/:name` remplace le texte assemblé.
+- La plist s'installe et le Gateway tourne sur un runner macOS, isolé par groupe de process, avec l'e2e vert.
+- Après `compose up`, une Session Claude Code se connecte et appelle un tool.
+- La doc du `.mcp.json` et de la variable d'env est écrite.
+
+### 15.4 V1.2 : durcissement
+
+**Contenu** : watchdog systemd ; filet `memory.max` de 1 Gio que le Gateway écrit sur sa propre feuille `gateway` (un `MemoryMax=` dans l'unit couvrirait aussi les Serveurs agrégés, et `MemoryHigh=` ralentirait une fuite sans l'arrêter) ; sandboxing de l'unit ; relais de l'elicitation `2026-07-28` et son test (section 5.6), puis réactivation de `delete` sur `mongo-write`. Jusque-là, `delete` reste coupé.
+
+**Recette**
+
+- Un Gateway figé par `SIGSTOP` est relancé par le watchdog.
+- Un dépassement de `memory.max` sur la feuille `gateway` finit en OOM puis en relance, sans toucher aux Serveurs agrégés.
+- Le score de `systemd-analyze security umcp` est noté avant et après le sandboxing, et l'e2e reste vert sous sandbox.
+- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code, puis `delete` est réactivé.
+
+### 15.5 V1.3 : collecteur OTEL (candidat)
+
+Les lignes `tool.call` arrivent à un collecteur OTEL, par une table de correspondance avec nos noms de champs. Le jalon reste à confirmer par le mainteneur (section 17) ; sa recette détaillée s'écrira alors.
+
+### 15.6 V1.4 : docker complet
+
+**Contenu**
+
+- Le Gateway reconnaît `docker run` et parse ses `args`.
+- Il ajoute `-i`, `--rm` et `--name umcp-<entrée>` s'ils manquent. Il arrête le conteneur par `docker kill` à l'arrêt, à l'inactivité ou au crash, et supprime au démarrage les conteneurs `umcp-*` orphelins.
+- `memoryMax` se traduit en `-m`.
+- `/health` lit la RAM du conteneur dans sa cgroup.
+- La Version par défaut s'applique aux images : un tag est résolu en digest et noté dans la Config, et l'UI propose les mises à jour comme pour npm.
+
+docker reste un prérequis du poste.
+
+**Recette**
+
+- L'entrée grafana, sans `-m` dans ses `args`, reçoit son `memoryMax`.
+- Après un `kill -9` du Gateway, aucun conteneur `umcp-*` ne survit au redémarrage.
+- `/health` affiche la RAM du conteneur.
+- Un tag d'image est résolu en digest et noté dans la Config.
+
+## 16. Mesure de la RAM (livrable 7)
+
+### 16.1 Méthode
+
+- **Métrique** : le PSS lu dans `/proc/<pid>/smaps_rollup`, sommé par sous-arbre de process. Le PSS divise chaque page partagée entre les process qui la partagent, donc il s'additionne sans double compte (le RSS le surestime de 72 à 96 % ici). RSS et USS sont publiés comme bornes. L'unité est le **Mio**.
+- **Avant** : le sous-arbre de chaque enfant direct d'un `claude` racine, wrappers `npm exec` et `sh -c` compris. Les shells de l'outil Bash et les enfants de moins de 60 s sont exclus.
+- **Après** : le PSS des process de la cgroup de l'unit (MainPID dans `gateway`, Serveurs agrégés dans `srv-*`), plus les Serveurs par session restants, publiés à part. `memory.current` et `memory.peak` ne servent que de contrôle croisé (ils comptent le page cache et la mémoire noyau).
+- **Protocole** : un dossier de mesure dédié, les autres Sessions fermées, des paliers N = 1 à 5. À chaque palier : attendre au moins 3 min, faire 5 relevés à 30 s d'écart, prendre la médiane, vérifier une dispersion d'au plus 5 %. Environ 25 min par série. L'ouverture des Sessions s'automatise dans tmux ; fermer les autres Sessions et autoriser le lancement reviennent à l'opérateur.
+- **Script** : `tools/measure/measure.py`. Il se lance avec `python3 -I`, n'utilise que la stdlib et ne fait que lire ; il ne lit jamais `environ` et n'écrit jamais d'argv. `--json` archive chaque palier, `--summarize` produit le tableau final. Il appelle `POST /api/prewarm` et `POST /api/stop-all` avec `curl`.
+- **Pendant la mesure**, l'unit n'a ni capabilities ni `MemoryHigh=`/`MemoryMax=` bas.
+
+### 16.2 Baseline (« avant »)
+
+Mesurée sur une machine de dev Linux, 9 sous-arbres MCP stdio par Session :
+
+| Sessions | Process | PSS total (Mio) | dont wrappers `npm exec` |
+| --: | --: | --: | --: |
+| 1 | 18 | 1 392,6 | 48,7 % |
+| 2 | 36 | 2 739,8 | 48,5 % |
+| 3 | 54 | 4 083,9 | 48,4 % |
+| 4 | 72 | 5 412,0 | 48,6 % |
+| 5 | 90 | 6 767,7 | 48,5 % |
+
+Linéaire : +1 344 Mio par Session. Les Serveurs partageables en font 67 %. C'est une mesure « fraîche » : des Sessions ouvertes depuis 1 à 3 h pèsent 6 à 11 % de moins, d'où la même discipline de stabilisation pour l'« après ». Les gains rapides faits hors projet ne changent pas cette référence. Ordre de grandeur attendu après le Gateway : ≈ 2 Gio à N = 5, soit ≈ −70 %.
+
+### 16.3 Seuils (« après »)
+
+| Seuil | Grandeur | Quand |
+| --- | --- | --- |
+| **Plafond au repos : 100 Mio** | PSS du MainPID, état *Gateway au repos*, Config réelle chargée | au palier `apres-N0` (démarrage) et au retour au repos après la série (Sessions fermées, `stop-all`, même stabilisation) |
+| **Coût marginal : 10 Mio** | (PSS(N=5) − PSS(N=1)) / 4 de la cgroup de l'unit, Serveurs agrégés préchauffés | pendant la série |
+| **Dérive : 10 Mio** | MainPID(N=5, +1 h) − MainPID(N=5, frais) | après 1 h sans activité à N = 5 |
+
+- Le plafond est un **critère mesuré, pas une limite noyau** : sous charge, le Gateway le dépasse légitimement.
+- Après 1 h, le PSS de la cgroup entière est publié sans bloquer : la dérive des serveurs (jusqu'à +16 % en 1 à 3 h) n'est pas imputable au Gateway.
+- **Mesure officielle** : `measure.py` sur le poste, avec la Config réelle, à la recette de la V1.
+- **Test de régression en CI**, sur le binaire compilé et la Config d'exemple : PSS au démarrage ; connexion de 5 clients MCP et coût marginal du MainPID ; quelques appels, puis déconnexion et `stop-all` ; PSS au retour au repos. Il échoue si l'un des deux relevés au repos dépasse 100 Mio. Stabilisation raccourcie (~30 s). En CI, rien ne partage les pages du binaire : le PSS y vaut à peu près le RSS, ce qui rend le test plus sévère. La vérification d'1 h n'est pas en CI.
+
+## 17. Questions ouvertes pour le mainteneur (livrable 8)
+
+Aucune ne bloque la V0 ni la V1.
+
+1. **Un token personnel par compte dans l'API de fichiers**, pour que le Module fs voie les Linked Drives du compte de l'opérateur. Du travail dans l'autre repo ; les tools gardent déjà `driveId`.
+2. **Exposer un document OpenAPI depuis l'API de fichiers** (`z.toJSONSchema` sur les contrats existants), dont le Module fs générerait ses schémas au build (section 12.1).
+3. **coolify 4.3.1 sur npm** : demander à wrediam de la publier, ou publier un fork scopé. L'entrée coolify redeviendrait `npx -y coolify-mcp-server@4.3.1`, sans clone local.
+4. **grafana par le binaire `mcp-grafana`** plutôt que docker : il est publié à chaque release et passerait sous la supervision complète (sous-cgroup, `memoryMax`, RAM dans `/health`). La Config d'exemple garde docker, épinglé par digest avec `-m 256m`.
+5. **Signaler en amont à `heroku/heroku-mcp-server`** le seuil de version faux (« ≥ 10.10 » alors que `repl` manque en 10.17) et le garde-fou qui ignore stderr.
+6. **Confirmer ou abandonner le jalon V1.3** (collecteur OTEL).
+
+Les *Précisions du spec* (sections 5.2, 6.5, 6.8, 6.10, 11.1, 11.2, 14.4 et 15.2) sont à relire au même moment : elles tirent la conséquence de décisions de la carte, sans ticket propre.
