@@ -31,7 +31,7 @@ function Witness() {
       <h1 className="text-xl font-semibold">umcp</h1>
       <form onSubmit={check} className="flex flex-col gap-2">
         <label htmlFor="token" className="text-sm">
-          Token
+          Jeton
         </label>
         <input
           id="token"
@@ -44,13 +44,13 @@ function Witness() {
           type="submit"
           className="rounded bg-neutral-900 px-3 py-1 text-white"
         >
-          Check health
+          Vérifier l'état
         </button>
       </form>
       {probe.state === 'ok' && (
         <p role="status">
-          Gateway {probe.health.status}, version {probe.health.version}, up{' '}
-          {probe.health.uptime_s} s
+          Gateway {probe.health.status}, version {probe.health.version}, en
+          service depuis {probe.health.uptime_s} s
         </p>
       )}
       {probe.state === 'error' && <p role="alert">{probe.message}</p>}
@@ -63,7 +63,7 @@ export function App() {
     <Switch>
       <Route path="/" component={Witness} />
       <Route>
-        <main className="p-6">Not found</main>
+        <main className="p-6">Page introuvable</main>
       </Route>
     </Switch>
   );
