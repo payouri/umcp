@@ -14,6 +14,7 @@ import {
   type FakeProgram,
   type RunOptions,
 } from '@umcp/platform';
+import { RELOAD_DEBOUNCE_MS } from '../../src/config/watch.ts';
 import { createGateway, type Gateway, seedToken } from '../../src/index.ts';
 import { createEchoServer } from '../fixtures/echo-server.ts';
 
@@ -155,4 +156,59 @@ export async function startHarness(
       }
     },
   };
+}
+
+/** Where the Gateway stood on its Config before a write: see `untilReloaded`. */
+export interface ConfigMark {
+  /** The `config` object of `/health`, which moves at each read of the file. */
+  status: string;
+  timers: number;
+}
+
+async function configStatus(h: Harness): Promise<string> {
+  const response = await h.gateway.fetch(
+    new Request(`http://127.0.0.1:${PORT}/health`, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    }),
+  );
+  const body = (await response.json()) as { config: unknown };
+  return JSON.stringify(body.config);
+}
+
+/** Taken before a write of the Config, by a test or through the API. */
+export async function markConfig(h: Harness): Promise<ConfigMark> {
+  return { status: await configStatus(h), timers: h.platform.pendingTimers };
+}
+
+/**
+ * Plays the 200 ms of grouping on the fake clock until the Gateway has read
+ * the Config again: `loaded_at` moves for a valid file, `state` for a broken one.
+ *
+ * A new pending timer is not enough on its own. A write makes two fs events,
+ * and under load the second can arrive after the reload: its debounce stays
+ * pending, the next write only replaces it, and the count never grows. After
+ * 200 ms without a new timer, the clock moves anyway.
+ */
+export async function untilReloaded(h: Harness, mark: ConfigMark) {
+  for (let i = 0; i < 500; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (h.platform.pendingTimers <= mark.timers && i < 20) continue;
+    await h.platform.advance(RELOAD_DEBOUNCE_MS);
+    await h.gateway.settled();
+    if ((await configStatus(h)) !== mark.status) return;
+  }
+  throw new Error('the Gateway did not read the Config again');
+}
+
+/** Writes the Config as a person would, then waits until the Gateway has read it. */
+export async function editConfig(
+  h: Harness,
+  config: Record<string, unknown> | string,
+) {
+  const mark = await markConfig(h);
+  await writeFile(
+    join(h.dir, 'universal-mcp', 'config.jsonc'),
+    typeof config === 'string' ? config : JSON.stringify(config),
+  );
+  await untilReloaded(h, mark);
 }

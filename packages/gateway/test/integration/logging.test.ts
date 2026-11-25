@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import type { FakeProgram } from '@umcp/platform';
-import { RELOAD_DEBOUNCE_MS } from '../../src/config/watch.ts';
 import { createEchoServer } from '../fixtures/echo-server.ts';
 import {
+  editConfig,
   type Harness,
   PORT,
   startHarness,
@@ -42,34 +42,6 @@ const request = (method: string, path: string, body?: unknown) =>
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
   );
-
-const configLoadedAt = async () => {
-  const health = (await (await request('GET', '/health')).json()) as {
-    config: { loaded_at?: string };
-  };
-  return health.config.loaded_at;
-};
-
-/**
- * Writes the Config, then moves the clock until the Gateway has reloaded it.
- * The number of pending timers is no signal: one write makes two fs events,
- * and under load the second one can arrive after the reload. Its debounce
- * stays pending, so the next write only replaces it and the count never grows.
- */
-async function editConfig(h: Harness, config: Record<string, unknown>) {
-  const before = await configLoadedAt();
-  await writeFile(
-    join(h.dir, 'universal-mcp', 'config.jsonc'),
-    JSON.stringify(config),
-  );
-  for (let i = 0; i < 400; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    await h.platform.advance(RELOAD_DEBOUNCE_MS);
-    await h.gateway.settled();
-    if ((await configLoadedAt()) !== before) return;
-  }
-  throw new Error('the Gateway did not reload the Config');
-}
 
 describe('tool.call', () => {
   test('carries every field of the spec, the Profile included', async () => {

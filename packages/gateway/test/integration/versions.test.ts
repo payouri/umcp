@@ -6,7 +6,14 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import type { FakeProgram, RunOptions, RunResult } from '@umcp/platform';
 import { parse } from 'jsonc-parser';
 import { CHECK_INTERVAL_MS } from '../../src/launch/versions.ts';
-import { echoProgram, type Harness, startHarness, TOKEN } from './helpers.ts';
+import {
+  echoProgram,
+  type Harness,
+  markConfig,
+  startHarness,
+  TOKEN,
+  untilReloaded,
+} from './helpers.ts';
 
 /** The Gateway's own timer: the daily check. */
 const OWN_TIMERS = 1;
@@ -56,13 +63,21 @@ async function start(
   return harness;
 }
 
+/** The reload that the write of a resolved default, during the start, set off. */
+async function resolvedReload(h: Harness) {
+  // The write happened before any mark could be taken: the timers to beat are
+  // the Gateway's own.
+  const { status } = await markConfig(h);
+  await untilReloaded(h, { status, timers: OWN_TIMERS });
+}
+
 /** `start`, then the reload that the write of a resolved default set off. */
 async function startResolved(
   config: Record<string, unknown>,
   mcpServers?: Record<string, unknown>,
 ) {
   const h = await start(config, mcpServers);
-  await reloaded(h, OWN_TIMERS);
+  await resolvedReload(h);
   return h;
 }
 
@@ -78,13 +93,6 @@ const waitFor = async (condition: () => boolean) => {
   }
   expect(condition()).toBe(true);
 };
-
-/** The watcher sees the write of the Gateway or of a person, and the fake clock plays its grouping. */
-async function reloaded(h: Harness, timers: number) {
-  await waitFor(() => h.platform.pendingTimers > timers);
-  await h.platform.advance(200);
-  await h.gateway.settled();
-}
 
 async function api(h: Harness, method: string, path: string, body?: unknown) {
   const response = await h.gateway.fetch(
@@ -129,7 +137,7 @@ describe('the first resolution of latest', () => {
     registry.pkg = '1.0.0';
     const h = await start({});
     expect(await defaultsOf(h)).toEqual({ npm: { pkg: '1.0.0' } });
-    await reloaded(h, OWN_TIMERS);
+    await resolvedReload(h);
     expect(installs(h)).toEqual(['pkg@1.0.0']);
     expect(h.gateway.problems()).toEqual([]);
   });
@@ -260,7 +268,7 @@ describe('accepting an update', () => {
     const h = await startResolved({});
     registry.pkg = '1.1.0';
     await api(h, 'POST', '/api/versions/check');
-    const timers = h.platform.pendingTimers;
+    const mark = await markConfig(h);
 
     const accepted = await api(h, 'POST', '/api/versions/npm/pkg', {
       version: '1.1.0',
@@ -275,7 +283,7 @@ describe('accepting an update', () => {
       },
     });
     expect(await defaultsOf(h)).toEqual({ npm: { pkg: '1.1.0' } });
-    await reloaded(h, timers);
+    await untilReloaded(h, mark);
 
     expect(installs(h)).toEqual(['pkg@1.0.0', 'pkg@1.1.0']);
     expect(await updatesOf(h)).toEqual([]);
@@ -308,7 +316,7 @@ describe('accepting an update', () => {
       { config: {}, platform: { run: npm } },
     );
     const h = harness;
-    await reloaded(h, OWN_TIMERS);
+    await resolvedReload(h);
     const call = (await h.connect()).callTool({
       name: 'tool_wait',
       arguments: {},
@@ -351,12 +359,12 @@ describe('accepting an update', () => {
       {},
       { tool: { command: 'npx', args: ['-y', '@s/pkg'] } },
     );
-    const timers = h.platform.pendingTimers;
+    const mark = await markConfig(h);
     const accepted = await api(h, 'POST', '/api/versions/npm/%40s%2Fpkg', {
       version: '2.0.0',
     });
     expect(accepted.status).toBe(200);
-    await reloaded(h, timers);
+    await untilReloaded(h, mark);
     expect(installs(h)).toEqual(['@s/pkg@1.0.0', '@s/pkg@2.0.0']);
   });
 
@@ -377,9 +385,9 @@ describe('accepting an update', () => {
   test('leaves a pinned entry alone', async () => {
     registry.pkg = '1.0.0';
     const h = await startResolved({}, { tool: FOLLOWING, pinned: PINNED });
-    const timers = h.platform.pendingTimers;
+    const mark = await markConfig(h);
     await api(h, 'POST', '/api/versions/npm/pkg', { version: '1.1.0' });
-    await reloaded(h, timers);
+    await untilReloaded(h, mark);
     expect(installs(h)).toEqual(['other@1.0.0', 'pkg@1.0.0', 'pkg@1.1.0']);
   });
 });

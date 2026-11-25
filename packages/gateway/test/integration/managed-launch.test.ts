@@ -10,7 +10,12 @@ import { createLogger } from '../../src/log/logger.ts';
 import { createMasker } from '../../src/log/masker.ts';
 import { createAggregatedServer } from '../../src/servers/aggregated-server.ts';
 import type { SnapshotStore } from '../../src/servers/snapshot-store.ts';
-import { echoProgram, type Harness, startHarness } from './helpers.ts';
+import {
+  echoProgram,
+  editConfig,
+  type Harness,
+  startHarness,
+} from './helpers.ts';
 
 const harnesses: Harness[] = [];
 const dirs: string[] = [];
@@ -254,17 +259,7 @@ describe('the sweep after a Config change', () => {
     const folder = store(dir, 'packages', 'heroku@11.12.1');
     expect(await exists(folder)).toBe(true);
 
-    // The real watcher sees the write, and the fake clock plays its grouping.
-    const timers = harness.platform.pendingTimers;
-    await writeFile(
-      store(dir, 'config.jsonc'),
-      JSON.stringify({ mcpServers: {} }),
-    );
-    for (let i = 0; i < 500 && harness.platform.pendingTimers <= timers; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    await harness.platform.advance(200);
-    await harness.gateway.settled();
+    await editConfig(harness, { mcpServers: {} });
 
     expect(await exists(folder)).toBe(false);
     expect(await exists(nodeBin(dir))).toBe(false);

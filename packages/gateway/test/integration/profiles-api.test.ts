@@ -6,9 +6,11 @@ import { parse } from 'jsonc-parser';
 import {
   echoProgram,
   type Harness,
+  markConfig,
   PORT,
   startHarness,
   TOKEN,
+  untilReloaded,
 } from './helpers.ts';
 
 const CONFIG = `{
@@ -62,15 +64,6 @@ async function etagOf(h: Harness, name: string): Promise<string> {
   const response = await call(h, 'GET', `/api/profiles/${name}`);
   expect(response.status).toBe(200);
   return response.headers.get('etag') ?? '';
-}
-
-/** Lets the hot reload pick up what the API wrote, as it does for a hand edit. */
-async function reload(h: Harness, timers: number) {
-  for (let i = 0; i < 500 && h.platform.pendingTimers <= timers; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  await h.platform.advance(200);
-  await h.gateway.settled();
 }
 
 /** A Session on `path` that records the tool names at each list_changed. */
@@ -384,9 +377,9 @@ describe('GET /api/openapi.json', () => {
 
   test('serves the generated document once the switch is on, /health in, /mcp out', async () => {
     harness = await start();
-    const timers = harness.platform.pendingTimers;
+    const mark = await markConfig(harness);
     await call(harness, 'PATCH', '/api/settings', { body: { openapi: true } });
-    await reload(harness, timers);
+    await untilReloaded(harness, mark);
     const response = await call(harness, 'GET', '/api/openapi.json');
     expect(response.status).toBe(200);
     const doc = (await response.json()) as {
@@ -415,9 +408,9 @@ describe('GET /api/openapi.json', () => {
   test('turning the switch off again answers 404', async () => {
     harness = await start('{ "settings": { "openapi": true } }');
     expect((await call(harness, 'GET', '/api/openapi.json')).status).toBe(200);
-    const timers = harness.platform.pendingTimers;
+    const mark = await markConfig(harness);
     await call(harness, 'PATCH', '/api/settings', { body: { openapi: false } });
-    await reload(harness, timers);
+    await untilReloaded(harness, mark);
     expect((await call(harness, 'GET', '/api/openapi.json')).status).toBe(404);
   });
 });
@@ -426,12 +419,12 @@ describe('list_changed', () => {
   test('a Profile that grows tells the Sessions of that Profile', async () => {
     harness = await start();
     const { seen } = await watching(harness, '/mcp/solo');
-    const timers = harness.platform.pendingTimers;
+    const mark = await markConfig(harness);
     await call(harness, 'PUT', '/api/profiles/solo', {
       body: { servers: ['other', 'echo'] },
       ifMatch: await etagOf(harness, 'solo'),
     });
-    await reload(harness, timers);
+    await untilReloaded(harness, mark);
     await waitFor(() =>
       seen.some((names) => names.some((n) => n.startsWith('echo_'))),
     );
@@ -440,11 +433,11 @@ describe('list_changed', () => {
   test('the default Profile switch tells the Sessions on /mcp', async () => {
     harness = await start();
     const { seen } = await watching(harness);
-    const timers = harness.platform.pendingTimers;
+    const mark = await markConfig(harness);
     await call(harness, 'PUT', '/api/default-profile', {
       body: { name: 'solo', enabled: true },
     });
-    await reload(harness, timers);
+    await untilReloaded(harness, mark);
     await waitFor(() => seen.length > 0);
     expect(seen.at(-1)?.some((name) => name.startsWith('echo_'))).toBe(false);
   });

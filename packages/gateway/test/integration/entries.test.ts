@@ -5,9 +5,11 @@ import { parse } from 'jsonc-parser';
 import {
   echoProgram,
   type Harness,
+  markConfig,
   PORT,
   startHarness,
   TOKEN,
+  untilReloaded,
 } from './helpers.ts';
 
 const CONFIG = `{
@@ -311,16 +313,12 @@ describe('writes', () => {
 
   test('the hot reload picks the write up like a hand edit', async () => {
     harness = await start();
-    const timers = harness.platform.pendingTimers;
+    const mark = await markConfig(harness);
     await call(harness, 'PATCH', '/api/servers/echo', {
       body: { disabled: true },
       ifMatch: await etagOf(harness, 'echo'),
     });
-    for (let i = 0; i < 500 && harness.platform.pendingTimers <= timers; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    await harness.platform.advance(200);
-    await harness.gateway.settled();
+    await untilReloaded(harness, mark);
     const health = await call(harness, 'GET', '/health');
     const body = (await health.json()) as {
       servers: Record<string, { state: string }>;

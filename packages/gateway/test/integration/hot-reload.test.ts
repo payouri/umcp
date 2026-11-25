@@ -5,7 +5,12 @@ import type { Client, Tool } from '@modelcontextprotocol/client';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import type { FakeProgram } from '@umcp/platform';
-import { echoProgram, type Harness, startHarness } from './helpers.ts';
+import {
+  echoProgram,
+  editConfig,
+  type Harness,
+  startHarness,
+} from './helpers.ts';
 
 const echo = { command: 'echo-server', args: [] };
 const other = { command: 'other-server', args: [] };
@@ -34,18 +39,6 @@ const waitFor = async (condition: () => boolean) => {
   }
   expect(condition()).toBe(true);
 };
-
-/**
- * Edits the Config as a person would, then lets the Gateway see it: the real
- * watcher sees the write, and the fake clock plays the 200 ms of grouping.
- */
-async function edit(h: Harness, config: Record<string, unknown>) {
-  const timers = h.platform.pendingTimers;
-  await writeFile(configFile(h), JSON.stringify(config));
-  await waitFor(() => h.platform.pendingTimers > timers);
-  await h.platform.advance(200);
-  await h.gateway.settled();
-}
 
 /** A connected Session that records the tool names after each list_changed. */
 async function watching(h: Harness, path?: string, options = {}) {
@@ -90,7 +83,7 @@ describe('hot reload of the Config', () => {
     const { seen, listed } = await watching(harness);
     expect(has(await listed(), 'other_')).toBe(false);
 
-    await edit(harness, { mcpServers: { echo, other } });
+    await editConfig(harness, { mcpServers: { echo, other } });
     await waitFor(() => seen.some((names) => has(names, 'other_')));
     expect(await listed()).toContain('other_ping');
     // Discovered, then asleep: nothing runs until the first call.
@@ -104,7 +97,7 @@ describe('hot reload of the Config', () => {
     await session.callTool({ name: 'echo_ping', arguments: {} });
     expect(harness.platform.running).toBe(1);
 
-    await edit(harness, { mcpServers: { echo } });
+    await editConfig(harness, { mcpServers: { echo } });
     await waitFor(() => seen.some((names) => names.includes('echo_echo')));
     const names = await listed();
     expect(names).toContain('echo_echo');
@@ -118,7 +111,7 @@ describe('hot reload of the Config', () => {
     const { session, seen, listed } = await watching(harness);
     await session.callTool({ name: 'other_ping', arguments: {} });
 
-    await edit(harness, { mcpServers: { echo } });
+    await editConfig(harness, { mcpServers: { echo } });
     await waitFor(() => seen.some((names) => !has(names, 'other_')));
     expect(has(await listed(), 'other_')).toBe(false);
     expect(harness.platform.running).toBe(0);
@@ -137,7 +130,7 @@ describe('hot reload of the Config', () => {
     harness = await startHarness({ echo, other }, programs);
     const { seen, listed } = await watching(harness);
 
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo, other: { ...other, disabled: true } },
     });
     await waitFor(() => seen.some((names) => !has(names, 'other_')));
@@ -152,7 +145,7 @@ describe('hot reload of the Config', () => {
     const rest = await watching(harness, '/mcp/rest');
     expect(has(await solo.listed(), 'other_')).toBe(false);
 
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo, other },
       profiles: { solo: ['echo', 'other'], rest: ['other'] },
     });
@@ -165,7 +158,7 @@ describe('hot reload of the Config', () => {
     harness = await startHarness({ echo, other }, programs, {
       config: { profiles: { gone: ['echo'] } },
     });
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo, other },
       profiles: { fresh: ['other'] },
     });
@@ -188,7 +181,7 @@ describe('hot reload of the Config', () => {
     const { seen, listed } = await watching(harness);
     expect(await listed()).toContain('echo_echo');
 
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo, other },
       profiles: { solo: ['other'] },
       defaultProfile: { name: 'solo', enabled: true },
@@ -209,7 +202,7 @@ describe('hot reload of the Config', () => {
     await session.callTool({ name: 'echo_echo', arguments: { text: 'a' } });
     const spawned = harness.platform.spawned.length;
 
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo, other },
       profiles: { solo: [] },
     });
@@ -224,7 +217,7 @@ describe('hot reload of the Config', () => {
     await session.callTool({ name: 'echo_echo', arguments: { text: 'a' } });
     const spawned = harness.platform.spawned.length;
 
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo: { ...echo, callTimeout: '90s', memoryMax: '512M' } },
     });
     expect(harness.platform.spawned).toHaveLength(spawned);
@@ -242,7 +235,7 @@ describe('hot reload of the Config', () => {
       settings: { idleTimeout: '10m' },
     });
     const { session } = await watching(harness);
-    await edit(harness, {
+    await editConfig(harness, {
       mcpServers: { echo },
       settings: { idleTimeout: '1m' },
     });
@@ -282,13 +275,7 @@ describe('hot reload of the Config', () => {
   test('a Config that became unreadable leaves the previous one in service', async () => {
     harness = await startHarness({ echo }, programs);
     const { session, seen, listed } = await watching(harness);
-    const timers = harness.platform.pendingTimers;
-    await writeFile(configFile(harness), '{ "mcpServers": ');
-    await waitFor(
-      () => harness !== undefined && harness.platform.pendingTimers > timers,
-    );
-    await harness.platform.advance(200);
-    await harness.gateway.settled();
+    await editConfig(harness, '{ "mcpServers": ');
 
     expect(await listed()).toContain('echo_echo');
     expect(seen).toEqual([]);
@@ -304,7 +291,7 @@ describe('hot reload of the Config', () => {
     );
     expect(await health.json()).toMatchObject({ config: { state: 'error' } });
 
-    await edit(harness, { mcpServers: { echo, other } });
+    await editConfig(harness, { mcpServers: { echo, other } });
     await waitFor(() => seen.some((names) => has(names, 'other_')));
   });
 });
