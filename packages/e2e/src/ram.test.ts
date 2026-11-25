@@ -1,20 +1,15 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { type RunningBinary, startBinary } from './harness.ts';
+import { echoServer, type RunningBinary, startBinary } from './harness.ts';
 import { umcpBin } from './umcp-bin.ts';
 
-// Regression guard for the resting RAM ceiling (spec section 16.3), on the
-// compiled binary. The full version (five clients, back to rest) comes later.
-const RESTING_CEILING_MIB = 100;
+// Regression guard for the RAM ceiling of spec section 16.3, on the compiled
+// binary, with one Serveur agrégé running (V0 launches every entry at start,
+// so this is not yet Gateway au repos). The full version (five clients, back to rest) comes later.
+const CEILING_MIB = 100;
 // A short settle time after start, so the Gateway has finished launching.
 const SETTLE_MS = 30_000;
-
-const echoServer = join(
-  import.meta.dir,
-  '../../gateway/test/fixtures/echo-server.ts',
-);
 
 /** PSS in Mio, from the text of `/proc/<pid>/smaps_rollup` (its values are in kB). */
 function pssMiB(smapsRollup: string): number {
@@ -41,7 +36,7 @@ beforeAll(async () => {
     throw new Error(`no binary at ${umcpBin()}: run "bun run build" first`);
   }
   binary = await startBinary({
-    mcpServers: { echo: { command: process.execPath, args: [echoServer] } },
+    mcpServers: { echo: echoServer },
   });
 }, 30_000);
 afterAll(async () => {
@@ -49,14 +44,14 @@ afterAll(async () => {
 });
 
 test(
-  `the MainPID stays under ${RESTING_CEILING_MIB} Mio of PSS at rest`,
+  `the MainPID stays under ${CEILING_MIB} Mio of PSS with one aggregated server running`,
   async () => {
     await new Promise((done) => setTimeout(done, SETTLE_MS));
     const rollup = await readFile(`/proc/${binary.pid}/smaps_rollup`, 'utf8');
     const mib = pssMiB(rollup);
-    if (mib > RESTING_CEILING_MIB) {
+    if (mib > CEILING_MIB) {
       throw new Error(
-        `the MainPID weighs ${mib.toFixed(1)} Mio of PSS at rest, above the ${RESTING_CEILING_MIB} Mio ceiling`,
+        `the MainPID weighs ${mib.toFixed(1)} Mio of PSS with one aggregated server running, above the ${CEILING_MIB} Mio ceiling`,
       );
     }
   },

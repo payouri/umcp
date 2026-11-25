@@ -7,6 +7,28 @@ import { umcpBin } from './umcp-bin.ts';
 
 export const TOKEN = 'e2e-token';
 
+/** The echo MCP server of the gateway fixtures, as a ready `mcpServers` entry. */
+export const echoServer = {
+  command: process.execPath,
+  args: [join(import.meta.dir, '../../gateway/test/fixtures/echo-server.ts')],
+};
+
+/** The server names listed by the `gateway.started` line, or undefined if it is not there yet. */
+export function startedServers(output: string): string[] | undefined {
+  for (const line of output.split('\n')) {
+    if (!line.includes('"event":"gateway.started"')) continue;
+    try {
+      const { servers } = JSON.parse(line.slice(line.indexOf('{'))) as {
+        servers?: unknown;
+      };
+      if (Array.isArray(servers)) return servers.map(String);
+    } catch {
+      // not a whole JSON line
+    }
+  }
+  return undefined;
+}
+
 export interface RunningBinary {
   /** `http://127.0.0.1:<port>`, no trailing slash. */
   origin: string;
@@ -83,7 +105,7 @@ export async function startBinary(
       });
       // `/health` answers as soon as the port is open, but `/mcp` is 503 until
       // the Gateway has launched its servers and logged `gateway.started`.
-      if (response.ok && output.includes('"event":"gateway.started"')) break;
+      if (response.ok && startedServers(output) !== undefined) break;
     } catch {
       // not listening yet
     }
@@ -92,6 +114,16 @@ export async function startBinary(
       throw new Error(`umcp did not start:\n${output}`);
     }
     await new Promise((done) => setTimeout(done, 100));
+  }
+
+  // The Gateway leaves out a server that fails to start and still logs
+  // `gateway.started`: every configured server must be in that line.
+  const expected = Object.keys(options.mcpServers ?? {});
+  const started = startedServers(output) ?? [];
+  const missing = expected.filter((name) => !started.includes(name));
+  if (missing.length > 0) {
+    await stop();
+    throw new Error(`umcp did not start ${missing.join(', ')}:\n${output}`);
   }
 
   return {

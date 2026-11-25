@@ -1,21 +1,15 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { ApiError, createClient, healthRoute } from '@umcp/contracts';
-import { type RunningBinary, startBinary } from './harness.ts';
+import { echoServer, type RunningBinary, startBinary } from './harness.ts';
 import { umcpBin } from './umcp-bin.ts';
 
 // The whole chain on the compiled binary: contracts, API, MCP relay and UI.
 // It needs `bun run build` first (test:e2e does it), or UMCP_BIN.
-const echoServer = join(
-  import.meta.dir,
-  '../../gateway/test/fixtures/echo-server.ts',
-);
-
 let binary: RunningBinary;
 
 beforeAll(async () => {
@@ -23,7 +17,7 @@ beforeAll(async () => {
     throw new Error(`no binary at ${umcpBin()}: run "bun run build" first`);
   }
   binary = await startBinary({
-    mcpServers: { echo: { command: process.execPath, args: [echoServer] } },
+    mcpServers: { echo: echoServer },
   });
 });
 afterAll(async () => {
