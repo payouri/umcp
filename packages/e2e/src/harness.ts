@@ -7,10 +7,11 @@ import { umcpBin } from './umcp-bin.ts';
 
 export const TOKEN = 'e2e-token';
 
-/** The echo MCP server of the gateway fixtures, as a ready `mcpServers` entry. */
-export const echoServer = {
-  command: process.execPath,
-  args: [join(import.meta.dir, '../../gateway/test/fixtures/echo-server.ts')],
+const echoServerPath = join(import.meta.dir, '../fixtures/echo-server.ts');
+
+/** The `mcpServers` entry of the echo fixture, which lives in this package. */
+export const echoMcpServers = {
+  echo: { command: process.execPath, args: [echoServerPath] },
 };
 
 /** The server names listed by the `gateway.started` line, or undefined if it is not there yet. */

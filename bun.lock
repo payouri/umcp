@@ -36,7 +36,9 @@
       "name": "@umcp/e2e",
       "dependencies": {
         "@modelcontextprotocol/client": "catalog:",
+        "@modelcontextprotocol/server": "catalog:",
         "@umcp/contracts": "workspace:*",
+        "zod": "catalog:",
       },
     },
     "packages/gateway": {

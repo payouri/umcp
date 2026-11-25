@@ -7,6 +7,8 @@
   },
   "dependencies": {
     "@umcp/contracts": "workspace:*",
-    "@modelcontextprotocol/client": "catalog:"
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
+    "zod": "catalog:"
   }
 }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { echoServer, type RunningBinary, startBinary } from './harness.ts';
+import { echoMcpServers, type RunningBinary, startBinary } from './harness.ts';
 import { umcpBin } from './umcp-bin.ts';
 
 // Regression guard for the RAM ceiling of spec section 16.3, on the compiled
@@ -36,7 +36,7 @@ beforeAll(async () => {
     throw new Error(`no binary at ${umcpBin()}: run "bun run build" first`);
   }
   binary = await startBinary({
-    mcpServers: { echo: echoServer },
+    mcpServers: echoMcpServers,
   });
 }, 30_000);
 afterAll(async () => {

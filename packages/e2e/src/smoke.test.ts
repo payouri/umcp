@@ -5,7 +5,7 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { ApiError, createClient, healthRoute } from '@umcp/contracts';
-import { echoServer, type RunningBinary, startBinary } from './harness.ts';
+import { echoMcpServers, type RunningBinary, startBinary } from './harness.ts';
 import { umcpBin } from './umcp-bin.ts';
 
 // The whole chain on the compiled binary: contracts, API, MCP relay and UI.
@@ -17,7 +17,7 @@ beforeAll(async () => {
     throw new Error(`no binary at ${umcpBin()}: run "bun run build" first`);
   }
   binary = await startBinary({
-    mcpServers: { echo: echoServer },
+    mcpServers: echoMcpServers,
   });
 });
 afterAll(async () => {
