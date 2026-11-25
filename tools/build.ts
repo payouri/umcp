@@ -1,7 +1,17 @@
 import { resolve } from 'node:path';
 import tailwind from 'bun-plugin-tailwind';
+import {
+  assertTailwindVersion,
+  installedTailwindVersions,
+} from './tailwind-version.ts';
 
 const root = resolve(import.meta.dir, '..');
+
+// The plugin compiles with the Tailwind it bundles, not the tailwindcss
+// package that `@import "tailwindcss"` reads. Refuse to ship a sheet where the
+// two disagree.
+const { embedded, pinned } = installedTailwindVersions();
+assertTailwindVersion(embedded, pinned);
 
 // `bun build --compile` on the CLI ignores the `[serve.static]` plugins of
 // bunfig.toml, so the Tailwind plugin only runs through the JS API.

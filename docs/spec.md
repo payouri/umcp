@@ -117,6 +117,8 @@ bun.lock
 examples/config.jsonc   la Config d'exemple (6.10), validée par un test contre le schéma
 tools/measure/measure.py     le script de mesure de la RAM, sert à la recette
 tools/check-bun-version.ts   preload de test : échoue si Bun.version diffère de l'épingle
+tools/build.ts               le build du binaire, par Bun.build avec le plugin Tailwind (3.5)
+tools/tailwind-version.ts    vérifie que le catalog épingle le Tailwind du plugin (4.4)
 docs/spec.md  docs/adr/  docs/branchement.md
 CONTEXT.md  CLAUDE.md  AGENTS.md
 dist/umcp               sortie du build --compile, ignorée par git
@@ -207,11 +209,11 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
 
 ### 3.5 Règles de structure
 
-- **La couche Bun est imposée par Biome.** La configuration pose `noRestrictedGlobals` sur `Bun` et `noRestrictedImports` sur `bun` et `bun:*`, avec deux exceptions par `overrides` : `packages/platform/**`, et `bun:test` dans les `*.test.ts`. La CI échoue sur la règle. Réserver `@types/bun` à `platform` ne suffirait pas, puisque tous les tests importent `bun:test`.
+- **La couche Bun est imposée par Biome.** La configuration pose `noRestrictedGlobals` sur `Bun` et `noRestrictedImports` sur `bun` et `bun:*`, avec trois exceptions par `overrides` : `packages/platform/**`, `bun:test` dans les `*.test.ts`, et `tools/build.ts`. Ce dernier est un outil de build qui n'entre pas dans le binaire : il appelle `Bun.build`, seule voie qui applique le plugin Tailwind au `--compile` (section 15.1, résultats de la chaîne de build). La CI échoue sur la règle. Réserver `@types/bun` à `platform` ne suffirait pas, puisque tous les tests importent `bun:test`.
 - **`cli` est la racine de composition.** `gateway` ne connaît que le type `Platform` et reçoit une instance par `createGateway({ platform, … })`. `cli` construit la vraie plateforme, importe `@umcp/ui/index.html` et passe le tout à `platform.serve`. Ni `gateway` ni `platform` ne dépendent de `ui`.
 - **Un seul `main`.** Les sous-commandes sont des fichiers de `commands/`. Une sous-commande future (`init`, `migrate`…) qui agit sur un Gateway lancé passe par l'API d'admin avec le client de `contracts` ; si elle agit hors ligne sur la Config, elle importe `gateway/config`. Les arguments se lisent avec `parseArgs` de `node:util`, sans framework CLI.
 - **`@umcp/contracts` porte tout ce qui traverse le fichier ou le réseau.** Les routes de l'API d'admin y sont des objets au format de `createRoute` (`@hono/zod-openapi`). `gateway` les implémente par `app.openapi(route, handler)`. L'UI, `e2e` et les sous-commandes d'admin appellent l'API par le client typé de `contracts`, qui valide chaque réponse. Le front ne compile pas contre le code du Gateway, et le client RPC `hc` de Hono n'est pas utilisé.
-- **Dev** : `bun packages/cli/src/main.ts serve --port …`. **Build** : `bun build --compile --target=bun-linux-x64 packages/cli/src/main.ts --outfile dist/umcp`.
+- **Dev** : `bun packages/cli/src/main.ts serve --port …`. **Build** : `bun run build`, qui lance `tools/build.ts` : `Bun.build` avec `compile: { target: 'bun-linux-x64' }`, vers `dist/umcp`, et le plugin Tailwind.
 
 ### 3.6 Tests
 
@@ -285,7 +287,7 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | | `@types/react`, `@types/react-dom` | 19.3.0 |
 | État serveur | `@tanstack/react-query` | 5.107.1 |
 | Routage du front | `wouter` | 3.13.0 |
-| Styles | `tailwindcss` / `bun-plugin-tailwind` | 4.3.5 / 0.1.2 |
+| Styles | `tailwindcss` / `bun-plugin-tailwind` | 4.1.14 / 0.1.2 |
 | Composants | `radix-ui` | 1.8.1 |
 | | `shadcn` (CLI, en dev seulement) | 4.23.0 |
 | Utilitaires | `class-variance-authority` / `clsx` / `tailwind-merge` / `tw-animate-css` | 0.7.1 / 2.1.1 / 3.7.0 / 1.4.0 |
@@ -295,6 +297,8 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | | `oxlint` / `oxlint-tsgolint` | 1.92.0 / 7.0.2006 |
 | Tests de l'UI | `happy-dom`, `@happy-dom/global-registrator` | 21.0.4 |
 | | `@testing-library/react` / `/dom` | 16.3.3 / 10.4.2 |
+
+`bun-plugin-tailwind` n'a aucune dépendance : il embarque son propre compilateur Tailwind (4.1.14 pour la 0.1.2), qui produit les utilitaires du binaire. `tailwindcss` ne fournit que les feuilles que lit `@import "tailwindcss"` (thème, preflight). Il est donc épinglé à la version du compilateur du plugin, et c'est la doc de cette version qui fait foi pour les classes. `tools/tailwind-version.ts` compare les deux : un test unitaire et `tools/build.ts` échouent s'ils divergent. Monter Tailwind, c'est monter le plugin, puis aligner `tailwindcss`.
 
 Les runtimes que le Gateway télécharge pour les Serveurs agrégés (node avec npm, uv) ont leurs versions et leurs SHA-256 fixés dans `packages/gateway/src/launch/runtimes.json`, à chaque release (section 8.4).
 
@@ -1230,7 +1234,7 @@ La V0 traverse toutes les couches en version mince. Ses vérifications tournent 
 
 **Résultats des vérifications de la chaîne de build** (Bun 1.4.4) :
 
-- `bun-plugin-tailwind` ne s'applique **pas** au `bun build --compile` de la ligne de commande : il ignore `[serve.static] plugins` de `bunfig.toml`, et la feuille embarquée garde ses `@theme` bruts. Il s'applique par l'API JS, `Bun.build({ compile, plugins })`, que `tools/build.ts` appelle et que `bun run build` utilise. Le repli existe, la décision n'est pas rouverte. Le plugin embarque son propre Tailwind (4.1.14), pas celui du catalog (4.3.5).
+- `bun-plugin-tailwind` ne s'applique **pas** au `bun build --compile` de la ligne de commande : il ignore `[serve.static] plugins` de `bunfig.toml`, et la feuille embarquée garde ses `@theme` bruts. Il s'applique par l'API JS, `Bun.build({ compile, plugins })`, que `tools/build.ts` appelle et que `bun run build` utilise. Le repli existe, la décision n'est pas rouverte. Le plugin embarque son propre Tailwind (4.1.14) : le catalog épingle `tailwindcss` à la même version (section 4.4).
 - La route joker `/ui/*` marche dans le binaire : `/ui`, `/ui/` et `/ui/servers/mongo` servent le même index. Les assets sont référencés en chemins absolus (`/chunk-<hash>.js`), donc un lien profond ne les casse pas. Le routage *history* reste.
 - Les routes de `contracts` ne font pas entrer `@hono/zod-openapi` dans le front : elles sont des objets simples qui satisfont `RouteConfig` par un import de type. Le test e2e vérifie que le script servi ne contient ni `OpenAPIHono` ni `zod-openapi`.
 - L'import de `@umcp/ui/index.html` marche sous `linker = "isolated"`, dans le binaire et en dev. En dev, il faut lancer `bun` depuis la racine du repo : le `bunfig.toml` est lu dans le dossier courant, et le plugin Tailwind ne s'applique pas autrement.
