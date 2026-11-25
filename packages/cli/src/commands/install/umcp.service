@@ -1,0 +1,16 @@
+[Unit]
+Description=Gateway MCP universel
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/umcp serve --port 7337
+LoadCredentialEncrypted=universal-mcp-key
+Delegate=yes
+DelegateSubgroup=gateway
+KillMode=mixed
+Restart=on-failure
+RestartSec=1s
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=default.target
