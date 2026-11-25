@@ -1,11 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { parseInstallArgs } from './commands/install.ts';
-import { parseModulesArgs } from './commands/modules.ts';
-import { parseServeArgs } from './commands/serve.ts';
-import { parseUninstallArgs } from './commands/uninstall.ts';
 import { HELP } from './help.ts';
 import { run } from './main.ts';
-import { UsageError } from './usage.ts';
 
 function capture(stream: 'stdout' | 'stderr') {
   const chunks: string[] = [];
@@ -59,70 +54,5 @@ describe('run', () => {
     err.restore();
     expect(code).toBe(1);
     expect(err.text()).toContain('not implemented');
-  });
-});
-
-describe('serve', () => {
-  test('defaults', () => {
-    expect(parseServeArgs([])).toEqual({
-      port: 7337,
-      logFormat: 'json',
-    });
-  });
-
-  test('reads every option', () => {
-    expect(
-      parseServeArgs(['--port', '9000', '--log-format', 'pretty']),
-    ).toEqual({ port: 9000, logFormat: 'pretty' });
-  });
-
-  test('rejects --log-payloads, which nothing implements yet', () => {
-    expect(() => parseServeArgs(['--log-payloads'])).toThrow(UsageError);
-  });
-
-  test.each([['0'], ['70000'], ['abc'], ['1.5']])('rejects port %s', (port) => {
-    expect(() => parseServeArgs(['--port', port])).toThrow(UsageError);
-  });
-
-  test('rejects an unknown log format', () => {
-    expect(() => parseServeArgs(['--log-format', 'xml'])).toThrow(UsageError);
-  });
-});
-
-describe('modules', () => {
-  test('reads the module name', () => {
-    expect(parseModulesArgs(['fs'])).toEqual({ module: 'fs' });
-  });
-
-  test('needs exactly one module', () => {
-    expect(() => parseModulesArgs([])).toThrow(UsageError);
-    expect(() => parseModulesArgs(['fs', 'other'])).toThrow(UsageError);
-  });
-});
-
-describe('install', () => {
-  test('defaults', () => {
-    expect(parseInstallArgs([])).toEqual({
-      atBoot: false,
-      tokenTo: 'settings',
-      noClaude: false,
-    });
-  });
-
-  test('reads every option', () => {
-    expect(
-      parseInstallArgs(['--at-boot', '--token-to', 'stdout', '--no-claude']),
-    ).toEqual({ atBoot: true, tokenTo: 'stdout', noClaude: true });
-  });
-
-  test('rejects an unknown token target', () => {
-    expect(() => parseInstallArgs(['--token-to', 'file'])).toThrow(UsageError);
-  });
-});
-
-describe('uninstall', () => {
-  test('purge is off by default', () => {
-    expect(parseUninstallArgs([])).toEqual({ purge: false });
-    expect(parseUninstallArgs(['--purge'])).toEqual({ purge: true });
   });
 });

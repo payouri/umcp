@@ -3,7 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakePlatform } from '@umcp/platform';
-import { serve } from './serve.ts';
+import { UsageError } from '../usage.ts';
+import { parseServeArgs, serve } from './serve.ts';
 
 function captureStderr() {
   const chunks: string[] = [];
@@ -60,5 +61,32 @@ describe('serve', () => {
     expect(await done).toBe(0);
     stdout.mockRestore();
     expect(platform.served).toBeUndefined();
+  });
+});
+
+describe('parseServeArgs', () => {
+  test('defaults', () => {
+    expect(parseServeArgs([])).toEqual({
+      port: 7337,
+      logFormat: 'json',
+    });
+  });
+
+  test('reads every option', () => {
+    expect(
+      parseServeArgs(['--port', '9000', '--log-format', 'pretty']),
+    ).toEqual({ port: 9000, logFormat: 'pretty' });
+  });
+
+  test('rejects --log-payloads, which nothing implements yet', () => {
+    expect(() => parseServeArgs(['--log-payloads'])).toThrow(UsageError);
+  });
+
+  test.each([['0'], ['70000'], ['abc'], ['1.5']])('rejects port %s', (port) => {
+    expect(() => parseServeArgs(['--port', port])).toThrow(UsageError);
+  });
+
+  test('rejects an unknown log format', () => {
+    expect(() => parseServeArgs(['--log-format', 'xml'])).toThrow(UsageError);
   });
 });
