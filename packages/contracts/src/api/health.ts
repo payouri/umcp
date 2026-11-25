@@ -24,7 +24,8 @@ export const healthRoute = {
   security: [{ bearer: [] }],
   responses: {
     200: {
-      description: 'The Gateway answers. `degraded` flags a fault to look at.',
+      description:
+        'The Gateway answers. `degraded` means the Gateway is still starting (`/mcp` answers 503) or has a fault to look at.',
       content: { 'application/json': { schema: HealthSchema } },
     },
     401: {

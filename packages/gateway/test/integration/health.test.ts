@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { healthRoute } from '@umcp/contracts';
+import { createFakePlatform } from '@umcp/platform';
+import { createGateway } from '../../src/index.ts';
 import { PORT, startHarness, TOKEN } from './helpers.ts';
 
 let harness: Awaited<ReturnType<typeof startHarness>> | undefined;
@@ -35,4 +37,27 @@ test('/ redirects to /ui/, behind the bearer', async () => {
   const response = await get('/', TOKEN);
   expect(response.status).toBe(302);
   expect(response.headers.get('location')).toBe('/ui/');
+});
+
+test('/health is degraded until start has finished', async () => {
+  const gateway = createGateway({
+    platform: createFakePlatform({}),
+    port: PORT,
+    env: { UMCP_TOKEN: TOKEN, PATH: '/bin', XDG_CONFIG_HOME: '/nonexistent' },
+    write: () => {},
+  });
+  const health = async () =>
+    gateway.fetch(
+      new Request(`http://127.0.0.1:${PORT}/health`, {
+        headers: { authorization: `Bearer ${TOKEN}` },
+      }),
+    );
+  expect(((await (await health()).json()) as { status: string }).status).toBe(
+    'degraded',
+  );
+  await gateway.start();
+  expect(((await (await health()).json()) as { status: string }).status).toBe(
+    'ok',
+  );
+  await gateway.stop();
 });

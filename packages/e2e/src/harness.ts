@@ -103,9 +103,13 @@ export async function startBinary(
       const response = await fetch(`${origin}/health`, {
         headers: { authorization: `Bearer ${TOKEN}` },
       });
-      // `/health` answers as soon as the port is open, but `/mcp` is 503 until
-      // the Gateway has launched its servers and logged `gateway.started`.
-      if (response.ok && startedServers(output) !== undefined) break;
+      // `/health` is `degraded` until the Gateway has launched its servers. The
+      // `gateway.started` line is still awaited, only to read its server list
+      // below: stdout can reach us after the `/health` answer.
+      if (response.ok) {
+        const body = (await response.json()) as { status?: string };
+        if (body.status === 'ok' && startedServers(output) !== undefined) break;
+      }
     } catch {
       // not listening yet
     }

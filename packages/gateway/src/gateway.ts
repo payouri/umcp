@@ -60,6 +60,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     uptimeMs: () => Date.now() - startedAt,
     bearer,
     log,
+    ready: () => relay !== undefined,
     mcp: (request) => relay?.handler.fetch(request),
   });
 
