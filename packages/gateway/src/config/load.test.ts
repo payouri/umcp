@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger } from '../log/logger.ts';
-import { durationMs, loadConfig } from './load.ts';
+import { loadConfig } from './load.ts';
 
 let dir: string;
 let lines: string[];
@@ -94,13 +94,43 @@ describe('loadConfig', () => {
   });
 });
 
-describe('durationMs', () => {
-  test.each([
-    ['500ms', 500],
-    ['60s', 60_000],
-    ['5m', 300_000],
-    ['2h', 7_200_000],
-  ])('%s', (text, ms) => {
-    expect(durationMs(text)).toBe(ms);
+describe('timeouts and settings', () => {
+  const run = async (config: unknown) => {
+    const path = join(dir, 'config.jsonc');
+    await writeFile(path, JSON.stringify(config));
+    return loadConfig(path, log());
+  };
+
+  test.each(['0s', '0ms', '600h', '1000h'])(
+    'drops an entry whose timeout %s would fire at once',
+    async (value) => {
+      const loaded = await run({
+        mcpServers: { a: { command: 'x', callTimeout: value } },
+      });
+      expect(loaded.servers).toEqual([]);
+      expect(lines[0]).toContain('config.entry_invalid');
+    },
+  );
+
+  test('converts durations and applies the defaults', async () => {
+    const loaded = await run({
+      mcpServers: {
+        a: { command: 'x', startupTimeout: '2h' },
+        b: { command: 'y' },
+      },
+    });
+    expect(
+      loaded.servers.map((s) => [s.startupTimeoutMs, s.callTimeoutMs]),
+    ).toEqual([
+      [7_200_000, 300_000],
+      [60_000, 300_000],
+    ]);
+  });
+
+  test('warns on an invalid logLevel', async () => {
+    const loaded = await run({ settings: { logLevel: 'verbose' } });
+    expect(loaded.logLevel).toBeUndefined();
+    expect(lines[0]).toStartWith('<4>');
+    expect(lines[0]).toContain('config.setting_invalid');
   });
 });

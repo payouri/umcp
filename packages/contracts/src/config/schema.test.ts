@@ -51,6 +51,23 @@ describe('ServerEntrySchema', () => {
     ).toBe(false);
   });
 
+  test.each(['0s', '0ms', '597h', '1000h'])(
+    'refuses the duration %s, which setTimeout would fire at once',
+    (value) => {
+      expect(
+        ServerEntrySchema.safeParse({ command: 'x', startupTimeout: value })
+          .success,
+      ).toBe(false);
+    },
+  );
+
+  test('accepts the largest timer value', () => {
+    expect(
+      ServerEntrySchema.safeParse({ command: 'x', callTimeout: '596h' })
+        .success,
+    ).toBe(true);
+  });
+
   test('refuses an entry without a command', () => {
     expect(ServerEntrySchema.safeParse({ args: [] }).success).toBe(false);
   });

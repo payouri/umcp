@@ -2,13 +2,17 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   ConfigSchema,
+  DEFAULT_CALL_TIMEOUT,
+  DEFAULT_STARTUP_TIMEOUT,
+  durationToMs,
   EMPTY_CONFIG_TEXT,
   type LogLevel,
-  LogLevelSchema,
   SERVER_NAME_PATTERN,
   ServerEntrySchema,
+  SettingsSchema,
 } from '@umcp/contracts';
 import { type ParseError, parse, printParseErrorCode } from 'jsonc-parser';
+import { type ZodError, z } from 'zod';
 import type { Logger } from '../log/logger.ts';
 
 /** An enabled, valid entry, ready to launch exactly as written. */
@@ -27,16 +31,10 @@ export interface LoadedConfig {
   servers: ServerSpec[];
 }
 
-const STARTUP_TIMEOUT_MS = 60_000;
-const CALL_TIMEOUT_MS = 5 * 60_000;
-
-const UNIT_MS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as const;
-
-/** "60s" to 60000. The schema already guarantees the shape. */
-export function durationMs(text: string): number {
-  const match = /^(\d+)(ms|s|m|h)$/.exec(text);
-  if (match === null) throw new Error(`not a duration: ${text}`);
-  return Number(match[1]) * UNIT_MS[match[2] as keyof typeof UNIT_MS];
+function formatIssues(error: ZodError): string {
+  return error.issues
+    .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+    .join('; ');
 }
 
 function lineAndColumn(text: string, offset: number) {
@@ -68,6 +66,29 @@ async function readOrCreate(
   }
 }
 
+/** Each setting on its own: a bad one is dropped with a warning, not the rest. */
+function readSettings(raw: unknown, log: Logger): LogLevel | undefined {
+  if (raw === undefined) return undefined;
+  const settings = z.record(z.string(), z.unknown()).safeParse(raw);
+  if (!settings.success) {
+    log.warn('config.setting_invalid', {
+      message: 'settings must be an object',
+    });
+    return undefined;
+  }
+  const logLevel = SettingsSchema.shape.logLevel.safeParse(
+    settings.data.logLevel,
+  );
+  if (!logLevel.success) {
+    log.warn('config.setting_invalid', {
+      setting: 'logLevel',
+      message: formatIssues(logLevel.error),
+    });
+    return undefined;
+  }
+  return logLevel.data;
+}
+
 /**
  * Reads the Config, creating an empty one when the file is missing. A file the
  * Gateway cannot use leaves it running with no server, never crashed: a crash
@@ -96,23 +117,19 @@ export async function loadConfig(
   if (!root.success) {
     log.error('config.invalid', {
       path,
-      message: root.error.issues
-        .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-        .join('; '),
+      message: formatIssues(root.error),
     });
     return { servers: [] };
   }
 
-  const level = LogLevelSchema.safeParse(
-    (root.data.settings as { logLevel?: unknown } | undefined)?.logLevel,
-  );
+  const logLevel = readSettings(root.data.settings, log);
 
   const servers: ServerSpec[] = [];
   for (const [name, value] of Object.entries(root.data.mcpServers ?? {})) {
     if (!SERVER_NAME_PATTERN.test(name)) {
       log.warn('config.entry_invalid', {
         server: name,
-        message: 'the name must match ^[a-z0-9][a-z0-9-]{0,31}$',
+        message: `the name must match ${SERVER_NAME_PATTERN.source}`,
       });
       continue;
     }
@@ -120,9 +137,7 @@ export async function loadConfig(
     if (!entry.success) {
       log.warn('config.entry_invalid', {
         server: name,
-        message: entry.error.issues
-          .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-          .join('; '),
+        message: formatIssues(entry.error),
       });
       continue;
     }
@@ -137,13 +152,13 @@ export async function loadConfig(
           typeof item === 'string' ? item : JSON.stringify(item),
         ]),
       ),
-      startupTimeoutMs: entry.data.startupTimeout
-        ? durationMs(entry.data.startupTimeout)
-        : STARTUP_TIMEOUT_MS,
-      callTimeoutMs: entry.data.callTimeout
-        ? durationMs(entry.data.callTimeout)
-        : CALL_TIMEOUT_MS,
+      startupTimeoutMs: durationToMs(
+        entry.data.startupTimeout ?? DEFAULT_STARTUP_TIMEOUT,
+      ),
+      callTimeoutMs: durationToMs(
+        entry.data.callTimeout ?? DEFAULT_CALL_TIMEOUT,
+      ),
     });
   }
-  return { logLevel: level.success ? level.data : undefined, servers };
+  return { logLevel, servers };
 }
