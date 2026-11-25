@@ -1,0 +1,140 @@
+# universal-mcp
+
+Gateway MCP local. Un seul process, `umcp`, lance les serveurs MCP partageables et les expose en HTTP sur `127.0.0.1:7337` à toutes les Sessions Claude Code, pour qu'une Session de plus ne relance aucun process MCP.
+
+Le vocabulaire (Gateway, Session, Serveur agrégé, Profil, Jeton, Coffre, Config) est défini dans [CONTEXT.md](CONTEXT.md). L'architecture est dans [docs/spec.md](docs/spec.md).
+
+## Prérequis
+
+- Linux x86-64. Le binaire est compilé pour `bun-linux-x64`, et l'installation passe par `systemd --user` et `systemd-creds`.
+- Bun 1.4.4, la version de `packageManager`. Le preload `tools/check-bun-version.ts` refuse toute autre version, y compris le Bun 1.3.5 d'un paquet de distribution. Installez-le dans `~/.bun/bin` et mettez-le en tête du `PATH` :
+
+```sh
+export PATH="$HOME/.bun/bin:$PATH"
+bun --version   # 1.4.4
+bun install
+```
+
+## Lancer en dev, depuis les sources
+
+Lancez `bun` depuis la racine du repo : le `bunfig.toml` n'est lu que dans le dossier courant, et sans lui le plugin Tailwind ne s'applique pas à l'UI.
+
+### 1. Isoler les dossiers du Gateway
+
+Le Gateway range sa Config, son état et son Coffre sous les dossiers XDG (`~/.config/universal-mcp`, `~/.local/state/universal-mcp`, `~/.local/share/universal-mcp`). Si le service est déjà installé sur le poste, un Gateway de dev qui partage ces dossiers ne peut pas ouvrir le Coffre : le service lit sa clé maître par `systemd-creds`, alors qu'en dev la clé est un fichier `master.key`. Donnez au dev ses propres dossiers :
+
+```sh
+export UMCP_DEV="$HOME/.cache/umcp-dev"
+export XDG_CONFIG_HOME="$UMCP_DEV/config"
+export XDG_STATE_HOME="$UMCP_DEV/state"
+export XDG_DATA_HOME="$UMCP_DEV/data"
+```
+
+Ces variables doivent être posées dans chaque shell qui lance le Gateway ou crée un Jeton.
+
+### 2. Créer un Jeton
+
+Toutes les routes, `/health` compris, demandent un Jeton en `Authorization: Bearer`. Hors de `umcp install`, aucune commande n'en crée un. En dev, créez-le avec le code du Gateway, depuis `packages/cli` (avec le linker isolé, c'est ce paquet qui résout `@umcp/gateway` et `@umcp/platform`) :
+
+```sh
+cd packages/cli && bun -e "
+import { ensureToken, vaultPath } from '@umcp/gateway';
+import { createBunPlatform } from '@umcp/platform';
+const t = await ensureToken({
+  vaultPath: vaultPath(process.env),
+  key: await createBunPlatform().masterKey(),
+  name: 'dev',
+});
+console.log(t?.value ?? 'le Jeton dev existe déjà');
+" && cd -
+```
+
+La valeur ne s'affiche qu'une fois. Gardez-la dans `UMCP_TOKEN`. La clé `master.key` est créée au premier passage, dans `$XDG_DATA_HOME/universal-mcp`.
+
+### 3. Lancer le Gateway
+
+```sh
+bun packages/cli/src/main.ts serve --log-format pretty
+```
+
+Les drapeaux :
+
+- `--port <n>` : le port d'écoute, 7337 par défaut. Prenez-en un autre si le service installé tourne déjà (`--port 7447`).
+- `--log-format pretty` : des logs lisibles dans le terminal. Le défaut, `json`, est fait pour journald.
+- `--log-payloads` : écrit en `debug` les arguments et les résultats de chaque appel de tool, avec les Secrets masqués.
+
+Au premier démarrage, le Gateway écrit une Config vide dans `$XDG_CONFIG_HOME/universal-mcp/config.jsonc`, avec son schéma JSON à côté. Le fichier est rechargé à chaud. [examples/config.jsonc](examples/config.jsonc) montre une Config complète.
+
+Pour vérifier :
+
+```sh
+curl -s -H "Authorization: Bearer $UMCP_TOKEN" http://127.0.0.1:7337/health
+```
+
+L'UI d'admin est sur <http://127.0.0.1:7337/ui/>. Elle demande le Jeton au premier chargement et le garde dans le `localStorage` du navigateur.
+
+En dev, les Serveurs agrégés tournent dans un groupe de process et pas dans une sous-cgroup : `/health` affiche `"isolation": "process-group"`. C'est le repli prévu hors systemd (spec, section 9.1).
+
+### Lancer un Module seul
+
+Un Module du Serveur maison se lance en stdio, sans le Gateway, avec les variables `<API>_*` qu'il attend :
+
+```sh
+FS_BASE_URL=https://fs.example.net FS_API_KEY=... bun packages/cli/src/main.ts modules fs
+```
+
+Sans ses variables, il sort en listant celles qui manquent.
+
+## Le binaire compilé
+
+```sh
+bun run build
+```
+
+`tools/build.ts` produit `dist/umcp`, un exécutable autonome qui embarque l'UI. Le build ne vérifie pas les types : passez par `bun run typecheck` avant.
+
+### Le lancer à la main
+
+`dist/umcp` accepte les mêmes commandes que les sources :
+
+```sh
+dist/umcp serve --port 7447
+dist/umcp modules fs
+dist/umcp --help
+```
+
+Hors du service, il se comporte comme en dev : il lit les mêmes dossiers XDG, prend sa clé maître dans `master.key` et attend un Jeton créé comme à l'étape 2. Gardez les variables `XDG_*` de dev pour ne pas toucher aux dossiers du service.
+
+### L'installer comme service
+
+```sh
+dist/umcp install
+```
+
+`install` copie le binaire dans `~/.local/bin/umcp`, écrit l'unit `systemd --user`, scelle la clé maître, crée le Jeton `claude-code`, puis ajoute l'entrée `umcp` à Claude Code. Il refuse de tourner depuis les sources. Relancer `install` après un nouveau build sert de mise à jour.
+
+[docs/branchement.md](docs/branchement.md) détaille l'installation, ses drapeaux, le choix d'un Profil par projet, l'exploitation du service (`systemctl --user`, `journalctl`) et la désinstallation.
+
+## Tests et vérifications
+
+```sh
+bun run check              # lint, typecheck, tests unitaires
+bun run test:integration
+bun run test:e2e           # reconstruit dist/umcp avant de tourner
+```
+
+[AGENTS.md](AGENTS.md) liste les commandes du plus étroit au plus large, les pièges de l'outillage et la couche de test à lancer selon le paquet touché. Les règles de code sont dans [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
+## Organisation du repo
+
+| Paquet               | Rôle                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `packages/cli`       | Le binaire `umcp` : les sous-commandes et la composition du tout                            |
+| `packages/gateway`   | Le Gateway : Config, Coffre, Jetons, relais MCP, API d'admin                                |
+| `packages/platform`  | Tous les appels à Bun (serve, spawn, fichiers, systemd-creds), et leurs faux pour les tests |
+| `packages/contracts` | Les schémas et les routes qui traversent le fichier ou le réseau                            |
+| `packages/modules`   | Le Serveur maison, un Module par API interne                                                |
+| `packages/ui`        | L'UI d'admin, en React                                                                      |
+| `packages/e2e`       | Les tests du binaire compilé                                                                |
+
+Les décisions d'architecture sont dans [docs/adr/](docs/adr/).
