@@ -12,6 +12,7 @@ import {
   type FakePlatform,
   type FakePlatformOptions,
   type FakeProgram,
+  type RunOptions,
 } from '@umcp/platform';
 import { createGateway, type Gateway, seedToken } from '../../src/index.ts';
 import { createEchoServer } from '../fixtures/echo-server.ts';
@@ -61,6 +62,19 @@ export const echoProgram: FakeProgram = ({ stdin, stdout, exit }) =>
     new StdioServerTransport(stdin, stdout),
   );
 
+/**
+ * What a real `npm install --prefix` leaves whatever the package, and what the
+ * Gateway checks before marking the folder installed: the two package.json.
+ */
+async function npmTree(run: RunOptions): Promise<void> {
+  const prefix = run.args[run.args.indexOf('--prefix') + 1] as string;
+  const spec = run.args.at(-1) as string;
+  const name = spec.slice(0, spec.lastIndexOf('@'));
+  await mkdir(join(prefix, 'node_modules', name), { recursive: true });
+  await writeFile(join(prefix, 'package.json'), '{}');
+  await writeFile(join(prefix, 'node_modules', name, 'package.json'), '{}');
+}
+
 export async function startHarness(
   mcpServers: Record<string, unknown>,
   programs: Record<string, FakeProgram> = { 'echo-server': echoProgram },
@@ -78,7 +92,17 @@ export async function startHarness(
       }),
   );
 
-  const platform = createFakePlatform(programs, options.platform);
+  // The tree first: a test's own `run` writes over it.
+  const custom = options.platform?.run;
+  const platform = createFakePlatform(programs, {
+    ...options.platform,
+    async run(run) {
+      if (run.args[0] === 'install' && run.args.includes('--prefix')) {
+        await npmTree(run);
+      }
+      return (await custom?.(run)) ?? { code: 0, output: '' };
+    },
+  });
   const rawLines: string[] = [];
   const env = {
     XDG_CONFIG_HOME: dir,

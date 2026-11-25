@@ -8,4 +8,4 @@ minimumReleaseAge = 86400
 plugins = ["bun-plugin-tailwind"]
 
 [test]
-preload = ["./tools/check-bun-version.ts"]
+preload = ["./tools/check-bun-version.ts", "./tools/check-test-home.ts"]

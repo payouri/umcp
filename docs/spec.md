@@ -117,6 +117,8 @@ bun.lock
 examples/config.jsonc   la Config d'exemple (6.10), validée par un test contre le schéma
 tools/measure/measure.py     le script de mesure de la RAM, sert à la recette
 tools/check-bun-version.ts   preload de test : échoue si Bun.version diffère de l'épingle
+tools/test-home.sh           lance une commande sous un HOME temporaire, supprimé ensuite (3.6)
+tools/check-test-home.ts     preload de test : échoue si HOME n'est pas celui de tools/test-home.sh
 tools/build.ts               le build du binaire, par Bun.build avec le plugin Tailwind (3.5)
 tools/tailwind-version.ts    vérifie que le catalog épingle le Tailwind du plugin (4.4)
 tools/check-workspace.ts     vérifie les dépendances entre paquets contre le tableau ci-dessous (test unitaire)
@@ -228,13 +230,14 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
 
 - Les tests unitaires sont à côté du code (`foo.test.ts`). L'intégration d'un paquet va dans `packages/<p>/test/`. Les tests du binaire vont dans `packages/e2e`.
 - Chaque couche se lance seule :
-  - dans chaque paquet, `test:unit` = `bun test ./src` et, s'il y a lieu, `test:integration` = `bun test ./test` ;
+  - dans chaque paquet, `test:unit` = `bun test ./src` et, s'il y a lieu, `test:integration` = `bun test ./test`, chacun lancé par `tools/test-home.sh` ;
   - à la racine, `test:unit` et `test:integration` lancent `bun run --filter '*' <script>` ;
   - `test:e2e` = `bun run build && bun run --filter @umcp/e2e test`. Le paquet lit `UMCP_BIN`, ce qui permet de tester un binaire déjà construit. Il couvre le smoke test (`/health`, `umcp modules fs`, un appel MCP, l'index de `/ui/` avec sa feuille Tailwind) dans le mode de repli en groupe de process ;
   - `test:e2e:cgroup` est à part, parce qu'il passe par `sudo systemd-run -p Delegate=yes` ;
   - `test` lance tout, sauf le mode cgroup.
 - En CI, chaque couche est un job.
 - `bun test` exécute tous les fichiers dans un seul process : les faux s'injectent par la couche `platform`, jamais par `mock.module`.
+- Les tests tournent sous un `HOME` temporaire. Bun lit `HOME` au démarrage, donc `tools/test-home.sh` le pose avant de lancer `bun`, et le preload `tools/check-test-home.ts` refuse un lancement qui ne passe pas par lui. Sans ça, un Gateway démarré par un test sans `XDG_DATA_HOME` balaie les paquets du Gateway installé.
 - Le temps passe par `Platform` (`now()` et `setTimer()`), pas par `Date.now()` ni par des timers globaux. Le faux d'horloge ne bouge que par `advance(ms)`, qui déclenche dans l'ordre les timers dus. Les tests du backoff, du délai d'inactivité, du ping, du battement de progression et de la vérification quotidienne des versions avancent ainsi le temps sans attendre.
 - Les tests d'intégration de `gateway` utilisent un `XDG_CONFIG_HOME` (et `XDG_STATE_HOME`, `XDG_DATA_HOME`) temporaire, et un fournisseur de clé par fichier.
 
@@ -267,7 +270,7 @@ Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
 ### 4.2 Workspaces
 
 - Workspaces Bun, sans Nx ni Turborepo. Les paquets internes sont liés en `workspace:*`, et les tâches se lancent avec `bun run --filter`.
-- `bunfig.toml` : `[install] linker = "isolated"` (pas de dépendance fantôme), `exact = true`, `minimumReleaseAge = 86400`, le plugin `bun-plugin-tailwind`, et le preload de test `tools/check-bun-version.ts`.
+- `bunfig.toml` : `[install] linker = "isolated"` (pas de dépendance fantôme), `exact = true`, `minimumReleaseAge = 86400`, le plugin `bun-plugin-tailwind`, et les preloads de test `tools/check-bun-version.ts` et `tools/check-test-home.ts`.
 - Aucune étape de build par paquet : chaque paquet exporte ses sources `src/*.ts`, et le seul artefact est le binaire.
 
 ### 4.3 Tests, front, lint, HTTP, validation

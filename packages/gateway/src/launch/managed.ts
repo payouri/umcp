@@ -412,6 +412,19 @@ export function createManagedRuntimes(
         lines(result.output),
       );
     }
+    // A folder marked installed is never read again: one that lacks these
+    // would fail every launch until someone deletes it by hand.
+    for (const path of [
+      'package.json',
+      join('node_modules', pkg.name, 'package.json'),
+    ]) {
+      if (!(await exists(join(dir, path)))) {
+        throw new InstallError(
+          `npm install of ${pkg.name}@${version} left no ${path}`,
+          lines(result.output),
+        );
+      }
+    }
     log.info('launch.package_installed', { package: pkg.name, version });
   }
 

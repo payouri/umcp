@@ -33,7 +33,7 @@ Bun doit être la 1.4.4, celle de `~/.bun/bin`. Avant tout, `export PATH="$HOME/
 
 Du plus étroit au plus large :
 
-1. Un fichier de test : `bun test packages/gateway/src/paths.test.ts`. Le retour est immédiat pendant qu'on écrit le test. Le preload de version s'applique aussi.
+1. Un fichier de test : `sh tools/test-home.sh bun test packages/gateway/src/paths.test.ts`. Le retour est immédiat pendant qu'on écrit le test. Les preloads de version et de `HOME` s'appliquent aussi.
 2. Un paquet : `bun run --filter @umcp/contracts test:unit`. Il lance les tests d'un seul paquet, avec son preload. Il attrape les erreurs de résolution d'imports sans attendre la suite complète.
 3. Lint : `bun run lint`. Biome, avec le format et les règles de Bun confiné, puis oxlint sur les règles typées.
 4. Typecheck : `bun run typecheck`. C'est le seul garde-fou des types (voir les pièges).
@@ -48,6 +48,7 @@ Pour voir le Gateway tourner : `bun run dev` (port 7338, `--port <n>` pour un au
 - **Le Bun du système est trop ancien.** `/usr/bin/bun`, installé par le paquet de la distribution, est en 1.3.5. Le preload `tools/check-bun-version.ts` compare la version du process à celle de `packageManager` et échoue sur tout écart. La 1.4.4 se trouve dans `~/.bun/bin`, qui n'est pas dans le PATH des shells non interactifs.
 - **`bun test` et `bun build --compile` ne vérifient pas les types.** Un fichier contenant `const x: number = 'a'` passe `bun test`. Seul `bun run typecheck` le refuse.
 - **Sous Bun, `child.stdin` ne lève jamais `EPIPE`.** Un enfant qui s'arrête se détecte par sa promesse `exited` (`docs/spec.md`, section 9.2). Ne pas écrire de gestion d'`EPIPE` : elle ne se déclenchera pas.
+- **Un `bun test` lancé sans `tools/test-home.sh` échoue.** Le preload `tools/check-test-home.ts` refuse de tourner sous le vrai `HOME` : un Gateway démarré par un test sans `XDG_DATA_HOME` balaierait les paquets du Gateway installé. Bun lit `HOME` une seule fois, au démarrage, donc seul un `HOME` posé avant `bun` l'isole. C'est ce que fait le script, et tous les scripts `test:*` passent par lui.
 - **`bun test` lance tous les fichiers dans un seul process.** Un état global ou un module remplacé dans un test reste en place pour les suivants. Les faux passent par l'interface `Platform` (`docs/spec.md`, section 3.6).
 - **Avec le linker isolé, une dépendance absente du `package.json` du paquet ne se résout pas.** Un `import { z } from 'zod'` dans `packages/platform` échoue tant que ce paquet ne déclare pas `zod`, même si un autre paquet l'installe. Ajouter la dépendance au paquet qui l'importe.
 

@@ -51,7 +51,7 @@
     "typecheck": "tsc --noEmit",
     "check": "bun run lint && bun run typecheck && bun run test:unit",
     "test": "bun run test:unit && bun run test:integration && bun run test:e2e",
-    "test:unit": "bun test ./tools && bun run --filter '*' test:unit",
+    "test:unit": "sh tools/test-home.sh bun test ./tools && bun run --filter '*' test:unit",
     "test:integration": "bun run --filter '*' test:integration",
     "test:e2e": "bun run build && bun run --filter @umcp/e2e test",
     "test:e2e:cgroup": "bun run build && sudo systemd-run --pipe --wait --collect --uid=$(id -u) --gid=$(id -g) --setenv=PATH=\"$PATH\" --setenv=HOME=\"$HOME\" --working-directory=$PWD -p Delegate=yes -p DelegateSubgroup=gateway \"$(command -v bun)\" run --filter @umcp/e2e test:cgroup",

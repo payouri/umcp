@@ -68,6 +68,20 @@ const exists = (path: string) =>
 const prefixOf = (options: RunOptions) =>
   options.args[options.args.indexOf('--prefix') + 1] as string;
 
+/** What any `npm install` leaves: the package.json of the prefix and the one of the package. */
+async function npmTree(run: RunOptions): Promise<void> {
+  const spec = run.args.at(-1) as string;
+  const at = spec.lastIndexOf('@');
+  const name = spec.slice(0, at);
+  const dir = join(prefixOf(run), 'node_modules', name);
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(prefixOf(run), 'package.json'),
+    JSON.stringify({ dependencies: { [name]: spec.slice(at + 1) } }),
+  );
+  await writeFile(join(dir, 'package.json'), '{}');
+}
+
 /** A package that declares one executable, named after it. */
 async function withBinString(run: RunOptions): Promise<void> {
   const spec = run.args.at(-1) as string;
@@ -131,6 +145,7 @@ function setup(options: Setup = {}) {
         }
         const failure = options.npmInstall?.(run);
         if (failure !== undefined && failure.code !== 0) return failure;
+        await npmTree(run);
         if (options.installed !== undefined) await options.installed(run);
         else await withBinString(run);
         return { code: 0, output: '' };
@@ -448,6 +463,27 @@ describe('prepare', () => {
     expect(
       await exists(join(root, 'packages', 'pkg@1.0.0', '.umcp-installed')),
     ).toBe(true);
+  });
+
+  test('does not mark installed a folder npm left without its package.json or without the package', async () => {
+    const dir = join(root, 'packages', 'pkg@1.0.0');
+    for (const lost of [
+      'package.json',
+      join('node_modules', 'pkg', 'package.json'),
+    ]) {
+      const { platform, managed } = setup({
+        installed: (run) => rm(join(prefixOf(run), lost)),
+      });
+      const failure = await rejection(
+        managed.prepare('npx', ['-y', 'pkg@1.0.0']),
+      );
+      expect(failure).toBeInstanceOf(InstallError);
+      expect(String(failure)).toContain(
+        `npm install of pkg@1.0.0 left no ${lost}`,
+      );
+      expect(await exists(dir)).toBe(false);
+      expect(installs(platform)).toHaveLength(1);
+    }
   });
 
   test('reinstalls a folder an interrupted run left without its completion mark', async () => {

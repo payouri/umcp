@@ -6,6 +6,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test:unit": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
+    "test:unit": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts --pass-with-no-tests ./src"
   }
 }

@@ -19,7 +19,9 @@ let dir: string;
 let env: Record<string, string>;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'umcp-serve-'));
-  env = { XDG_CONFIG_HOME: dir };
+  // All three: a Gateway that starts sweeps `$XDG_DATA_HOME/universal-mcp`,
+  // and without it that is the packages of the Gateway installed on the host.
+  env = { XDG_CONFIG_HOME: dir, XDG_STATE_HOME: dir, XDG_DATA_HOME: dir };
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
