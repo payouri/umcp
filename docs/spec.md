@@ -280,7 +280,7 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | | `@hono/zod-openapi` | 1.6.3 |
 | Validation | `zod` | 4.6.7 |
 | Config JSONC | `jsonc-parser` | 3.3.1 |
-| Sauvegarde | `age-encryption` | *à épingler au V0* (dernière version de plus d'un jour) |
+| Sauvegarde | `age-encryption` | 0.3.1 |
 | UI | `react`, `react-dom` | 19.3.1 |
 | | `@types/react`, `@types/react-dom` | 19.3.0 |
 | État serveur | `@tanstack/react-query` | 5.107.1 |
