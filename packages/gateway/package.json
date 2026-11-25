@@ -12,6 +12,12 @@
   "dependencies": {
     "@umcp/contracts": "workspace:*",
     "@umcp/platform": "workspace:*",
-    "@umcp/modules": "workspace:*"
+    "@umcp/modules": "workspace:*",
+    "@modelcontextprotocol/server": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
+    "@modelcontextprotocol/hono": "catalog:",
+    "hono": "catalog:",
+    "jsonc-parser": "catalog:",
+    "zod": "catalog:"
   }
 }

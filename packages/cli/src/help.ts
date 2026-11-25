@@ -9,4 +9,7 @@ Usage:
                                     install or update the systemd --user service
   umcp uninstall [--purge]          remove the service and the binary
                                     (--purge also erases Config, Vault, key and state)
+
+Environment:
+  UMCP_TOKEN                        the bearer every request to the Gateway must carry
 `;

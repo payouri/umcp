@@ -55,7 +55,7 @@ describe('run', () => {
 
   test('a valid stub reports it is not implemented', async () => {
     const err = capture('stderr');
-    const code = await run(['serve']);
+    const code = await run(['install']);
     err.restore();
     expect(code).toBe(1);
     expect(err.text()).toContain('not implemented');
