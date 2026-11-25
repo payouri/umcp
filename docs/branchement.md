@@ -121,12 +121,12 @@ Le service est une unit `--user` : elle tourne sous votre compte, pas sous root.
 systemctl --user status umcp
 systemctl --user restart umcp
 journalctl --user -u umcp -f
-curl -s http://127.0.0.1:7337/health
+curl -s -H "Authorization: Bearer $UMCP_TOKEN" http://127.0.0.1:7337/health
 ```
 
 - `status` et `restart` sont les deux commandes du quotidien. Il n'y a pas de watchdog en V1 : un Gateway figé ne redémarre pas tout seul, et `restart` le relance à la main.
 - Les logs vont dans journald (stdout et stderr du Gateway). `journalctl --user -u umcp -f` les suit en direct.
-- `/health` donne l'état du Gateway et de chaque Serveur agrégé.
+- `/health` donne l'état du Gateway et de chaque Serveur agrégé. Il demande le Jeton comme le reste de l'API, et répond 401 sans lui.
 - Le service redémarre tout seul après un crash (`Restart=on-failure`, une seconde d'attente). Si le port 7337 est déjà pris, le Gateway sort en erreur, et journald garde le message.
 
 **Mise à jour.** Dans le repo, recompilez puis relancez `install` :

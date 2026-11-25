@@ -10,8 +10,9 @@
   },
 
   // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
+  // La 3.4.0 lit MDB_MCP_CONNECTION_STRINGS. La 3.2.2 l'ignore et ne connaît qu'une connexion.
   "defaultVersions": {
-    "npm": { "mongodb-mcp-server": "3.2.2" }
+    "npm": { "mongodb-mcp-server": "3.4.0" }
   },
 
   "mcpServers": {

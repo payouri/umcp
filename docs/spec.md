@@ -421,7 +421,7 @@ Toutes les clés sont facultatives.
   "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info" },
   "defaultProfile": { "name": "dev", "enabled": false },
   "profiles": { "dev": ["mongo", "mongo-write", "heroku"] },
-  "defaultVersions": { "npm": { "mongodb-mcp-server": "3.2.2" }, "pypi": {} },
+  "defaultVersions": { "npm": { "mongodb-mcp-server": "3.4.0" }, "pypi": {} },
   "mcpServers": { }
 }
 ```
@@ -438,7 +438,7 @@ Toutes les clés sont facultatives.
 ### 6.3 Entrée
 
 - **Le format `mcpServers`** (`command`, `args`, `env`), plus des options à plat : `idleTimeout`, `startupTimeout`, `callTimeout`, `memoryMax`, `disabled`. Claude Code accepte ces clés sans avertissement ; une entrée de la Config se recolle donc chez lui (`claude mcp add-json` les supprime sans rien dire).
-- **`env`** : `Record<string, string | Record<string, string>>`. Une valeur objet est **plate**, et le Gateway la sérialise en JSON au lancement. Cas d'usage : `MDB_MCP_CONNECTION_STRINGS`, une seule variable qui contient `{nom: uri}`, avec un Secret par connexion. Chaque valeur, à plat ou dans un objet, est soit en clair, soit une référence `${secret:<nom>}` **entière** (section 10.2).
+- **`env`** : `Record<string, string | Record<string, string>>`. Une valeur objet est **plate**, et le Gateway la sérialise en JSON au lancement. Cas d'usage : `MDB_MCP_CONNECTION_STRINGS`, une seule variable qui contient `{nom: uri}`, avec un Secret par connexion. mongodb-mcp-server 3.4.0 la lit ; la 3.2.2 l'ignore et ne connaît qu'une connexion, par `MDB_MCP_CONNECTION_STRING`. Chaque valeur, à plat ou dans un objet, est soit en clair, soit une référence `${secret:<nom>}` **entière** (section 10.2).
 - **`"type": "stdio"`** est accepté et ignoré. `"http"` et `"sse"` sont des erreurs d'entrée : le Gateway n'agrège que du stdio.
 - **Clés connues de Claude Code** (`timeout`, `alwaysLoad`, `bareElicitationCapability`) : acceptées et ignorées, sans Problème.
 - **Entrée désactivée** : `"disabled": true`. Clé absente : activée. Pour réactiver, `PATCH /api/servers/:name` supprime la clé, il n'écrit pas `false`. Claude Code ignore cette clé : recollée chez lui, l'entrée serait lancée.
@@ -523,7 +523,7 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
 
   // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
   "defaultVersions": {
-    "npm": { "mongodb-mcp-server": "3.2.2" }
+    "npm": { "mongodb-mcp-server": "3.4.0" }
   },
 
   "mcpServers": {
