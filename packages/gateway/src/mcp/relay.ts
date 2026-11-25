@@ -9,6 +9,7 @@ import {
 import type { Logger } from '../log/logger.ts';
 import {
   type AggregatedServer,
+  CallCancelledError,
   ServerCallError,
 } from '../servers/aggregated-server.ts';
 import { exposedName, MAX_EXPOSED_NAME_LENGTH } from './exposed-name.ts';
@@ -123,6 +124,13 @@ export function createRelay(
         );
         return result;
       } catch (error) {
+        if (error instanceof CallCancelledError) {
+          log.info(
+            'tool.call',
+            line({ server: route.server.name, outcome: 'cancelled' }),
+          );
+          throw error;
+        }
         if (error instanceof ServerCallError) {
           log.warn(
             'tool.call',

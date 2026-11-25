@@ -23,6 +23,13 @@ export class ServerCallError extends Error {
   }
 }
 
+/** A call that the Session cancelled: not a fault of the server. */
+export class CallCancelledError extends Error {
+  constructor(server: string) {
+    super(`call to server ${server} was cancelled`);
+  }
+}
+
 // The Gateway is a client of the aggregated server, and says so.
 const CLIENT_INFO = { name: 'umcp-gateway', version: '0.0.0' };
 
@@ -53,8 +60,8 @@ export async function startAggregatedServer(
     command: spec.command,
     args: spec.args,
     env: { ...env, ...spec.env },
-    onStderrLine: (line) =>
-      log.debug('server.stderr', { server: spec.name, source: 'stderr', line }),
+    // The child's stderr is drained and dropped: it can carry the entry's env,
+    // and nothing masks a log line yet (spec §15.1 keeps its re-emission out of V0).
   });
 
   let ready = false;
@@ -106,6 +113,8 @@ export async function startAggregatedServer(
           { timeout: spec.callTimeoutMs, signal },
         );
       } catch (error) {
+        // The SDK reports a cancel as a RequestTimeout: it is the Session's doing.
+        if (signal?.aborted) throw new CallCancelledError(spec.name);
         if (error instanceof SdkError) {
           if (error.code === SdkErrorCode.RequestTimeout) {
             throw new ServerCallError(
