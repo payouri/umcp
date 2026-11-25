@@ -8,6 +8,7 @@ import {
 import type { Platform } from '@umcp/platform';
 import type { ServerSpec } from '../config/load.ts';
 import type { Logger } from '../log/logger.ts';
+import { GATEWAY_VERSION } from '../version.ts';
 import { PlatformStdioTransport } from './stdio-transport.ts';
 
 /** The `errorCode` values of the `tool.call` log line that a server causes. */
@@ -31,7 +32,7 @@ export class CallCancelledError extends Error {
 }
 
 // The Gateway is a client of the aggregated server, and says so.
-const CLIENT_INFO = { name: 'umcp-gateway', version: '0.0.0' };
+const CLIENT_INFO = { name: 'umcp-gateway', version: GATEWAY_VERSION };
 
 export interface AggregatedServer {
   readonly name: string;

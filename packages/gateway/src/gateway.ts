@@ -8,6 +8,7 @@ import {
   type AggregatedServer,
   startAggregatedServer,
 } from './servers/aggregated-server.ts';
+import { GATEWAY_VERSION } from './version.ts';
 
 /** The environment variable that holds the one bearer of the V0. */
 export const BEARER_ENV = 'UMCP_TOKEN';
@@ -17,9 +18,6 @@ export const BEARER_ENV = 'UMCP_TOKEN';
  * a name, never the bearer itself: the V0 has no named Jetons yet.
  */
 export const ENV_TOKEN_NAME = 'env';
-
-/** Reported by `/health`. */
-export const GATEWAY_VERSION = '0.1.0';
 
 /** What a launched server inherits, on top of its entry's own `env`. */
 const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'];

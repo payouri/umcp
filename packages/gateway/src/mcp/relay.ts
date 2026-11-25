@@ -12,6 +12,7 @@ import {
   CallCancelledError,
   ServerCallError,
 } from '../servers/aggregated-server.ts';
+import { GATEWAY_VERSION } from '../version.ts';
 import { exposedName, MAX_EXPOSED_NAME_LENGTH } from './exposed-name.ts';
 
 interface Route {
@@ -79,7 +80,7 @@ export function createRelay(
 ): Relay {
   const factory = () => {
     const server = new Server(
-      { name: 'umcp', version: '0.0.0' },
+      { name: 'umcp', version: GATEWAY_VERSION },
       // No resources, no prompts: tools only.
       { capabilities: { tools: { listChanged: true } } },
     );

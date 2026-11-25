@@ -48,6 +48,18 @@ export function createEchoServer(
     },
   );
   server.registerTool(
+    'client_info',
+    { description: 'The client info the peer sent at initialize.' },
+    () => ({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(server.server.getClientVersion()),
+        },
+      ],
+    }),
+  );
+  server.registerTool(
     'hang',
     { description: 'Never answers.' },
     () => new Promise(() => {}),

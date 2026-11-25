@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { ENV_TOKEN_NAME } from '../../src/index.ts';
+import { GATEWAY_VERSION } from '../../src/version.ts';
 import { type Harness, startHarness, TOKEN, URL_MCP } from './helpers.ts';
 
 let harness: Harness | undefined;
@@ -22,6 +23,7 @@ describe('relay of an aggregated stdio server', () => {
         'echo_twice',
         // "." is replaced with "_"
         'echo_admin_tools_list',
+        'echo_client_info',
         'echo_crash',
         'echo_echo',
         'echo_fail',
@@ -52,6 +54,33 @@ describe('relay of an aggregated stdio server', () => {
     const session = await harness.connect();
     expect(session.getServerCapabilities()).toEqual({
       tools: { listChanged: true },
+    });
+  });
+
+  test('the aggregated server sees the Gateway version as its client', async () => {
+    harness = await startHarness({ echo });
+    const session = await harness.connect();
+    const result = await session.callTool({
+      name: 'echo_client_info',
+      arguments: {},
+    });
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: JSON.stringify({
+          name: 'umcp-gateway',
+          version: GATEWAY_VERSION,
+        }),
+      },
+    ]);
+  });
+
+  test('serverInfo carries the version /health reports', async () => {
+    harness = await startHarness({ echo });
+    const session = await harness.connect();
+    expect(session.getServerVersion()).toEqual({
+      name: 'umcp',
+      version: GATEWAY_VERSION,
     });
   });
 
