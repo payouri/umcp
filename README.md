@@ -15,9 +15,27 @@ bun --version   # 1.4.4
 bun install
 ```
 
-## Lancer en dev, depuis les sources
+## Lancer en dev
 
-Lancez `bun` depuis la racine du repo : le `bunfig.toml` n'est lu que dans le dossier courant, et sans lui le plugin Tailwind ne s'applique pas à l'UI.
+```sh
+bun run dev
+```
+
+`tools/dev.ts` compile `dist/umcp` et le lance sur le port 7338, avec ses dossiers XDG dans `.dev/` (ignoré par git). Le port 7337 reste donc libre pour un Gateway installé. `--port <n>` en choisit un autre.
+
+Au premier lancement, il pose une Config vide et un Jeton de dev, rangé dans `.dev/token`. Le terminal affiche l'adresse de l'UI et le Jeton à coller dans l'UI au premier chargement. Ensuite, chaque modification d'une source de `packages/*/src` (hors tests) reconstruit le binaire et le relance. Si le build échoue, le Gateway reste arrêté jusqu'à la modification suivante. Pour repartir de zéro, supprimez `.dev/`.
+
+```sh
+curl -s -H "Authorization: Bearer $(cat .dev/token)" http://127.0.0.1:7338/health
+```
+
+Toutes les routes, `/health` compris, demandent un Jeton en `Authorization: Bearer`. L'UI le garde dans le `localStorage` du navigateur. La Config de dev est `.dev/universal-mcp/config.jsonc`, rechargée à chaud. [examples/config.jsonc](examples/config.jsonc) montre une Config complète.
+
+En dev, les Serveurs agrégés tournent dans un groupe de process et pas dans une sous-cgroup : `/health` affiche `"isolation": "process-group"`. C'est le repli prévu hors systemd (spec, section 9.1).
+
+## Lancer depuis les sources, sans build
+
+Pour lancer `main.ts` directement, sans recompiler ni relancer à chaque modification. Lancez `bun` depuis la racine du repo : le `bunfig.toml` n'est lu que dans le dossier courant, et sans lui le plugin Tailwind ne s'applique pas à l'UI.
 
 ### 1. Isoler les dossiers du Gateway
 
@@ -34,7 +52,7 @@ Ces variables doivent être posées dans chaque shell qui lance le Gateway ou cr
 
 ### 2. Créer un Jeton
 
-Toutes les routes, `/health` compris, demandent un Jeton en `Authorization: Bearer`. Hors de `umcp install`, aucune commande n'en crée un. En dev, créez-le avec le code du Gateway, depuis `packages/cli` (avec le linker isolé, c'est ce paquet qui résout `@umcp/gateway` et `@umcp/platform`) :
+Hors de `umcp install` et de `bun run dev`, aucune commande ne crée de Jeton. Créez-le avec le code du Gateway, depuis `packages/cli` (avec le linker isolé, c'est ce paquet qui résout `@umcp/gateway` et `@umcp/platform`) :
 
 ```sh
 cd packages/cli && bun -e "
@@ -63,17 +81,11 @@ Les drapeaux :
 - `--log-format pretty` : des logs lisibles dans le terminal. Le défaut, `json`, est fait pour journald.
 - `--log-payloads` : écrit en `debug` les arguments et les résultats de chaque appel de tool, avec les Secrets masqués.
 
-Au premier démarrage, le Gateway écrit une Config vide dans `$XDG_CONFIG_HOME/universal-mcp/config.jsonc`, avec son schéma JSON à côté. Le fichier est rechargé à chaud. [examples/config.jsonc](examples/config.jsonc) montre une Config complète.
-
-Pour vérifier :
+Au premier démarrage, le Gateway écrit une Config vide dans `$XDG_CONFIG_HOME/universal-mcp/config.jsonc`, avec son schéma JSON à côté. L'UI est sur <http://127.0.0.1:7337/ui/>, et pour vérifier :
 
 ```sh
 curl -s -H "Authorization: Bearer $UMCP_TOKEN" http://127.0.0.1:7337/health
 ```
-
-L'UI d'admin est sur <http://127.0.0.1:7337/ui/>. Elle demande le Jeton au premier chargement et le garde dans le `localStorage` du navigateur.
-
-En dev, les Serveurs agrégés tournent dans un groupe de process et pas dans une sous-cgroup : `/health` affiche `"isolation": "process-group"`. C'est le repli prévu hors systemd (spec, section 9.1).
 
 ### Lancer un Module seul
 
@@ -103,7 +115,7 @@ dist/umcp modules fs
 dist/umcp --help
 ```
 
-Hors du service, il se comporte comme en dev : il lit les mêmes dossiers XDG, prend sa clé maître dans `master.key` et attend un Jeton créé comme à l'étape 2. Gardez les variables `XDG_*` de dev pour ne pas toucher aux dossiers du service.
+Hors du service, il se comporte comme lancé depuis les sources : il lit les dossiers XDG, prend sa clé maître dans `master.key` et attend un Jeton créé comme à l'étape 2. Gardez des variables `XDG_*` à part pour ne pas toucher aux dossiers du service.
 
 ### L'installer comme service
 
