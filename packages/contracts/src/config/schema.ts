@@ -13,6 +13,10 @@ export const MAX_TIMER_MS = 2_147_483_647;
 
 export const DEFAULT_STARTUP_TIMEOUT = '60s';
 export const DEFAULT_CALL_TIMEOUT = '5m';
+export const DEFAULT_IDLE_TIMEOUT = '10m';
+
+/** `idleTimeout` value that keeps a server running once launched. */
+export const IDLE_NEVER = 'never';
 
 /** "60s" to 60000. Only meaningful for a text that matches DURATION_PATTERN. */
 export function durationToMs(text: string): number {
@@ -33,14 +37,26 @@ const Duration = z
     { message: 'must be at least 1ms and at most 2147483647ms (about 596h)' },
   );
 
+const IdleTimeout = z.union([Duration, z.literal(IDLE_NEVER)]);
+
 const EnvValue = z.union([z.string(), z.record(z.string(), z.string())]);
+
+/** systemd syntax in base 1024, copied as is into `memory.max`: "512M", "1G". */
+export const MEMORY_MAX_PATTERN = /^[1-9]\d*[KMGT]?$/;
+
+/** Keys Claude Code knows on an entry: accepted and ignored, no Problem. */
+export const IGNORED_ENTRY_KEYS = [
+  'timeout',
+  'alwaysLoad',
+  'bareElicitationCapability',
+] as const;
 
 /** One entry of `mcpServers`: the `mcpServers` format plus flat options. */
 export const ServerEntrySchema = z.object({
-  type: z
-    .literal('stdio')
-    .optional()
-    .meta({ description: 'Accepted and ignored. Only stdio is aggregated.' }),
+  type: z.literal('stdio').optional().meta({
+    description: 'Accepted and ignored. Only stdio is aggregated.',
+    default: 'stdio',
+  }),
   command: z
     .string()
     .min(1)
@@ -50,14 +66,14 @@ export const ServerEntrySchema = z.object({
     .optional()
     .meta({ description: 'The arguments of the command.', default: [] }),
   env: z.record(z.string(), EnvValue).optional().meta({
-    description:
-      'Environment of the server. An object value is serialized to JSON at launch.',
+    description: `Environment of the server. An object value is serialized to JSON at launch. A value, or a value of an object, may be a whole \${secret:<name>} reference to the Vault.`,
     default: {},
   }),
-  disabled: z
-    .boolean()
-    .optional()
-    .meta({ description: 'When true, the Gateway does not launch the entry.' }),
+  disabled: z.boolean().optional().meta({
+    description:
+      'When true, the Gateway does not launch the entry. Remove the key to enable it again.',
+    default: false,
+  }),
   startupTimeout: Duration.optional().meta({
     description: 'How long the server may take to answer its handshake.',
     default: DEFAULT_STARTUP_TIMEOUT,
@@ -66,6 +82,21 @@ export const ServerEntrySchema = z.object({
     description: 'How long a tool call may take before the Gateway cancels it.',
     default: DEFAULT_CALL_TIMEOUT,
   }),
+  idleTimeout: IdleTimeout.optional().meta({
+    description:
+      'How long the server may stay without a call before the Gateway stops it. "never" keeps it running. Defaults to settings.idleTimeout.',
+    default: DEFAULT_IDLE_TIMEOUT,
+  }),
+  memoryMax: z
+    .string()
+    .regex(MEMORY_MAX_PATTERN, {
+      message: 'must be a number with an optional K, M, G or T suffix',
+    })
+    .optional()
+    .meta({
+      description:
+        'Memory ceiling of the server, in the systemd syntax (base 1024): "512M", "1G". No limit when absent.',
+    }),
 });
 export type ServerEntry = z.infer<typeof ServerEntrySchema>;
 
@@ -73,32 +104,134 @@ export const LogLevelSchema = z.enum(['error', 'warn', 'info', 'debug']);
 export type LogLevel = z.infer<typeof LogLevelSchema>;
 
 export const SettingsSchema = z.object({
+  openapi: z.boolean().optional().meta({
+    description: 'Whether the Gateway serves its OpenAPI document.',
+    default: false,
+  }),
   logLevel: LogLevelSchema.optional().meta({
     description: 'The least severe level the Gateway writes.',
     default: 'info',
   }),
+  idleTimeout: IdleTimeout.optional().meta({
+    description:
+      'The idleTimeout of every entry that does not set its own. "never" keeps servers running.',
+    default: DEFAULT_IDLE_TIMEOUT,
+  }),
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+/** The name `all` is reserved for the Profile that exposes every server. */
+export const RESERVED_PROFILE_NAME = 'all';
+
+export const DefaultProfileSchema = z.object({
+  name: z.string().regex(SERVER_NAME_PATTERN).meta({
+    description:
+      'The Profile a Session sees when it picks none. `all` is accepted.',
+  }),
+  enabled: z.boolean().meta({
+    description:
+      'When false, the name is kept but Sessions see every tool, as with no default Profile.',
+  }),
+});
+export type DefaultProfile = z.infer<typeof DefaultProfileSchema>;
+
+/** A Profile: the names of the aggregated servers it exposes. */
+export const ProfileSchema = z.array(z.string()).meta({
+  description: 'The entries this Profile exposes. The order does not matter.',
 });
 
+/** Exact versions only: no range, no tag, no wildcard. */
+export const EXACT_VERSION_PATTERN = /^\d+(\.\d+)*[0-9A-Za-z.+_-]*$/;
+
+const NPM_EXACT_VERSION =
+  /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+
+/** npm reads `1.2` or `3` as a range, so it needs the full `x.y.z`; PyPI takes shorter releases. */
+export function isExactVersion(text: string, registry: Registry): boolean {
+  if (registry === 'npm') return NPM_EXACT_VERSION.test(text);
+  return (
+    EXACT_VERSION_PATTERN.test(text) &&
+    !text.split(/[.+_-]/).some((part) => part === 'x' || part === 'X')
+  );
+}
+
+const packageVersions = (registry: Registry) =>
+  z.record(
+    z.string(),
+    z.string().refine((text) => isExactVersion(text, registry), {
+      message: 'must be an exact version (no range, tag or wildcard)',
+    }),
+  );
+
+export const REGISTRIES = ['npm', 'pypi'] as const;
+export type Registry = (typeof REGISTRIES)[number];
+
+export const DefaultVersionsSchema = z.object({
+  npm: packageVersions('npm').optional().meta({
+    description: 'Exact version of each npm package the Gateway installs.',
+    default: {},
+  }),
+  pypi: packageVersions('pypi').optional().meta({
+    description: 'Exact version of each PyPI package the Gateway installs.',
+    default: {},
+  }),
+});
+export type DefaultVersions = z.infer<typeof DefaultVersionsSchema>;
+
 /**
- * The Config file. The entries are kept as raw values here: the Gateway
- * validates each one on its own with {@link ServerEntrySchema}, so one bad
- * entry never takes the others down. Unknown keys are ignored.
+ * The Config file, first level included. The Gateway does not parse it in one
+ * go: it validates each part on its own so that one mistake drops only what
+ * is broken. This schema is the source of the JSON Schema, the example test
+ * and the types. Unknown keys are ignored, with a Problem.
  */
 export const ConfigSchema = z.object({
-  $schema: z
-    .string()
+  $schema: z.string().optional().meta({
+    description: 'Path of the JSON Schema the editor reads.',
+    default: './config.schema.json',
+  }),
+  settings: SettingsSchema.optional().meta({
+    description: 'Gateway-wide settings, reloaded without a restart.',
+    default: {},
+  }),
+  defaultProfile: DefaultProfileSchema.optional().meta({
+    description:
+      'The Profile served on /mcp. Absent: /mcp exposes every server, as a disabled default does.',
+    default: { name: 'all', enabled: false },
+  }),
+  profiles: z
+    .record(
+      z
+        .string()
+        .regex(SERVER_NAME_PATTERN)
+        .refine((name) => name !== RESERVED_PROFILE_NAME, {
+          message: '`all` is reserved',
+        }),
+      ProfileSchema,
+    )
     .optional()
-    .meta({ description: 'Path of the JSON Schema the editor reads.' }),
-  settings: z
-    .unknown()
-    .optional()
-    .meta({ description: 'Gateway-wide settings.' }),
+    .meta({
+      description: 'The Profiles, by name.',
+      default: {},
+    }),
+  defaultVersions: DefaultVersionsSchema.optional().meta({
+    description:
+      'The default Version of each package, by registry. Written by the Gateway and the UI.',
+    default: {},
+  }),
   mcpServers: z
-    .record(z.string(), z.unknown())
+    .record(z.string().regex(SERVER_NAME_PATTERN), ServerEntrySchema)
     .optional()
-    .meta({ description: 'The aggregated servers, by entry name.' }),
+    .meta({
+      description: 'The aggregated servers, by entry name.',
+      default: {},
+    }),
 });
 export type Config = z.infer<typeof ConfigSchema>;
+
+/** The JSON Schema written next to the Config, for the editor. */
+export function configJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(ConfigSchema, { io: 'input' });
+}
 
 /** What the Gateway writes when the Config file is missing. */
 export const EMPTY_CONFIG_TEXT = `${JSON.stringify(

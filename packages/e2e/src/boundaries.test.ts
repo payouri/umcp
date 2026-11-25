@@ -7,7 +7,7 @@ import { join } from 'node:path';
 test('e2e sources and fixtures do not reach into another package', () => {
   const root = join(import.meta.dir, '..');
   const offenders: string[] = [];
-  for (const dir of ['src', 'fixtures']) {
+  for (const dir of ['src', 'test', 'fixtures']) {
     for (const name of readdirSync(join(root, dir))) {
       if (name === 'boundaries.test.ts') continue;
       const text = readFileSync(join(root, dir, name), 'utf8');

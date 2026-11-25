@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { Router } from 'wouter';
+import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
+import { App } from './app.tsx';
+
+const servers = {
+  echo: { command: 'ping-server' },
+  off: { command: 'ping-server', disabled: true },
+};
+
+let gateway: TestGateway | undefined;
+beforeEach(() => {
+  localStorage.clear();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+});
+afterEach(async () => {
+  cleanup();
+  await gateway?.close();
+  gateway = undefined;
+});
+
+async function open(extra: Record<string, unknown>) {
+  gateway = await startGateway(servers, undefined, { config: extra });
+  render(
+    <Router base="/ui">
+      <App fetch={gateway.fetch} />
+    </Router>,
+  );
+  fireEvent.change(screen.getByLabelText('Jeton'), {
+    target: { value: TOKEN },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+  await screen.findByRole('heading', { name: 'Profils' });
+  return gateway;
+}
+
+const profileRow = async (name: string) => {
+  let found: HTMLElement | null = null;
+  await waitFor(() => {
+    found = document.getElementById(`profile-${name}`);
+    expect(found).not.toBeNull();
+  });
+  if (found === null) throw new Error(`no row for ${name}`);
+  return within(found);
+};
+
+const configFile = (dir: string) => join(dir, 'universal-mcp', 'config.jsonc');
+
+test('the Profiles are listed with their servers, and all cannot be created', async () => {
+  const started = await open({ profiles: { workspace: ['echo'] } });
+  const row = await profileRow('workspace');
+  const echo: HTMLInputElement = row.getByRole('checkbox', { name: 'echo' });
+  const off: HTMLInputElement = row.getByRole('checkbox', { name: /off/ });
+  expect(echo.checked).toBe(true);
+  expect(off.checked).toBe(false);
+  expect(row.getByText('Désactivé')).toBeDefined();
+
+  fireEvent.change(screen.getByLabelText('Nouveau Profil'), {
+    target: { value: 'all' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Créer le Profil' }));
+  expect(await screen.findByText(/réservé/)).toBeDefined();
+  expect(started.requests).not.toContain('POST /api/profiles');
+});
+
+test('a new Profile is created empty, then a server is checked into it', async () => {
+  const started = await open({ profiles: {} });
+  fireEvent.change(screen.getByLabelText('Nouveau Profil'), {
+    target: { value: 'coolify' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Créer le Profil' }));
+  const row = await profileRow('coolify');
+  expect(started.requests).toContain('POST /api/profiles');
+
+  fireEvent.click(row.getByRole('checkbox', { name: 'echo' }));
+  await waitFor(() =>
+    expect(started.requests).toContain('PUT /api/profiles/coolify'),
+  );
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).toContain(
+      '"coolify"',
+    ),
+  );
+});
+
+test('the default Profile is chosen and its switch turns it off in the Config', async () => {
+  const started = await open({
+    profiles: { workspace: ['echo'] },
+    defaultProfile: { name: 'workspace', enabled: true },
+  });
+  const selector = (await screen.findByLabelText(
+    'Profil par défaut',
+  )) as HTMLSelectElement;
+  await waitFor(() => expect(selector.value).toBe('workspace'));
+
+  fireEvent.click(
+    screen.getByRole('switch', { name: 'Profil par défaut actif' }),
+  );
+  await waitFor(() =>
+    expect(started.requests).toContain('PUT /api/default-profile'),
+  );
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).toContain(
+      '"enabled": false',
+    ),
+  );
+});
+
+test('a Profile refused by Problems shows them on its own row', async () => {
+  await open({ profiles: { workspace: ['echo', 'ghost'] } });
+  const row = await profileRow('workspace');
+  expect(await row.findByText(/cite ghost/)).toBeDefined();
+}, 15_000);
+
+test('a Profile is deleted only after a confirmation', async () => {
+  const started = await open({ profiles: { workspace: ['echo'] } });
+  const row = await profileRow('workspace');
+  fireEvent.click(row.getByRole('button', { name: 'Supprimer workspace' }));
+  expect(started.requests).not.toContain('DELETE /api/profiles/workspace');
+  fireEvent.click(
+    row.getByRole('button', { name: 'Confirmer la suppression' }),
+  );
+  await waitFor(() =>
+    expect(started.requests).toContain('DELETE /api/profiles/workspace'),
+  );
+});
+
+test('a Problem carried by a Profile in the banner leads to that Profile', async () => {
+  await open({ profiles: { workspace: ['echo', 'ghost'] } });
+  await profileRow('workspace');
+  fireEvent.click(await screen.findByRole('button', { name: /problème/ }));
+  const list = document.getElementById('problems-list');
+  if (list === null) throw new Error('the Problems list is closed');
+  fireEvent.click(
+    within(list).getByRole('button', { name: /Profil workspace/ }),
+  );
+  await waitFor(() =>
+    expect(document.activeElement?.id).toBe('profile-workspace'),
+  );
+});

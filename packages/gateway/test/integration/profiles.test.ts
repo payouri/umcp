@@ -1,0 +1,248 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import type { FakeProgram } from '@umcp/platform';
+import { createEchoServer } from '../fixtures/echo-server.ts';
+import {
+  echoProgram,
+  type Harness,
+  startHarness,
+  TOKEN,
+  URL_MCP,
+} from './helpers.ts';
+
+let harness: Harness | undefined;
+afterEach(async () => {
+  await harness?.close();
+  harness = undefined;
+});
+
+const echo = { command: 'echo-server', args: [] };
+const other = { command: 'other-server', args: [] };
+const off = { command: 'echo-server', disabled: true };
+
+const instructed =
+  (text: string): FakeProgram =>
+  ({ stdin, stdout, exit }) =>
+    createEchoServer(() => exit(3), text).connect(
+      new StdioServerTransport(stdin, stdout),
+    );
+
+const toolNames = async (path: string) => {
+  const session = await harness?.connect(undefined, path);
+  const { tools } = (await session?.listTools()) ?? { tools: [] };
+  return [
+    ...new Set(tools.map((tool) => tool.name.slice(0, tool.name.indexOf('_')))),
+  ].sort((a, b) => a.localeCompare(b));
+};
+
+describe('Profiles', () => {
+  test('/mcp/<profile> serves its servers only, /mcp/all serves everything', async () => {
+    harness = await startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      { config: { profiles: { solo: ['other'] } } },
+    );
+    expect(await toolNames('/mcp/solo')).toEqual(['other']);
+    expect(await toolNames('/mcp/all')).toEqual(['echo', 'other']);
+    expect(await toolNames('/mcp')).toEqual(['echo', 'other']);
+    expect(await toolNames('/mcp/')).toEqual(['echo', 'other']);
+  });
+
+  test('a call on a Profile cannot reach a server the Profile leaves out', async () => {
+    harness = await startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      { config: { profiles: { solo: ['other'] } } },
+    );
+    const session = await harness.connect(undefined, '/mcp/solo');
+    const outcome = await session
+      .callTool({ name: 'echo_echo', arguments: { text: 'x' } })
+      .catch((error: unknown) => error);
+    expect(String(outcome)).toContain('Unknown tool');
+  });
+
+  test('/mcp serves the default Profile when it is defined and enabled', async () => {
+    harness = await startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      {
+        config: {
+          profiles: { solo: ['other'] },
+          defaultProfile: { name: 'solo', enabled: true },
+        },
+      },
+    );
+    expect(await toolNames('/mcp')).toEqual(['other']);
+    expect(await toolNames('/mcp/')).toEqual(['other']);
+    expect(await toolNames('/mcp/all')).toEqual(['echo', 'other']);
+  });
+
+  test('a disabled default Profile leaves /mcp on everything', async () => {
+    harness = await startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      {
+        config: {
+          profiles: { solo: ['other'] },
+          defaultProfile: { name: 'solo', enabled: false },
+        },
+      },
+    );
+    expect(await toolNames('/mcp')).toEqual(['echo', 'other']);
+  });
+
+  test('an unknown default Profile raises a Problem and /mcp serves everything', async () => {
+    harness = await startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      {
+        config: {
+          profiles: { solo: ['other'] },
+          defaultProfile: { name: 'ghost', enabled: true },
+        },
+      },
+    );
+    expect(await toolNames('/mcp')).toEqual(['echo', 'other']);
+    expect(harness.gateway.problems().map((problem) => problem.code)).toContain(
+      'default_profile_unknown',
+    );
+  });
+
+  test('all is refused as a Profile name', async () => {
+    harness = await startHarness({ echo }, undefined, {
+      config: { profiles: { all: ['echo'] } },
+    });
+    expect(harness.gateway.problems()[0]).toMatchObject({
+      code: 'config_unreadable',
+    });
+    expect(await toolNames('/mcp/all')).toEqual([]);
+  });
+
+  test('an unknown Profile is a 404 that names it and lists the existing ones', async () => {
+    harness = await startHarness({ echo }, undefined, {
+      config: { profiles: { solo: ['echo'], team: [] } },
+    });
+    const response = await harness.gateway.fetch(
+      new Request(`${URL_MCP}/ghost`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${TOKEN}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: '{}',
+      }),
+    );
+    expect(response.status).toBe(404);
+    const body = (await response.json()) as {
+      error: string;
+      profiles: string[];
+    };
+    expect(body.error).toContain('ghost');
+    expect(body.profiles).toEqual(['solo', 'team']);
+  });
+
+  test('an initialize on an unknown Profile fails once, with no replay', async () => {
+    harness = await startHarness({ echo }, undefined, {
+      config: { profiles: { solo: ['echo'] } },
+    });
+    const requests: string[] = [];
+    const client = new Client({ name: 'probe', version: '1.0.0' });
+    const gateway = harness.gateway;
+    const outcome = await client
+      .connect(
+        new StreamableHTTPClientTransport(new URL(`${URL_MCP}/ghost`), {
+          fetch: (input, init) => {
+            const request = new Request(input, init);
+            requests.push(`${request.method} ${new URL(request.url).pathname}`);
+            return gateway.fetch(request);
+          },
+          requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } },
+        }),
+      )
+      .then(
+        () => 'connected',
+        () => 'failed',
+      );
+    expect(outcome).toBe('failed');
+    expect(requests).toEqual(['POST /mcp/ghost']);
+    await client.close();
+  });
+
+  test('a Profile that cites a missing entry is served with the servers found', async () => {
+    harness = await startHarness({ echo, off }, undefined, {
+      config: { profiles: { broken: ['echo', 'ghost', 'off'] } },
+    });
+    expect(await toolNames('/mcp/broken')).toEqual(['echo']);
+    const problems = harness.gateway
+      .problems()
+      .filter((problem) => problem.carrier.kind === 'profile');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      code: 'profile_unknown_entry',
+      carrier: { kind: 'profile', name: 'broken' },
+    });
+  });
+
+  test('a disabled entry or an empty Profile raises no Problem and is served', async () => {
+    harness = await startHarness({ echo, off }, undefined, {
+      config: { profiles: { quiet: ['echo', 'off'], empty: [] } },
+    });
+    expect(await toolNames('/mcp/quiet')).toEqual(['echo']);
+    expect(await toolNames('/mcp/empty')).toEqual([]);
+    expect(
+      harness.gateway
+        .problems()
+        .filter((problem) => problem.carrier.kind === 'profile'),
+    ).toEqual([]);
+  });
+
+  test('the instructions of a Profile come from the Snapshots, in the order of the Config', async () => {
+    harness = await startHarness(
+      { echo, other },
+      {
+        'echo-server': instructed('Echo says hi.'),
+        'other-server': instructed('Other says ho.'),
+      },
+      { config: { profiles: { both: ['other', 'echo'], solo: ['other'] } } },
+    );
+    const both = await harness.connect(undefined, '/mcp/both');
+    expect(both.getInstructions()).toBe(
+      '## echo (tools préfixés echo_)\nEcho says hi.\n\n## other (tools préfixés other_)\nOther says ho.',
+    );
+    const solo = await harness.connect(undefined, '/mcp/solo');
+    expect(solo.getInstructions()).toBe(
+      '## other (tools préfixés other_)\nOther says ho.',
+    );
+  });
+
+  test('instructions over 4096 characters are cut by whole blocks, with a Problem', async () => {
+    harness = await startHarness(
+      { echo, other },
+      {
+        'echo-server': instructed('x'.repeat(2500)),
+        'other-server': instructed('y'.repeat(2500)),
+      },
+      { config: { profiles: { both: ['echo', 'other'] } } },
+    );
+    const session = await harness.connect(undefined, '/mcp/both');
+    const text = session.getInstructions() ?? '';
+    expect(text.length).toBeLessThanOrEqual(4096);
+    expect(text).toContain('## echo ');
+    expect(text).not.toContain('## other ');
+    expect(text).toContain('coupées');
+    expect(
+      harness.gateway
+        .problems()
+        .some(
+          (problem) =>
+            problem.code === 'instructions_truncated' &&
+            problem.carrier.name === 'both',
+        ),
+    ).toBe(true);
+  });
+});

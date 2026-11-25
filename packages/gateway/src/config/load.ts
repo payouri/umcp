@@ -1,164 +1,122 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import {
-  ConfigSchema,
-  DEFAULT_CALL_TIMEOUT,
-  DEFAULT_STARTUP_TIMEOUT,
-  durationToMs,
-  EMPTY_CONFIG_TEXT,
-  type LogLevel,
-  SERVER_NAME_PATTERN,
-  ServerEntrySchema,
-  SettingsSchema,
-} from '@umcp/contracts';
-import { type ParseError, parse, printParseErrorCode } from 'jsonc-parser';
-import { type ZodError, z } from 'zod';
+import { dirname, join } from 'node:path';
+import { configJsonSchema, EMPTY_CONFIG_TEXT } from '@umcp/contracts';
 import type { Logger } from '../log/logger.ts';
+import {
+  EMPTY_PARSED,
+  type FileError,
+  type ParsedConfig,
+  type ParseResult,
+  parseConfig,
+} from './parse.ts';
 
-/** An enabled, valid entry, ready to launch exactly as written. */
-export interface ServerSpec {
-  name: string;
-  command: string;
-  args: string[];
-  /** The entry's own `env`, object values already serialized to JSON. */
-  env: Record<string, string>;
-  startupTimeoutMs: number;
-  callTimeoutMs: number;
-}
+export type ConfigStatus =
+  | { state: 'ok'; loadedAt: Date }
+  | {
+      state: 'error';
+      /** When the Config now in service was loaded. */
+      loadedAt: Date;
+      error: FileError;
+    };
 
-export interface LoadedConfig {
-  logLevel?: LogLevel;
-  servers: ServerSpec[];
-}
-
-function formatIssues(error: ZodError): string {
-  return error.issues
-    .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-    .join('; ');
-}
-
-function lineAndColumn(text: string, offset: number) {
-  const before = text.slice(0, offset).split('\n');
-  return { line: before.length, column: (before.at(-1)?.length ?? 0) + 1 };
+export interface ConfigStore {
+  /**
+   * Reads the file again. A file the Gateway cannot use leaves the last valid
+   * Config in service and turns the status to `error`. Never throws.
+   */
+  load(): Promise<ConfigStatus>;
+  /** The last valid Config: empty until the first valid read. */
+  readonly config: ParsedConfig;
+  readonly status: ConfigStatus;
 }
 
 async function readOrCreate(
   path: string,
-  log: Logger,
-): Promise<string | undefined> {
+): Promise<{ text: string } | { error: FileError }> {
   try {
-    return await readFile(path, 'utf8');
+    return { text: await readFile(path, 'utf8') };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      log.error('config.unreadable', { path, message: String(error) });
-      return undefined;
+      return { error: { message: String(error) } };
     }
   }
   try {
     await mkdir(dirname(path), { recursive: true });
-    // The Config may hold connection strings in clear until the Vault exists.
+    // The Config can still hold a value in clear that was written by hand.
     await writeFile(path, EMPTY_CONFIG_TEXT, { mode: 0o600, flag: 'wx' });
-    log.info('config.created', { path });
-    return EMPTY_CONFIG_TEXT;
+    return { text: EMPTY_CONFIG_TEXT };
   } catch (error) {
-    log.error('config.unreadable', { path, message: String(error) });
-    return undefined;
+    return { error: { message: String(error) } };
   }
-}
-
-/** Each setting on its own: a bad one is dropped with a warning, not the rest. */
-function readSettings(raw: unknown, log: Logger): LogLevel | undefined {
-  if (raw === undefined) return undefined;
-  const settings = z.record(z.string(), z.unknown()).safeParse(raw);
-  if (!settings.success) {
-    log.warn('config.setting_invalid', {
-      message: 'settings must be an object',
-    });
-    return undefined;
-  }
-  const logLevel = SettingsSchema.shape.logLevel.safeParse(
-    settings.data.logLevel,
-  );
-  if (!logLevel.success) {
-    log.warn('config.setting_invalid', {
-      setting: 'logLevel',
-      message: formatIssues(logLevel.error),
-    });
-    return undefined;
-  }
-  return logLevel.data;
 }
 
 /**
- * Reads the Config, creating an empty one when the file is missing. A file the
- * Gateway cannot use leaves it running with no server, never crashed: a crash
- * would only put the unit in a restart loop.
+ * Keeps the Config in service. A file the Gateway cannot use never crashes
+ * it, since a crash would only put the unit in a restart loop: the last valid
+ * Config stays (none at startup, so no server).
  */
-export async function loadConfig(
+export function createConfigStore(
   path: string,
   log: Logger,
-): Promise<LoadedConfig> {
-  const text = await readOrCreate(path, log);
-  if (text === undefined) return { servers: [] };
+  now: () => Date = () => new Date(),
+): ConfigStore {
+  let config = EMPTY_PARSED;
+  let status: ConfigStatus = { state: 'ok', loadedAt: now() };
 
-  const errors: ParseError[] = [];
-  const raw: unknown = parse(text, errors, { allowTrailingComma: true });
-  if (errors.length > 0) {
-    const [first] = errors;
-    log.error('config.invalid', {
-      path,
-      message: printParseErrorCode(first?.error ?? 1),
-      ...lineAndColumn(text, first?.offset ?? 0),
-    });
-    return { servers: [] };
+  return {
+    get config() {
+      return config;
+    },
+    get status() {
+      return status;
+    },
+    async load() {
+      const read = await readOrCreate(path);
+      const result: ParseResult =
+        'text' in read
+          ? parseConfig(read.text)
+          : { ok: false, error: read.error };
+      if (!result.ok) {
+        status = {
+          state: 'error',
+          loadedAt: status.loadedAt,
+          error: result.error,
+        };
+        log.error('config.invalid', { path, ...result.error });
+        return status;
+      }
+      config = result.config;
+      status = { state: 'ok', loadedAt: now() };
+      for (const problem of config.problems) {
+        const fields = {
+          carrier: problem.carrier,
+          code: problem.code,
+          message: problem.message,
+        };
+        if (problem.code === 'entry_invalid') {
+          log.warn('config.entry_invalid', {
+            server: problem.carrier.name,
+            ...fields,
+          });
+        } else {
+          log.warn('config.problem', fields);
+        }
+      }
+      return status;
+    },
+  };
+}
+
+/** `config.schema.json`, next to the Config: the editor reads it through `$schema`. */
+export async function writeConfigSchema(
+  dir: string,
+  log: Logger,
+): Promise<void> {
+  const path = join(dir, 'config.schema.json');
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(path, `${JSON.stringify(configJsonSchema(), null, 2)}\n`);
+  } catch (error) {
+    log.warn('config.schema_unwritable', { path, message: String(error) });
   }
-
-  const root = ConfigSchema.safeParse(raw);
-  if (!root.success) {
-    log.error('config.invalid', {
-      path,
-      message: formatIssues(root.error),
-    });
-    return { servers: [] };
-  }
-
-  const logLevel = readSettings(root.data.settings, log);
-
-  const servers: ServerSpec[] = [];
-  for (const [name, value] of Object.entries(root.data.mcpServers ?? {})) {
-    if (!SERVER_NAME_PATTERN.test(name)) {
-      log.warn('config.entry_invalid', {
-        server: name,
-        message: `the name must match ${SERVER_NAME_PATTERN.source}`,
-      });
-      continue;
-    }
-    const entry = ServerEntrySchema.safeParse(value);
-    if (!entry.success) {
-      log.warn('config.entry_invalid', {
-        server: name,
-        message: formatIssues(entry.error),
-      });
-      continue;
-    }
-    if (entry.data.disabled === true) continue;
-    servers.push({
-      name,
-      command: entry.data.command,
-      args: entry.data.args ?? [],
-      env: Object.fromEntries(
-        Object.entries(entry.data.env ?? {}).map(([key, item]) => [
-          key,
-          typeof item === 'string' ? item : JSON.stringify(item),
-        ]),
-      ),
-      startupTimeoutMs: durationToMs(
-        entry.data.startupTimeout ?? DEFAULT_STARTUP_TIMEOUT,
-      ),
-      callTimeoutMs: durationToMs(
-        entry.data.callTimeout ?? DEFAULT_CALL_TIMEOUT,
-      ),
-    });
-  }
-  return { logLevel, servers };
 }

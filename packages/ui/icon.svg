@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <title>umcp</title>
+  <rect width="16" height="16" rx="3" fill="#18181b" />
+  <path d="M4 4v5a4 4 0 0 0 8 0V4" fill="none" stroke="#fafafa" stroke-width="2" />
+</svg>

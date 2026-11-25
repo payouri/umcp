@@ -1,10 +1,48 @@
 import { describe, expect, test } from 'bun:test';
 import {
   ConfigSchema,
+  configJsonSchema,
+  DefaultProfileSchema,
+  DefaultVersionsSchema,
   EMPTY_CONFIG_TEXT,
+  isExactVersion,
   SERVER_NAME_PATTERN,
   ServerEntrySchema,
+  SettingsSchema,
 } from './schema.ts';
+
+type JsonSchema = {
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  additionalProperties?: JsonSchema | boolean;
+  items?: JsonSchema;
+  description?: string;
+  default?: unknown;
+};
+
+/** Every named field of the schema, with its path and whether it is optional. */
+function fields(
+  node: JsonSchema,
+  path: string[] = [],
+): Array<{ path: string; node: JsonSchema; optional: boolean }> {
+  const out: Array<{ path: string; node: JsonSchema; optional: boolean }> = [];
+  for (const [key, child] of Object.entries(node.properties ?? {})) {
+    const here = [...path, key];
+    out.push({
+      path: here.join('.'),
+      node: child,
+      optional: !(node.required ?? []).includes(key),
+    });
+    out.push(...fields(child, here));
+  }
+  for (const child of [
+    typeof node.additionalProperties === 'object' && node.additionalProperties,
+    node.items,
+  ]) {
+    if (child) out.push(...fields(child, [...path, '*']));
+  }
+  return out;
+}
 
 describe('ConfigSchema', () => {
   test('accepts the file the Gateway writes when it is missing', () => {
@@ -23,6 +61,149 @@ describe('ConfigSchema', () => {
 
   test('refuses mcpServers that is not an object', () => {
     expect(ConfigSchema.safeParse({ mcpServers: [] }).success).toBe(false);
+  });
+
+  test('covers the whole first level', () => {
+    expect(Object.keys(ConfigSchema.shape).sort()).toEqual([
+      '$schema',
+      'defaultProfile',
+      'defaultVersions',
+      'mcpServers',
+      'profiles',
+      'settings',
+    ]);
+  });
+
+  test('refuses a Profile named all', () => {
+    expect(ConfigSchema.safeParse({ profiles: { all: [] } }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('the schema documents itself', () => {
+  const all = fields(configJsonSchema());
+
+  test('walks every level', () => {
+    const paths = all.map((field) => field.path);
+    for (const expected of [
+      'settings.idleTimeout',
+      'defaultProfile.name',
+      'defaultVersions.npm',
+      'mcpServers.*.memoryMax',
+      'mcpServers.*.disabled',
+    ]) {
+      expect(paths).toContain(expected);
+    }
+  });
+
+  test('every field has a description', () => {
+    const missing = all
+      .filter((field) => !field.node.description)
+      .map((field) => field.path);
+    expect(missing).toEqual([]);
+  });
+
+  test('every optional option declares its default, memoryMax apart', () => {
+    const missing = all
+      .filter((field) => field.optional && field.node.default === undefined)
+      .map((field) => field.path)
+      .filter((path) => path !== 'mcpServers.*.memoryMax');
+    expect(missing).toEqual([]);
+  });
+});
+
+describe('SettingsSchema', () => {
+  test.each(['10m', '90s', 'never'])('accepts idleTimeout %s', (value) => {
+    expect(SettingsSchema.safeParse({ idleTimeout: value }).success).toBe(true);
+  });
+
+  test.each(['never ', '1h30m', '10', 'Never'])(
+    'refuses idleTimeout %s',
+    (value) => {
+      expect(SettingsSchema.safeParse({ idleTimeout: value }).success).toBe(
+        false,
+      );
+    },
+  );
+
+  test('refuses an openapi that is not a boolean', () => {
+    expect(SettingsSchema.safeParse({ openapi: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('DefaultProfileSchema', () => {
+  test('needs a name and a switch', () => {
+    expect(DefaultProfileSchema.safeParse({ name: 'a' }).success).toBe(false);
+    expect(
+      DefaultProfileSchema.safeParse({ name: 'all', enabled: false }).success,
+    ).toBe(true);
+  });
+});
+
+describe('DefaultVersionsSchema', () => {
+  test.each(['3.2.2', '1.0.0-rc.1', '1.2.3+build.5'])(
+    'accepts %s for npm and PyPI',
+    (version) => {
+      expect(isExactVersion(version, 'npm')).toBe(true);
+      expect(isExactVersion(version, 'pypi')).toBe(true);
+    },
+  );
+
+  test.each(['2024.1', '1.2.3rc1'])('accepts %s for PyPI only', (version) => {
+    expect(isExactVersion(version, 'pypi')).toBe(true);
+    expect(isExactVersion(version, 'npm')).toBe(false);
+  });
+
+  test('refuses an npm range written as 1.2 in the Config', () => {
+    expect(
+      DefaultVersionsSchema.safeParse({ npm: { pkg: '1.2' } }).success,
+    ).toBe(false);
+    expect(
+      DefaultVersionsSchema.safeParse({ pypi: { pkg: '1.2' } }).success,
+    ).toBe(true);
+  });
+
+  test.each(['^3', '~1.2.3', 'latest', 'next', '3.x', '>=1', '*', ''])(
+    'refuses %s',
+    (version) => {
+      expect(
+        DefaultVersionsSchema.safeParse({ npm: { pkg: version } }).success,
+      ).toBe(false);
+    },
+  );
+});
+
+describe('memoryMax', () => {
+  test.each(['512M', '1G', '2048', '64K'])('accepts %s', (value) => {
+    expect(
+      ServerEntrySchema.safeParse({ command: 'x', memoryMax: value }).success,
+    ).toBe(true);
+  });
+
+  test.each(['0', '1.5G', '512MB', 'big', '-1M', '1g'])(
+    'refuses %s',
+    (value) => {
+      expect(
+        ServerEntrySchema.safeParse({ command: 'x', memoryMax: value }).success,
+      ).toBe(false);
+    },
+  );
+});
+
+describe('idleTimeout of an entry', () => {
+  test('accepts a Duration or never', () => {
+    expect(
+      ServerEntrySchema.safeParse({ command: 'x', idleTimeout: 'never' })
+        .success,
+    ).toBe(true);
+    expect(
+      ServerEntrySchema.safeParse({ command: 'x', idleTimeout: '30m' }).success,
+    ).toBe(true);
+    expect(
+      ServerEntrySchema.safeParse({ command: 'x', idleTimeout: 'soon' })
+        .success,
+    ).toBe(false);
   });
 });
 
@@ -67,6 +248,22 @@ describe('ServerEntrySchema', () => {
         .success,
     ).toBe(true);
   });
+
+  test.each(['10m', '1h', 'never'])('accepts idleTimeout %s', (value) => {
+    expect(
+      ServerEntrySchema.safeParse({ command: 'x', idleTimeout: value }).success,
+    ).toBe(true);
+  });
+
+  test.each(['Never', '0s', 'soon', '10'])(
+    'refuses idleTimeout %s',
+    (value) => {
+      expect(
+        ServerEntrySchema.safeParse({ command: 'x', idleTimeout: value })
+          .success,
+      ).toBe(false);
+    },
+  );
 
   test('refuses an entry without a command', () => {
     expect(ServerEntrySchema.safeParse({ args: [] }).success).toBe(false);

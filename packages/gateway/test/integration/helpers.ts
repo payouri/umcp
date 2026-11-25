@@ -10,25 +10,50 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import {
   createFakePlatform,
   type FakePlatform,
+  type FakePlatformOptions,
   type FakeProgram,
 } from '@umcp/platform';
-import { createGateway, type Gateway } from '../../src/index.ts';
+import { createGateway, type Gateway, seedToken } from '../../src/index.ts';
 import { createEchoServer } from '../fixtures/echo-server.ts';
 
 export const PORT = 7337;
 export const TOKEN = 'test-token';
+export const TOKEN_NAME = 'test';
 export const URL_MCP = `http://127.0.0.1:${PORT}/mcp`;
 
+export interface HarnessOptions {
+  /** The XDG directory of a previous harness: Snapshots survive a restart. */
+  dir?: string;
+  /** Whether to wait for the background Discoveries (the default). */
+  settle?: boolean;
+  settings?: Record<string, unknown>;
+  /** Other top-level keys of the Config: `profiles`, `defaultProfile`. */
+  config?: Record<string, unknown>;
+  /** The mode and the memory the fake platform reports. */
+  platform?: FakePlatformOptions;
+  /** The whole Config file, as text, in place of `mcpServers` and `config`. */
+  configText?: string;
+  logPayloads?: boolean;
+}
+
 export interface Harness {
+  /** The temporary directory that holds the Config and the state. */
+  dir: string;
   gateway: Gateway;
   platform: FakePlatform;
   /** Parsed JSON lines the Gateway wrote on stdout. */
   logs: Array<Record<string, unknown>>;
   rawLines: string[];
   /** A real MCP client, connected through the Gateway without any socket. */
-  connect(options?: ClientOptions): Promise<Client>;
+  connect(
+    options?: ClientOptions,
+    path?: string,
+    token?: string,
+  ): Promise<Client>;
   close(): Promise<void>;
 }
+
+export { seedToken };
 
 /** The fake process: the echo fixture served over the fake pipes. */
 export const echoProgram: FakeProgram = ({ stdin, stdout, exit }) =>
@@ -38,27 +63,43 @@ export const echoProgram: FakeProgram = ({ stdin, stdout, exit }) =>
 
 export async function startHarness(
   mcpServers: Record<string, unknown>,
-  programs = { 'echo-server': echoProgram },
+  programs: Record<string, FakeProgram> = { 'echo-server': echoProgram },
+  options: HarnessOptions = {},
 ): Promise<Harness> {
-  const dir = await mkdtemp(join(tmpdir(), 'umcp-it-'));
+  const dir = options.dir ?? (await mkdtemp(join(tmpdir(), 'umcp-it-')));
   await mkdir(join(dir, 'universal-mcp'), { recursive: true });
   await writeFile(
     join(dir, 'universal-mcp', 'config.jsonc'),
-    JSON.stringify({ mcpServers }),
+    options.configText ??
+      JSON.stringify({
+        mcpServers,
+        settings: options.settings,
+        ...options.config,
+      }),
   );
 
-  const platform = createFakePlatform(programs);
+  const platform = createFakePlatform(programs, options.platform);
   const rawLines: string[] = [];
+  const env = {
+    XDG_CONFIG_HOME: dir,
+    XDG_STATE_HOME: dir,
+    XDG_DATA_HOME: dir,
+    PATH: '/bin',
+  };
+  await seedToken(platform, env, TOKEN_NAME, TOKEN);
   const gateway = createGateway({
     platform,
     port: PORT,
-    env: { XDG_CONFIG_HOME: dir, UMCP_TOKEN: TOKEN, PATH: '/bin' },
+    env,
     write: (line) => rawLines.push(line),
+    logPayloads: options.logPayloads,
   });
   await gateway.start();
+  if (options.settle !== false) await gateway.settled();
 
   const clients: Client[] = [];
   return {
+    dir,
     gateway,
     platform,
     rawLines,
@@ -67,15 +108,15 @@ export async function startHarness(
         (line) => JSON.parse(line.slice(3)) as Record<string, unknown>,
       );
     },
-    async connect(options) {
+    async connect(options, path = '/mcp', token = TOKEN) {
       const client = new Client(
         { name: 'test-session', version: '1.0.0' },
         options,
       );
       await client.connect(
-        new StreamableHTTPClientTransport(new URL(URL_MCP), {
+        new StreamableHTTPClientTransport(new URL(path, URL_MCP), {
           fetch: (input, init) => gateway.fetch(new Request(input, init)),
-          requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } },
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
         }),
       );
       clients.push(client);
@@ -84,7 +125,10 @@ export async function startHarness(
     async close() {
       await Promise.all(clients.map((client) => client.close()));
       await gateway.stop();
-      await rm(dir, { recursive: true, force: true });
+      // A directory handed in belongs to the test that made it.
+      if (options.dir === undefined) {
+        await rm(dir, { recursive: true, force: true });
+      }
     },
   };
 }

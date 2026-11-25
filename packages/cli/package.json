@@ -7,6 +7,7 @@
     "build": "bun ../../tools/build.ts"
   },
   "dependencies": {
+    "@umcp/contracts": "workspace:*",
     "@umcp/gateway": "workspace:*",
     "@umcp/platform": "workspace:*",
     "@umcp/modules": "workspace:*",

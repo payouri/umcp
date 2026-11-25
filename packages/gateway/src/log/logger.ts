@@ -19,6 +19,7 @@ export interface LoggerOptions {
   level?: LogLevel;
   format?: LogFormat;
   now?: () => Date;
+  mask?: <T>(value: T) => T;
 }
 
 /** The severity prefix journald reads and strips. */
@@ -41,16 +42,24 @@ export function createLogger(options: LoggerOptions): Logger {
   let threshold = RANK[options.level ?? 'info'];
   const format = options.format ?? 'json';
   const now = options.now ?? (() => new Date());
+  const mask = options.mask ?? (<T>(value: T) => value);
 
-  const emit = (level: LogLevel, event: string, fields: LogFields = {}) => {
+  const emit = (level: LogLevel, event: string, given: LogFields = {}) => {
     if (RANK[level] > threshold) return;
-    const record = { ts: now().toISOString(), level, event, ...fields };
+    // A field named like one of the line's own would rewrite it.
+    const { ts: _ts, level: _level, event: _event, ...fields } = mask(given);
+    const record = {
+      ts: now().toISOString(),
+      level,
+      event: mask(event),
+      ...fields,
+    };
     if (format === 'pretty') {
       const rest = Object.entries(fields)
         .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
         .join(' ');
       options.write(
-        `${record.ts} ${level} ${event}${rest ? ` ${rest}` : ''}\n`,
+        `${record.ts} ${level} ${record.event}${rest ? ` ${rest}` : ''}\n`,
       );
       return;
     }

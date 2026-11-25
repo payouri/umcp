@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { createBunPlatform, type HttpServer } from '@umcp/platform';
 import { createGateway, type Gateway } from '../../src/index.ts';
+import { seedToken } from './helpers.ts';
 
 // The whole chain on real sockets and a real child process.
 const fixture = join(import.meta.dir, '../fixtures/echo-server.ts');
@@ -34,7 +35,7 @@ async function boot(): Promise<{
     }),
   );
 
-  const platform = createBunPlatform();
+  const platform = createBunPlatform({ env: { XDG_DATA_HOME: dir } });
   // A free port: the Host guard is bound to the port the Gateway listens on.
   const probe = await platform.serve({
     port: 0,
@@ -45,14 +46,17 @@ async function boot(): Promise<{
   await probe.stop();
 
   const lines: string[] = [];
+  const env = {
+    XDG_CONFIG_HOME: dir,
+    XDG_STATE_HOME: dir,
+    XDG_DATA_HOME: dir,
+    PATH: process.env.PATH,
+  };
+  await seedToken(platform, env, 'real', TOKEN);
   const gateway = createGateway({
     platform,
     port,
-    env: {
-      XDG_CONFIG_HOME: dir,
-      UMCP_TOKEN: TOKEN,
-      PATH: process.env.PATH,
-    },
+    env,
     write: (line) => lines.push(line),
   });
   const http: HttpServer = await platform.serve({
@@ -63,6 +67,8 @@ async function boot(): Promise<{
   cleanup.push(() => http.stop());
   cleanup.push(() => gateway.stop());
   await gateway.start();
+  // The first start discovers the entry: its tools are known once that ends.
+  await gateway.settled();
   return { url: new URL(`http://127.0.0.1:${port}/mcp`), gateway, lines };
 }
 

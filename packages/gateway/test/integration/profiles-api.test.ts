@@ -1,0 +1,451 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Client } from '@modelcontextprotocol/client';
+import { parse } from 'jsonc-parser';
+import {
+  echoProgram,
+  type Harness,
+  PORT,
+  startHarness,
+  TOKEN,
+} from './helpers.ts';
+
+const CONFIG = `{
+  // who sees what
+  "settings": { "logLevel": "info" }, // keep me
+  "profiles": {
+    "work": ["echo", "other"], // the daily one
+    "solo": ["other"]
+  },
+  "mcpServers": {
+    "echo": { "command": "echo-server" },
+    "other": { "command": "echo-server" }
+  }
+}
+`;
+
+let harness: Harness | undefined;
+afterEach(async () => {
+  await harness?.close();
+  harness = undefined;
+});
+
+const start = (configText = CONFIG) =>
+  startHarness({}, { 'echo-server': echoProgram }, { configText });
+
+const file = (h: Harness) => join(h.dir, 'universal-mcp', 'config.jsonc');
+const onDisk = async (h: Harness) =>
+  parse(await readFile(file(h), 'utf8')) as Record<string, unknown>;
+
+const call = (
+  h: Harness,
+  method: string,
+  path: string,
+  options: { body?: unknown; ifMatch?: string } = {},
+) =>
+  h.gateway.fetch(
+    new Request(`http://127.0.0.1:${PORT}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        ...(options.body !== undefined && {
+          'content-type': 'application/json',
+        }),
+        ...(options.ifMatch !== undefined && { 'if-match': options.ifMatch }),
+      },
+      ...(options.body !== undefined && { body: JSON.stringify(options.body) }),
+    }),
+  );
+
+async function etagOf(h: Harness, name: string): Promise<string> {
+  const response = await call(h, 'GET', `/api/profiles/${name}`);
+  expect(response.status).toBe(200);
+  return response.headers.get('etag') ?? '';
+}
+
+/** Lets the hot reload pick up what the API wrote, as it does for a hand edit. */
+async function reload(h: Harness, timers: number) {
+  for (let i = 0; i < 500 && h.platform.pendingTimers <= timers; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await h.platform.advance(200);
+  await h.gateway.settled();
+}
+
+/** A Session on `path` that records the tool names at each list_changed. */
+async function watching(h: Harness, path?: string) {
+  const seen: string[][] = [];
+  const session: Client = await h.connect(
+    {
+      versionNegotiation: { mode: 'auto' },
+      listChanged: {
+        tools: {
+          debounceMs: 0,
+          onChanged: (error, tools) => {
+            if (!error && tools) {
+              seen.push(tools.map((tool) => tool.name).sort());
+            }
+          },
+        },
+      },
+    },
+    path,
+  );
+  return { session, seen };
+}
+
+const waitFor = async (condition: () => boolean) => {
+  for (let i = 0; i < 500 && !condition(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect(condition()).toBe(true);
+};
+
+describe('GET /api/profiles', () => {
+  test('lists the Profiles with their ETag, and reads one', async () => {
+    harness = await start();
+    const list = await call(harness, 'GET', '/api/profiles');
+    expect(list.status).toBe(200);
+    const body = (await list.json()) as {
+      profiles: Array<{ name: string; servers: string[]; etag: string }>;
+    };
+    expect(body.profiles.map((p) => p.name)).toEqual(['work', 'solo']);
+    const one = await call(harness, 'GET', '/api/profiles/work');
+    expect(await one.json()).toEqual({ servers: ['echo', 'other'] });
+    expect(one.headers.get('etag')).toBe(`"${body.profiles[0]?.etag}"`);
+  });
+
+  test('404 for an unknown Profile, and for all', async () => {
+    harness = await start();
+    expect((await call(harness, 'GET', '/api/profiles/nope')).status).toBe(404);
+    expect((await call(harness, 'GET', '/api/profiles/all')).status).toBe(404);
+  });
+});
+
+describe('POST /api/profiles', () => {
+  test('creates a Profile and keeps the comments', async () => {
+    harness = await start();
+    const response = await call(harness, 'POST', '/api/profiles', {
+      body: { name: 'fresh', servers: ['echo'] },
+    });
+    expect(response.status).toBe(201);
+    expect(response.headers.get('etag')).toMatch(/^"[0-9a-f]{16}"$/);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      fresh: ['echo'],
+      work: ['echo', 'other'],
+    });
+    const text = await readFile(file(harness), 'utf8');
+    expect(text).toContain('// who sees what');
+    expect(text).toContain('// the daily one');
+    expect(text).toContain('// keep me');
+  });
+
+  test('409 when the name is taken', async () => {
+    harness = await start();
+    const response = await call(harness, 'POST', '/api/profiles', {
+      body: { name: 'work', servers: [] },
+    });
+    expect(response.status).toBe(409);
+  });
+
+  test.each([
+    ['a duplicate', { name: 'x', servers: ['echo', 'echo'] }],
+    ['the name all', { name: 'all', servers: ['echo'] }],
+    ['a bad name', { name: 'Bad Name', servers: [] }],
+    ['an instructions field', { name: 'x', servers: [], instructions: 'hi' }],
+  ])('422 for %s, and the file is untouched', async (_label, body) => {
+    harness = await start();
+    const response = await call(harness, 'POST', '/api/profiles', { body });
+    expect(response.status).toBe(422);
+    const answer = (await response.json()) as { errors: unknown[] };
+    expect(answer.errors.length).toBeGreaterThan(0);
+    expect(await readFile(file(harness), 'utf8')).toBe(CONFIG);
+  });
+
+  test('the 422 for instructions names the field', async () => {
+    harness = await start();
+    const response = await call(harness, 'POST', '/api/profiles', {
+      body: { name: 'x', servers: [], instructions: 'hi' },
+    });
+    expect(((await response.json()) as { error: string }).error).toContain(
+      'instructions',
+    );
+  });
+});
+
+describe('PUT /api/profiles/:name', () => {
+  test('replaces the members, the other comments survive', async () => {
+    harness = await start();
+    const response = await call(harness, 'PUT', '/api/profiles/work', {
+      body: { servers: ['echo'] },
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    expect(response.status).toBe(200);
+    expect((await onDisk(harness)).profiles).toEqual({
+      work: ['echo'],
+      solo: ['other'],
+    });
+    expect(await readFile(file(harness), 'utf8')).toContain('// who sees what');
+  });
+
+  test('428 without If-Match, 412 on a stale one', async () => {
+    harness = await start();
+    const body = { servers: ['echo'] };
+    expect(
+      (await call(harness, 'PUT', '/api/profiles/work', { body })).status,
+    ).toBe(428);
+    expect(
+      (
+        await call(harness, 'PUT', '/api/profiles/work', {
+          body,
+          ifMatch: '"0000000000000000"',
+        })
+      ).status,
+    ).toBe(412);
+    expect(await readFile(file(harness), 'utf8')).toBe(CONFIG);
+  });
+
+  test('a reorder by hand does not change the ETag', async () => {
+    harness = await start();
+    const before = await etagOf(harness, 'work');
+    await writeFile(
+      file(harness),
+      CONFIG.replace('["echo", "other"]', '["other", "echo"]'),
+    );
+    expect(await etagOf(harness, 'work')).toBe(before);
+  });
+
+  test.each([
+    ['a duplicate', { servers: ['echo', 'echo'] }],
+    ['an instructions field', { servers: ['echo'], instructions: 'x' }],
+  ])('422 for %s', async (_label, body) => {
+    harness = await start();
+    const response = await call(harness, 'PUT', '/api/profiles/work', {
+      body,
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    expect(response.status).toBe(422);
+    expect(await readFile(file(harness), 'utf8')).toBe(CONFIG);
+  });
+
+  test('404 for an unknown Profile, 422 for all', async () => {
+    harness = await start();
+    const body = { servers: [] };
+    expect(
+      (await call(harness, 'PUT', '/api/profiles/nope', { body, ifMatch: '*' }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await call(harness, 'PUT', '/api/profiles/all', { body, ifMatch: '*' }))
+        .status,
+    ).toBe(422);
+  });
+});
+
+describe('DELETE /api/profiles/:name', () => {
+  test('removes the Profile', async () => {
+    harness = await start();
+    const response = await call(harness, 'DELETE', '/api/profiles/solo', {
+      ifMatch: await etagOf(harness, 'solo'),
+    });
+    expect(response.status).toBe(204);
+    expect((await onDisk(harness)).profiles).toEqual({
+      work: ['echo', 'other'],
+    });
+  });
+
+  test('428, 412 and 404', async () => {
+    harness = await start();
+    expect((await call(harness, 'DELETE', '/api/profiles/solo')).status).toBe(
+      428,
+    );
+    expect(
+      (await call(harness, 'DELETE', '/api/profiles/solo', { ifMatch: '"0"' }))
+        .status,
+    ).toBe(412);
+    expect(
+      (await call(harness, 'DELETE', '/api/profiles/nope', { ifMatch: '*' }))
+        .status,
+    ).toBe(404);
+  });
+});
+
+describe('PUT /api/default-profile', () => {
+  test('sets the name and the switch', async () => {
+    harness = await start();
+    const response = await call(harness, 'PUT', '/api/default-profile', {
+      body: { name: 'solo', enabled: true },
+    });
+    expect(response.status).toBe(200);
+    expect((await onDisk(harness)).defaultProfile).toEqual({
+      name: 'solo',
+      enabled: true,
+    });
+    await call(harness, 'PUT', '/api/default-profile', {
+      body: { name: 'solo', enabled: false },
+    });
+    expect((await onDisk(harness)).defaultProfile).toEqual({
+      name: 'solo',
+      enabled: false,
+    });
+  });
+
+  test('accepts all, refuses an unknown Profile and a bad name with 422', async () => {
+    harness = await start();
+    expect(
+      (
+        await call(harness, 'PUT', '/api/default-profile', {
+          body: { name: 'all', enabled: true },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(harness, 'PUT', '/api/default-profile', {
+          body: { name: 'ghost', enabled: true },
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await call(harness, 'PUT', '/api/default-profile', {
+          body: { name: 'Bad', enabled: true },
+        })
+      ).status,
+    ).toBe(422);
+  });
+});
+
+describe('GET /api/settings', () => {
+  test('returns the settings the file holds, with no write', async () => {
+    harness = await start();
+    const response = await call(harness, 'GET', '/api/settings');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ logLevel: 'info' });
+    expect(await readFile(file(harness), 'utf8')).toBe(CONFIG);
+  });
+});
+
+describe('GET /api/settings with a hand-written invalid setting', () => {
+  test('drops only the invalid setting', async () => {
+    harness = await start(
+      '{ "settings": { "openapi": true, "idleTimeout": "never", "logLevel": "verbose" } }',
+    );
+    const response = await call(harness, 'GET', '/api/settings');
+    expect(await response.json()).toEqual({
+      openapi: true,
+      idleTimeout: 'never',
+    });
+  });
+});
+
+describe('PATCH /api/settings', () => {
+  test('writes only the settings it names, and returns the file settings', async () => {
+    harness = await start();
+    const response = await call(harness, 'PATCH', '/api/settings', {
+      body: { idleTimeout: 'never', openapi: true },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      logLevel: 'info',
+      idleTimeout: 'never',
+      openapi: true,
+    });
+    expect(await readFile(file(harness), 'utf8')).toContain('// keep me');
+  });
+
+  test.each([
+    ['a bad level', { logLevel: 'loud' }],
+    ['a bad duration', { idleTimeout: '5 minutes' }],
+    ['an unknown setting', { colour: 'red' }],
+    ['nothing', {}],
+  ])('422 for %s', async (_label, body) => {
+    harness = await start();
+    const response = await call(harness, 'PATCH', '/api/settings', { body });
+    expect(response.status).toBe(422);
+    expect(await readFile(file(harness), 'utf8')).toBe(CONFIG);
+  });
+});
+
+describe('GET /api/openapi.json', () => {
+  test('404 while settings.openapi is false', async () => {
+    harness = await start();
+    expect((await call(harness, 'GET', '/api/openapi.json')).status).toBe(404);
+  });
+
+  test('401 without the bearer, even when it is on', async () => {
+    harness = await start('{ "settings": { "openapi": true } }');
+    const response = await harness.gateway.fetch(
+      new Request(`http://127.0.0.1:${PORT}/api/openapi.json`),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  test('serves the generated document once the switch is on, /health in, /mcp out', async () => {
+    harness = await start();
+    const timers = harness.platform.pendingTimers;
+    await call(harness, 'PATCH', '/api/settings', { body: { openapi: true } });
+    await reload(harness, timers);
+    const response = await call(harness, 'GET', '/api/openapi.json');
+    expect(response.status).toBe(200);
+    const doc = (await response.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+      components: { securitySchemes: Record<string, unknown> };
+    };
+    expect(doc.openapi).toBe('3.1.0');
+    for (const path of [
+      '/health',
+      '/api/profiles',
+      '/api/profiles/{name}',
+      '/api/default-profile',
+      '/api/settings',
+      '/api/servers/{name}',
+      '/api/openapi.json',
+    ]) {
+      expect(doc.paths).toHaveProperty([path]);
+    }
+    expect(Object.keys(doc.paths).some((path) => path.startsWith('/mcp'))).toBe(
+      false,
+    );
+    expect(doc.components.securitySchemes).toHaveProperty('bearer');
+  });
+
+  test('turning the switch off again answers 404', async () => {
+    harness = await start('{ "settings": { "openapi": true } }');
+    expect((await call(harness, 'GET', '/api/openapi.json')).status).toBe(200);
+    const timers = harness.platform.pendingTimers;
+    await call(harness, 'PATCH', '/api/settings', { body: { openapi: false } });
+    await reload(harness, timers);
+    expect((await call(harness, 'GET', '/api/openapi.json')).status).toBe(404);
+  });
+});
+
+describe('list_changed', () => {
+  test('a Profile that grows tells the Sessions of that Profile', async () => {
+    harness = await start();
+    const { seen } = await watching(harness, '/mcp/solo');
+    const timers = harness.platform.pendingTimers;
+    await call(harness, 'PUT', '/api/profiles/solo', {
+      body: { servers: ['other', 'echo'] },
+      ifMatch: await etagOf(harness, 'solo'),
+    });
+    await reload(harness, timers);
+    await waitFor(() =>
+      seen.some((names) => names.some((n) => n.startsWith('echo_'))),
+    );
+  });
+
+  test('the default Profile switch tells the Sessions on /mcp', async () => {
+    harness = await start();
+    const { seen } = await watching(harness);
+    const timers = harness.platform.pendingTimers;
+    await call(harness, 'PUT', '/api/default-profile', {
+      body: { name: 'solo', enabled: true },
+    });
+    await reload(harness, timers);
+    await waitFor(() => seen.length > 0);
+    expect(seen.at(-1)?.some((name) => name.startsWith('echo_'))).toBe(false);
+  });
+});

@@ -19,6 +19,9 @@ assertTailwindVersion(embedded, pinned);
 const result = await Bun.build({
   entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
   plugins: [tailwind],
+  // Without these the UI bundle ships React's development build.
+  minify: true,
+  define: { 'process.env.NODE_ENV': '"production"' },
   compile: { target: 'bun-linux-x64', outfile: resolve(root, 'dist/umcp') },
 });
 

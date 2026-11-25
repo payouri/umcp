@@ -7,17 +7,30 @@
     "./index.html": "./index.html"
   },
   "scripts": {
-    "test:unit": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
+    "test:unit": "bun test --preload ../../tools/check-bun-version.ts --preload ./test/setup.ts --pass-with-no-tests ./src"
   },
   "dependencies": {
+    "@tanstack/react-query": "catalog:",
     "@umcp/contracts": "workspace:*",
+    "class-variance-authority": "catalog:",
+    "clsx": "catalog:",
+    "lucide-react": "catalog:",
+    "radix-ui": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "wouter": "catalog:"
+    "tailwind-merge": "catalog:",
+    "wouter": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@umcp/gateway": "workspace:*",
+    "@umcp/platform": "workspace:*",
     "tailwindcss": "catalog:"
   }
 }

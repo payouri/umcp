@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { umcpBin } from './umcp-bin.ts';
+import { seedVault } from './vault-seed.ts';
 
 export const TOKEN = 'e2e-token';
 
@@ -13,6 +14,30 @@ const echoServerPath = join(import.meta.dir, '../fixtures/echo-server.ts');
 export const echoMcpServers = {
   echo: { command: process.execPath, args: [echoServerPath] },
 };
+
+const hogServerPath = join(import.meta.dir, '../fixtures/hog-server.ts');
+
+/** The `mcpServers` entry of the fixture that grabs memory, under `memoryMax`. */
+export const hogMcpServers = (memoryMax: string) => ({
+  hog: { command: process.execPath, args: [hogServerPath], memoryMax },
+});
+
+/** The `server` field of every log line with this event. */
+export function serversWithEvent(output: string, event: string): string[] {
+  const servers: string[] = [];
+  for (const line of output.split('\n')) {
+    if (!line.includes(`"event":"${event}"`)) continue;
+    try {
+      const { server } = JSON.parse(line.slice(line.indexOf('{'))) as {
+        server?: unknown;
+      };
+      if (typeof server === 'string') servers.push(server);
+    } catch {
+      // not a whole JSON line
+    }
+  }
+  return servers;
+}
 
 /** The server names listed by the `gateway.started` line, or undefined if it is not there yet. */
 export function startedServers(output: string): string[] | undefined {
@@ -34,6 +59,8 @@ export interface RunningBinary {
   /** `http://127.0.0.1:<port>`, no trailing slash. */
   origin: string;
   token: string;
+  /** The directory used for every XDG variable of the binary. */
+  dir: string;
   /** The MainPID: what a resource test reads from `/proc`. */
   pid: number;
   /** Everything the binary wrote on stdout and stderr so far. */
@@ -51,6 +78,13 @@ export interface StartOptions {
   configText?: string;
   /** The binary's `PATH`, in place of the test's own. */
   path?: string;
+  /** Secrets already in the Vault when the binary starts, by name. */
+  secrets?: Record<string, string>;
+  /**
+   * Whether to accept `degraded` as the answer that says the Gateway is up:
+   * an entry that lacks a Secret keeps `/health` there on purpose.
+   */
+  allowDegraded?: boolean;
 }
 
 async function freePort(): Promise<number> {
@@ -64,7 +98,7 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-/** Starts the compiled binary on a free port and waits until it has launched its servers. */
+/** Starts the compiled binary on a free port and waits until it has discovered its servers. */
 export async function startBinary(
   options: StartOptions = {},
 ): Promise<RunningBinary> {
@@ -76,13 +110,17 @@ export async function startBinary(
       JSON.stringify({ mcpServers: options.mcpServers ?? {} }),
   );
 
+  // The binary has no other way to get a first Jeton before `umcp install` exists.
+  await seedVault(dir, options.secrets ?? {}, { e2e: TOKEN });
+
   const port = await freePort();
   const child: ChildProcess = spawn(umcpBin(), ['serve', '--port', `${port}`], {
     env: {
       PATH: options.path ?? process.env.PATH,
       HOME: process.env.HOME,
       XDG_CONFIG_HOME: dir,
-      UMCP_TOKEN: TOKEN,
+      XDG_STATE_HOME: dir,
+      XDG_DATA_HOME: dir,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -112,12 +150,17 @@ export async function startBinary(
       const response = await fetch(`${origin}/health`, {
         headers: { authorization: `Bearer ${TOKEN}` },
       });
-      // `/health` is `degraded` until the Gateway has launched its servers. The
+      // `/health` is `degraded` until the Gateway has read its Config. The
       // `gateway.started` line is still awaited, only to read its server list
       // below: stdout can reach us after the `/health` answer.
       if (response.ok) {
         const body = (await response.json()) as { status?: string };
-        if (body.status === 'ok' && startedServers(output) !== undefined) break;
+        if (
+          (body.status === 'ok' || options.allowDegraded === true) &&
+          startedServers(output) !== undefined
+        ) {
+          break;
+        }
       }
     } catch {
       // not listening yet
@@ -129,18 +172,41 @@ export async function startBinary(
     await new Promise((done) => setTimeout(done, 100));
   }
 
-  // The Gateway leaves out a server that fails to start and still logs
-  // `gateway.started`: every configured server must be in that line.
+  // Every configured server is in the `gateway.started` line, then discovered
+  // in the background: its tools are listed once that has ended.
   const expected = Object.keys(options.mcpServers ?? {});
   const started = startedServers(output) ?? [];
   const missing = expected.filter((name) => !started.includes(name));
   if (missing.length > 0) {
     await stop();
-    throw new Error(`umcp did not start ${missing.join(', ')}:\n${output}`);
+    throw new Error(`umcp did not load ${missing.join(', ')}:\n${output}`);
   }
-
+  for (;;) {
+    const failed = expected.filter((name) =>
+      serversWithEvent(output, 'discovery.failed').includes(name),
+    );
+    if (failed.length > 0) {
+      await stop();
+      throw new Error(`umcp did not start ${failed.join(', ')}:\n${output}`);
+    }
+    if (
+      expected.every((name) =>
+        serversWithEvent(output, 'discovery.completed').includes(name),
+      )
+    ) {
+      break;
+    }
+    if (Date.now() > deadline + 15_000) {
+      await stop();
+      throw new Error(
+        `umcp did not discover ${expected.join(', ')}:\n${output}`,
+      );
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
   return {
     origin,
+    dir,
     token: TOKEN,
     pid: child.pid as number,
     output: () => output,

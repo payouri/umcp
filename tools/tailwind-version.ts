@@ -24,7 +24,6 @@ export function assertTailwindVersion(embedded: string, pinned: string): void {
   }
 }
 
-// Reads both versions from the installed plugin and the root catalog.
 export function installedTailwindVersions(): {
   embedded: string;
   pinned: string;

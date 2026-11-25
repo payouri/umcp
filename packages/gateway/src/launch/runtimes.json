@@ -1,0 +1,29 @@
+{
+  "node": {
+    "version": "26.13.1",
+    "npm": "11.20.0",
+    "archives": {
+      "linux-x64": {
+        "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.gz",
+        "sha256": "518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778"
+      },
+      "linux-arm64": {
+        "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-arm64.tar.gz",
+        "sha256": "80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d"
+      }
+    }
+  },
+  "uv": {
+    "version": "0.11.30",
+    "archives": {
+      "linux-x64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.30/uv-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "04bc7d180d6138bf6dc08387acf507a823f397a98fea55da36b0ccc7fbce3b68"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.11.30/uv-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "8c11d90f5f66d232930cf8ae3a085c39877690d409e10878234802b028b20e2a"
+      }
+    }
+  }
+}

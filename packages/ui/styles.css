@@ -1,1 +1,59 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --background: oklch(0.985 0.002 250);
+  --foreground: oklch(0.21 0.02 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.02 255);
+  --primary: oklch(0.32 0.04 255);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.955 0.005 250);
+  --secondary-foreground: oklch(0.28 0.03 255);
+  --muted: oklch(0.955 0.005 250);
+  --muted-foreground: oklch(0.5 0.02 255);
+  --accent: oklch(0.945 0.008 250);
+  --accent-foreground: oklch(0.28 0.03 255);
+  --destructive: oklch(0.52 0.2 27);
+  --success: oklch(0.5 0.13 155);
+  --warning: oklch(0.78 0.15 80);
+  --warning-foreground: oklch(0.38 0.08 70);
+  --border: oklch(0.91 0.006 250);
+  --input: oklch(0.88 0.008 250);
+  --ring: oklch(0.55 0.1 255);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: oklch(0.17 0.012 255);
+    --foreground: oklch(0.94 0.005 250);
+    --card: oklch(0.21 0.014 255);
+    --card-foreground: oklch(0.94 0.005 250);
+    --primary: oklch(0.9 0.01 250);
+    --primary-foreground: oklch(0.2 0.02 255);
+    --secondary: oklch(0.27 0.016 255);
+    --secondary-foreground: oklch(0.94 0.005 250);
+    --muted: oklch(0.27 0.016 255);
+    --muted-foreground: oklch(0.72 0.015 255);
+    --accent: oklch(0.3 0.018 255);
+    --accent-foreground: oklch(0.94 0.005 250);
+    --destructive: oklch(0.7 0.19 25);
+    --success: oklch(0.75 0.15 155);
+    --warning: oklch(0.8 0.15 85);
+    --warning-foreground: oklch(0.88 0.1 85);
+    --border: oklch(0.3 0.016 255);
+    --input: oklch(0.34 0.018 255);
+    --ring: oklch(0.65 0.1 255);
+  }
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+}

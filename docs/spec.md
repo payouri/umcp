@@ -159,9 +159,9 @@ packages/
     test/integration/     un vrai client du SDK MCP contre createGateway, en process
     test/fixtures/        faux serveurs MCP stdio écrits avec le SDK
   platform/
-    src/platform.ts       l'interface Platform
-    src/bun/              serve, spawn avec cgroup, repli en groupe de process, appels systemd-creds
-    src/fake/             le faux injecté par les tests
+    src/platform.ts       l'interface Platform : le système, et l'horloge (now, timers)
+    src/bun/              serve, spawn avec cgroup, repli en groupe de process, appels systemd-creds, horloge réelle
+    src/fake/             le faux injecté par les tests, avec une horloge qui n'avance que par advance()
   contracts/
     src/config/           schémas zod de la Config, parsing d'un collage mcpServers
     src/api/              schémas des corps (ServerState, Problem…) et définitions des routes
@@ -190,9 +190,11 @@ Les paquets sont à plat sous `packages/`. On n'en crée que là où une fronti�
 | --- | --- |
 | `cli` | `gateway`, `platform`, `modules`, `ui` (import HTML), `contracts` (client des sous-commandes d'admin) |
 | `gateway` | `contracts`, `platform` (type seul), `modules` (`registry`) |
-| `ui` | `contracts` |
+| `ui` | `contracts`, `gateway`, `platform` |
 | `e2e` | `contracts` |
 | `modules`, `platform`, `contracts` | aucun paquet du repo |
+
+`ui` ne dépend de `gateway` et de `platform` que dans ses `devDependencies` : ses tests branchent le client de `contracts` sur un `createGateway` en process, avec la plateforme factice. Aucun fichier de `src` hors des tests ne les importe.
 
 Le logger vit dans `gateway`, et les Modules l'emploient aussi (section 13). *Laissé à l'implémentation* : le logger peut sortir dans un petit paquet partagé si l'import depuis `modules` crée un cycle.
 
@@ -233,6 +235,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
   - `test` lance tout, sauf le mode cgroup.
 - En CI, chaque couche est un job.
 - `bun test` exécute tous les fichiers dans un seul process : les faux s'injectent par la couche `platform`, jamais par `mock.module`.
+- Le temps passe par `Platform` (`now()` et `setTimer()`), pas par `Date.now()` ni par des timers globaux. Le faux d'horloge ne bouge que par `advance(ms)`, qui déclenche dans l'ordre les timers dus. Les tests du backoff, du délai d'inactivité, du ping, du battement de progression et de la vérification quotidienne des versions avancent ainsi le temps sans attendre.
 - Les tests d'intégration de `gateway` utilisent un `XDG_CONFIG_HOME` (et `XDG_STATE_HOME`, `XDG_DATA_HOME`) temporaire, et un fournisseur de clé par fichier.
 
 Tests imposés par d'autres sections, à ne pas oublier :
@@ -662,7 +665,7 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 ### 8.1 Lanceurs
 
 - **`npx` et `uvx` sont interprétés, jamais exécutés.** Le Gateway lit le paquet et sa version dans les `args`, installe le paquet une fois dans son magasin, puis lance son exécutable directement, sans wrapper. Formes reconnues en V1 : `npx` avec `-y` et `-p` (plusieurs `-p` possibles), `uvx` avec `--from` et `--with`, et `uv tool run`.
-- **Forme non reconnue** (option npx inconnue, `-c`) : l'entrée se lance telle qu'écrite, wrapper compris, et lève le Problème « lancé avec wrapper ».
+- **Forme non reconnue** (option npx inconnue, `-c`) : l'entrée se lance telle qu'écrite, wrapper compris, avec le node ou l'uv géré en tête du `PATH`, et lève le Problème « lancé avec wrapper ».
 - **`"command": "node"`** se lance tel qu'écrit, mais avec le node géré, téléchargé au premier besoin (sous `systemd --user`, le node de nvm n'est pas dans le `PATH`). Pas de Version par défaut, pas de ménage du magasin. C'est le cas de coolify, lancé depuis un clone.
 - **`"command": "umcp"`** : voir 8.9.
 - **Les autres lanceurs** (`docker`, `bunx`, `pnpm dlx`, `sh -c`, un chemin absolu) se lancent tels qu'écrits.
@@ -687,6 +690,8 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 
 - **Runtimes** : chaque release du Gateway fixe une version de node (npm inclus) et d'uv, avec leurs SHA-256, dans `runtimes.json`. Le Gateway les télécharge au premier besoin, depuis nodejs.org et les releases GitHub d'uv, vérifie l'empreinte et les range dans `$XDG_DATA_HOME/universal-mcp/runtimes/`. uv installe lui-même un Python géré si un paquet en demande un. node, npm et uv ne sont plus des prérequis du poste.
 - **Paquets** : `$XDG_DATA_HOME/universal-mcp/packages/`, un dossier par paquet et par version, partagé entre les entrées. Installation par `npm install --prefix` ou un venv par paquet, avec les runtimes gérés : le résultat est celui de npx, scripts d'installation compris.
+- **Détails d'installation** : l'archive de node est un `.tar.gz`, défait par le `tar` du poste. Un dossier de paquet ou de runtime porte un fichier `.umcp-installed`, écrit en dernier : sans lui, le dossier est une installation interrompue et on la refait. Les paquets d'une entrée s'installent l'un après l'autre. `pkg` et `pkg@latest` suivent `defaultVersions`. Si la Config n'a pas de ligne pour le paquet, `npm view` résout `latest` à la première installation et la version est écrite dans `defaultVersions` : un redémarrage relance la même version, sans réseau. La vérification quotidienne part 24 h après le démarrage du Gateway, puis toutes les 24 h.
+- **Détails PyPI** : un paquet PyPI s'installe par `uv tool install nom==version`, dans `packages/pypi/<nom>@<version>/` (nom normalisé PEP 503), avec `UV_TOOL_DIR` et `UV_TOOL_BIN_DIR` dans ce dossier : un venv par paquet et par version, dont les exécutables sont dans `bin/`. uv y installe un Python géré sous `$XDG_DATA_HOME/universal-mcp/python/` quand le paquet en demande un. Chaque paquet de `--from` et `--with` a son venv, et l'exécutable à lancer doit se trouver dans l'un d'eux. Sans version, le paquet suit `defaultVersions.pypi` ; si la Config n'a pas de ligne pour lui, `uv pip compile` résout `latest` et la version est écrite dans `defaultVersions.pypi`. Le Python géré n'est pas nettoyé par le ménage.
 - **Quand** : à la Découverte d'une entrée nouvelle ou modifiée, ou au lancement si le dossier manque. Une fois installé, un lancement ne touche plus au réseau.
 - **`PATH` du serveur** : le `.bin` des paquets de l'entrée, puis le runtime géré, puis le `PATH` du Gateway. L'`env` de l'entrée peut le redéfinir.
 - **Ménage** : après chaque changement de Config appliqué, le Gateway supprime les paquets et les runtimes que plus rien ne vise.
@@ -970,7 +975,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 | `GET` / `POST` | `/api/profiles` | Lister, créer |
 | `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer |
 | `PUT` | `/api/default-profile` | Profil par défaut et son interrupteur |
-| `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `logLevel`) |
+| `GET` / `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `logLevel`) |
 | `GET` | `/api/secrets` | Lister, jamais de valeur |
 | `PUT` / `DELETE` | `/api/secrets/:name` | Écrire la valeur, supprimer |
 | `POST` | `/api/secrets/import-plaintext` | « Déplacer dans le Coffre » |

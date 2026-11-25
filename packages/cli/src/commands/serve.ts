@@ -10,6 +10,7 @@ import {
   type Platform,
 } from '@umcp/platform';
 import ui from '@umcp/ui/index.html';
+import { selfLauncher } from '../self.ts';
 import { parseCommandArgs, UsageError } from '../usage.ts';
 
 export const DEFAULT_PORT = 7337;
@@ -17,6 +18,7 @@ export const DEFAULT_PORT = 7337;
 export interface ServeOptions {
   port: number;
   logFormat: LogFormat;
+  logPayloads: boolean;
 }
 
 export function parseServeArgs(args: string[]): ServeOptions {
@@ -25,6 +27,7 @@ export function parseServeArgs(args: string[]): ServeOptions {
       options: {
         port: { type: 'string' },
         'log-format': { type: 'string' },
+        'log-payloads': { type: 'boolean' },
       },
     },
     args,
@@ -44,7 +47,7 @@ export function parseServeArgs(args: string[]): ServeOptions {
       `--log-format must be ${LOG_FORMATS.map((f) => `"${f}"`).join(' or ')}`,
     );
   }
-  return { port, logFormat };
+  return { port, logFormat, logPayloads: values['log-payloads'] === true };
 }
 
 export interface ServeDeps {
@@ -68,7 +71,7 @@ export async function serve(
   deps: ServeDeps = {},
 ): Promise<number> {
   const options = parseServeArgs(args);
-  const platform = deps.platform ?? createBunPlatform();
+  const platform = deps.platform ?? createBunPlatform({ env: deps.env });
   const fail = (message: string) => {
     process.stderr.write(`umcp serve: ${message}\n`);
     return 1;
@@ -80,7 +83,9 @@ export async function serve(
       platform,
       port: options.port,
       env: deps.env ?? process.env,
+      self: selfLauncher(),
       logFormat: options.logFormat,
+      logPayloads: options.logPayloads,
     });
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));

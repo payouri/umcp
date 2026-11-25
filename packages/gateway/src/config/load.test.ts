@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger } from '../log/logger.ts';
-import { loadConfig } from './load.ts';
+import { createConfigStore, writeConfigSchema } from './load.ts';
 
 let dir: string;
 let lines: string[];
@@ -15,11 +22,12 @@ beforeEach(async () => {
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-describe('loadConfig', () => {
+describe('createConfigStore', () => {
   test('creates an empty Config, readable by its owner only, when missing', async () => {
     const path = join(dir, 'sub', 'config.jsonc');
-    const loaded = await loadConfig(path, log());
-    expect(loaded.servers).toEqual([]);
+    const store = createConfigStore(path, log());
+    expect((await store.load()).state).toBe('ok');
+    expect(store.config.servers).toEqual([]);
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
       $schema: './config.schema.json',
       mcpServers: {},
@@ -40,97 +48,122 @@ describe('loadConfig', () => {
             "args": ["-y", "mongodb-mcp-server@3.2.2",],
             "env": { "MDB": { "dev": "mongodb://x" } },
             "callTimeout": "90s",
+            "memoryMax": "512M",
           },
         },
       }`,
     );
-    const loaded = await loadConfig(path, log());
-    expect(loaded.logLevel).toBe('debug');
-    expect(loaded.servers).toEqual([
+    const store = createConfigStore(path, log());
+    await store.load();
+    expect(store.config.logLevel).toBe('debug');
+    expect(store.config.servers).toEqual([
       {
         name: 'mongo',
         command: 'npx',
         args: ['-y', 'mongodb-mcp-server@3.2.2'],
-        env: { MDB: '{"dev":"mongodb://x"}' },
+        env: { MDB: { dev: 'mongodb://x' } },
         startupTimeoutMs: 60_000,
         callTimeoutMs: 90_000,
+        idleTimeoutMs: 600_000,
+        memoryMax: '512M',
       },
     ]);
   });
 
-  test('skips a disabled entry and drops an invalid one alone', async () => {
+  test('an unreadable file at startup leaves no server and does not throw', async () => {
+    const path = join(dir, 'config.jsonc');
+    await writeFile(path, '{\n  "mcpServers": ');
+    const store = createConfigStore(path, log());
+    const status = await store.load();
+    expect(store.config.servers).toEqual([]);
+    expect(status.state).toBe('error');
+    if (status.state === 'error') {
+      expect(status.error.line).toBe(2);
+      expect(status.error.column).toBeGreaterThan(1);
+    }
+    expect(lines[0]).toStartWith('<3>');
+    expect(lines[0]).toContain('config.invalid');
+  });
+
+  test('an unreadable file keeps the last valid Config in service', async () => {
+    const path = join(dir, 'config.jsonc');
+    await writeFile(
+      path,
+      JSON.stringify({ mcpServers: { a: { command: 'x' } } }),
+    );
+    const store = createConfigStore(path, log());
+    const first = await store.load();
+    await writeFile(path, '{ nope');
+    const second = await store.load();
+    expect(store.config.servers.map((server) => server.name)).toEqual(['a']);
+    expect(second.state).toBe('error');
+    expect(second.loadedAt).toEqual(first.loadedAt);
+    await writeFile(path, '{}');
+    expect((await store.load()).state).toBe('ok');
+    expect(store.config.servers).toEqual([]);
+  });
+
+  test('a file that cannot be read is an error, not a crash', async () => {
+    const path = join(dir, 'config.jsonc');
+    await writeFile(path, '{}');
+    await chmod(path, 0o000);
+    const store = createConfigStore(path, log());
+    const status = await store.load();
+    // root can read anything: only assert when the OS refused
+    if (status.state === 'error') expect(store.config.servers).toEqual([]);
+  });
+
+  test('logs each Problem at its severity', async () => {
+    const path = join(dir, 'config.jsonc');
+    await writeFile(
+      path,
+      JSON.stringify({
+        future: 1,
+        mcpServers: { Bad: { command: 'x' }, good: { command: 'x' } },
+      }),
+    );
+    await createConfigStore(path, log()).load();
+    expect(lines.filter((line) => line.startsWith('<3>'))).toHaveLength(0);
+    expect(lines.filter((line) => line.startsWith('<4>'))).toHaveLength(2);
+    expect(lines.some((line) => line.includes('config.entry_invalid'))).toBe(
+      true,
+    );
+  });
+
+  test('an invalid entry is skipped and logged as a warning, not an error', async () => {
     const path = join(dir, 'config.jsonc');
     await writeFile(
       path,
       JSON.stringify({
         mcpServers: {
-          off: { command: 'a', disabled: true },
-          Bad_Name: { command: 'a' },
-          remote: { type: 'http', command: 'a' },
-          good: { command: 'a' },
+          broken: { command: 'x', memoryMax: 'huge' },
+          good: { command: 'x' },
         },
       }),
     );
-    const loaded = await loadConfig(path, log());
-    expect(loaded.servers.map((server) => server.name)).toEqual(['good']);
-    const warned = lines.filter((line) => line.startsWith('<4>'));
-    expect(warned).toHaveLength(2);
-  });
-
-  test('an unreadable file leaves the Gateway running with no server', async () => {
-    const path = join(dir, 'config.jsonc');
-    await writeFile(path, '{ "mcpServers": ');
-    const loaded = await loadConfig(path, log());
-    expect(loaded.servers).toEqual([]);
-    expect(lines[0]).toStartWith('<3>');
-    expect(lines[0]).toContain('config.invalid');
-  });
-
-  test('a root that is not an object is an error too', async () => {
-    const path = join(dir, 'config.jsonc');
-    await writeFile(path, '[]');
-    expect((await loadConfig(path, log())).servers).toEqual([]);
-    expect(lines[0]).toContain('config.invalid');
+    const store = createConfigStore(path, log());
+    expect((await store.load()).state).toBe('ok');
+    expect(store.config.servers.map((server) => server.name)).toEqual(['good']);
+    const entryLines = lines.filter((line) =>
+      line.includes('config.entry_invalid'),
+    );
+    expect(entryLines).toHaveLength(1);
+    expect(entryLines[0]).toStartWith('<4>');
   });
 });
 
-describe('timeouts and settings', () => {
-  const run = async (config: unknown) => {
-    const path = join(dir, 'config.jsonc');
-    await writeFile(path, JSON.stringify(config));
-    return loadConfig(path, log());
-  };
-
-  test.each(['0s', '0ms', '600h', '1000h'])(
-    'drops an entry whose timeout %s would fire at once',
-    async (value) => {
-      const loaded = await run({
-        mcpServers: { a: { command: 'x', callTimeout: value } },
-      });
-      expect(loaded.servers).toEqual([]);
-      expect(lines[0]).toContain('config.entry_invalid');
-    },
-  );
-
-  test('converts durations and applies the defaults', async () => {
-    const loaded = await run({
-      mcpServers: {
-        a: { command: 'x', startupTimeout: '2h' },
-        b: { command: 'y' },
-      },
-    });
-    expect(
-      loaded.servers.map((s) => [s.startupTimeoutMs, s.callTimeoutMs]),
-    ).toEqual([
-      [7_200_000, 300_000],
-      [60_000, 300_000],
-    ]);
+describe('writeConfigSchema', () => {
+  test('writes config.schema.json next to the Config', async () => {
+    await writeConfigSchema(join(dir, 'universal-mcp'), log());
+    const schema = JSON.parse(
+      await readFile(join(dir, 'universal-mcp', 'config.schema.json'), 'utf8'),
+    ) as { properties: Record<string, unknown> };
+    expect(Object.keys(schema.properties)).toContain('mcpServers');
   });
 
-  test('warns on an invalid logLevel', async () => {
-    const loaded = await run({ settings: { logLevel: 'verbose' } });
-    expect(loaded.logLevel).toBeUndefined();
-    expect(lines[0]).toStartWith('<4>');
-    expect(lines[0]).toContain('config.setting_invalid');
+  test('a directory it cannot write to is a warning', async () => {
+    await writeFile(join(dir, 'file'), '');
+    await writeConfigSchema(join(dir, 'file', 'sub'), log());
+    expect(lines[0]).toContain('config.schema_unwritable');
   });
 });

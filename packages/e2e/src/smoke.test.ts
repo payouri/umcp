@@ -8,8 +8,7 @@ import { ApiError, createClient, healthRoute } from '@umcp/contracts';
 import { echoMcpServers, type RunningBinary, startBinary } from './harness.ts';
 import { umcpBin } from './umcp-bin.ts';
 
-// The whole chain on the compiled binary: contracts, API, MCP relay and UI.
-// It needs `bun run build` first (test:e2e does it), or UMCP_BIN.
+// Needs `bun run build` first (test:e2e does it), or UMCP_BIN.
 let binary: RunningBinary;
 
 beforeAll(async () => {
@@ -17,7 +16,14 @@ beforeAll(async () => {
     throw new Error(`no binary at ${umcpBin()}: run "bun run build" first`);
   }
   binary = await startBinary({
-    mcpServers: echoMcpServers,
+    mcpServers: {
+      ...echoMcpServers,
+      fs: {
+        command: 'umcp',
+        args: ['modules', 'fs'],
+        env: { FS_BASE_URL: 'http://127.0.0.1:1', FS_API_KEY: 'smoke' },
+      },
+    },
   });
 });
 afterAll(async () => {
@@ -29,6 +35,17 @@ test('/health answers through the typed client of contracts', async () => {
   const health = await client.call(healthRoute);
   expect(health.status).toBe('ok');
   expect(health.version).toMatch(/^\d+\.\d+\.\d+/);
+});
+
+// No delegation here: the fallback of spec section 9.1. The cgroup mode has
+// its own job (`test:e2e:cgroup`).
+test('/health reports the process-group fallback and no server memory', async () => {
+  const client = createClient({ baseUrl: binary.origin, token: binary.token });
+  const health = await client.call(healthRoute);
+  expect(health.isolation).toBe('process-group');
+  expect(health.memory.gateway_pss_mib).toBeGreaterThan(0);
+  expect(health.memory.servers_mib).toBeUndefined();
+  expect(health.servers.echo?.memory_mib).toBeUndefined();
 });
 
 test('/health demands the bearer', async () => {
@@ -58,6 +75,26 @@ test('an MCP session lists and calls a tool of the aggregated server', async () 
   }
 });
 
+test('the Gateway launches its own fs Module by relaunching the binary', async () => {
+  const client = new Client({ name: 'e2e', version: '1.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${binary.token}` } },
+    }),
+  );
+  try {
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toContain('fs_list_directory');
+    const result = await client.callTool({
+      name: 'fs_list_directory',
+      arguments: { path: '/' },
+    });
+    expect(result.isError).toBe(true);
+  } finally {
+    await client.close();
+  }
+});
+
 test('/ redirects to /ui/', async () => {
   const response = await fetch(`${binary.origin}/`, {
     redirect: 'manual',
@@ -80,6 +117,26 @@ test('/ui and /ui/* serve the index, with no bearer', async () => {
   expect(new Set(bodies).size).toBe(1);
 });
 
+test('the index carries a CSP that allows only its own origin', async () => {
+  const index = await (await fetch(`${binary.origin}/ui/`)).text();
+  expect(index).toMatch(
+    /http-equiv="Content-Security-Policy"[^>]*content="default-src 'self'"/,
+  );
+});
+
+// Without a declared icon, the browser asks `/favicon.ico` on every load and
+// gets the 401 of the guard, which demands a bearer on every route.
+test('the index declares its own icon, served with no bearer', async () => {
+  const index = await (await fetch(`${binary.origin}/ui/`)).text();
+  const icon = /<link rel="icon"[^>]*href="([^"]+)"/.exec(index)?.[1];
+  if (icon === undefined) {
+    throw new Error(`the index declares no icon:\n${index}`);
+  }
+  const response = await fetch(`${binary.origin}${icon}`);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('image/svg+xml');
+});
+
 test('the index brings a compiled Tailwind sheet and a front without zod-openapi', async () => {
   const index = await (await fetch(`${binary.origin}/ui/`)).text();
   const css = /href="([^"]+\.css)"/.exec(index)?.[1];
@@ -89,13 +146,13 @@ test('the index brings a compiled Tailwind sheet and a front without zod-openapi
   }
 
   const sheet = await (await fetch(`${binary.origin}${css}`)).text();
-  // The plugin ran: the utilities of the page exist and no directive is left.
-  expect(sheet).toContain('.max-w-md');
+  expect(sheet).toContain('.max-w-5xl');
+  expect(sheet).toMatch(/background-color:\s*var\(--card\)/);
   expect(sheet).not.toContain('@theme');
   expect(sheet).not.toContain('@tailwind');
 
   const script = await (await fetch(`${binary.origin}${js}`)).text();
-  expect(script).toContain('/health');
+  expect(script).toContain('/api/state');
   expect(script).not.toContain('OpenAPIHono');
   expect(script).not.toContain('zod-openapi');
 });

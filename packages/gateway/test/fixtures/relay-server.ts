@@ -1,0 +1,247 @@
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  LOG_LEVEL_META_KEY,
+} from '@modelcontextprotocol/client';
+import { McpServer } from '@modelcontextprotocol/server';
+import {
+  StdioServerTransport,
+  serveStdio,
+} from '@modelcontextprotocol/server/stdio';
+import type { FakeProgram } from '@umcp/platform';
+import { z } from 'zod';
+
+/** What the fake server saw, for the test that lives in the same process. */
+export interface RelayServerSpy {
+  /** The `progressToken` of each `tools/call` it received. */
+  tokens: unknown[];
+  /** The `_meta` keys of each `tools/call` it received. */
+  metaKeys: string[][];
+  /** The `logLevel` of each `tools/call` it received, in `_meta`. */
+  logLevels: unknown[];
+  /** The reason of each call that was cancelled while it ran. */
+  cancelled: string[];
+  /** The levels of the `logging/setLevel` requests it received. */
+  setLevels: string[];
+  /** What it was answered when it asked its client for something. */
+  clientAnswers: string[];
+  /**
+   * The client capabilities it was told: one entry at `initialize` for a
+   * `2025-11-25` client, one per `tools/call` envelope for a `2026-07-28` one.
+   */
+  capabilities: unknown[];
+  /** Lets the `wait` and `trickle` tools answer. */
+  release(): void;
+  /** While true, the server leaves every `ping` unanswered. */
+  mutePing: boolean;
+  /** Makes the running `trickle` call report one progress. */
+  emitProgress(progress: number): Promise<void>;
+}
+
+export function createRelaySpy(): RelayServerSpy {
+  return {
+    tokens: [],
+    metaKeys: [],
+    logLevels: [],
+    cancelled: [],
+    setLevels: [],
+    clientAnswers: [],
+    capabilities: [],
+    // Replaced by the server, which owns the gate.
+    mutePing: false,
+    release: () => {},
+    emitProgress: () => Promise.reject(new Error('no trickle call is running')),
+  };
+}
+
+/** A fake aggregated server that reports progress, waits, logs and asks. */
+export function createRelayServer(spy: RelayServerSpy): McpServer {
+  const server = new McpServer(
+    { name: 'relay', version: '1.0.0' },
+    { capabilities: { logging: {} } },
+  );
+  const text = (value: string) => ({
+    content: [{ type: 'text' as const, text: value }],
+  });
+
+  server.server.setRequestHandler('logging/setLevel', (request) => {
+    spy.setLevels.push(request.params.level);
+    return {};
+  });
+  server.server.setRequestHandler('ping', () =>
+    spy.mutePing ? new Promise<never>(() => {}) : {},
+  );
+  server.server.oninitialized = () => {
+    spy.capabilities.push(server.server.getClientCapabilities());
+  };
+
+  let gate = new Promise<void>(() => {});
+  const arm = () => {
+    gate = new Promise<void>((resolve) => {
+      spy.release = () => {
+        resolve();
+        arm();
+      };
+    });
+  };
+  arm();
+
+  const observe = (ctx: {
+    mcpReq: { _meta?: { progressToken?: unknown }; envelope?: unknown };
+  }) => {
+    spy.tokens.push(ctx.mcpReq._meta?.progressToken);
+    spy.metaKeys.push(Object.keys(ctx.mcpReq._meta ?? {}));
+    const envelope = ctx.mcpReq.envelope;
+    const read = (key: string): unknown =>
+      typeof envelope === 'object' && envelope !== null
+        ? Reflect.get(envelope, key)
+        : undefined;
+    spy.logLevels.push(read(LOG_LEVEL_META_KEY));
+    const capabilities = read(CLIENT_CAPABILITIES_META_KEY);
+    if (capabilities !== undefined) spy.capabilities.push(capabilities);
+  };
+
+  server.registerTool(
+    'steps',
+    {
+      description: 'Reports three steps of progress, then answers.',
+      inputSchema: z.object({}),
+    },
+    async (_args, ctx) => {
+      observe(ctx);
+      for (const progress of [1, 2, 3]) {
+        await ctx.mcpReq.notify({
+          method: 'notifications/progress',
+          params: {
+            progressToken: ctx.mcpReq._meta?.progressToken ?? 'none',
+            progress,
+            total: 3,
+            message: `step ${progress}`,
+          },
+        });
+      }
+      return text('done');
+    },
+  );
+  server.registerTool(
+    'wait',
+    {
+      description: 'Answers once the test releases it.',
+      inputSchema: z.object({}),
+    },
+    async (_args, ctx) => {
+      observe(ctx);
+      await gate;
+      return text('released');
+    },
+  );
+  server.registerTool(
+    'trickle',
+    {
+      description:
+        'Reports progress when the test asks, and answers once released.',
+      inputSchema: z.object({}),
+    },
+    async (_args, ctx) => {
+      observe(ctx);
+      spy.emitProgress = (progress) =>
+        ctx.mcpReq.notify({
+          method: 'notifications/progress',
+          params: {
+            progressToken: ctx.mcpReq._meta?.progressToken ?? 'none',
+            progress,
+          },
+        });
+      await gate;
+      return text('released');
+    },
+  );
+  server.registerTool(
+    'wait_for_cancel',
+    {
+      description: 'Waits until its request is cancelled.',
+      inputSchema: z.object({}),
+    },
+    (_args, ctx) =>
+      new Promise((resolve) => {
+        observe(ctx);
+        ctx.mcpReq.signal.addEventListener('abort', () => {
+          spy.cancelled.push(String(ctx.mcpReq.signal.reason));
+          resolve(text('cancelled'));
+        });
+      }),
+  );
+  server.registerTool(
+    'ask_client',
+    {
+      description: 'Sends a request to its client and reports the answer.',
+      inputSchema: z.object({}),
+    },
+    async (_args, ctx) => {
+      try {
+        await ctx.mcpReq.send({ method: 'roots/list' });
+        spy.clientAnswers.push('answered');
+      } catch (error) {
+        spy.clientAnswers.push(
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      return text('asked');
+    },
+  );
+  server.registerTool(
+    'cancel_self',
+    {
+      description: 'Cancels the very request it is answering, then waits.',
+      inputSchema: z.object({}),
+    },
+    async (_args, ctx) => {
+      await ctx.mcpReq.notify({
+        method: 'notifications/cancelled',
+        params: { requestId: ctx.mcpReq.id, reason: 'the server gave up' },
+      });
+      return new Promise(() => {});
+    },
+  );
+  server.registerTool(
+    'cancel_stranger',
+    {
+      description: 'Cancels a request id nobody knows, then answers.',
+      inputSchema: z.object({}),
+    },
+    async (_args, ctx) => {
+      await ctx.mcpReq.notify({
+        method: 'notifications/cancelled',
+        params: { requestId: 987654, reason: 'not yours' },
+      });
+      return text('still here');
+    },
+  );
+  server.registerTool(
+    'speak',
+    { description: 'Logs once.', inputSchema: z.object({}) },
+    async (_args, ctx) => {
+      observe(ctx);
+      await ctx.mcpReq.log('error', 'something went wrong inside');
+      return text('spoke');
+    },
+  );
+  return server;
+}
+
+/**
+ * The fake process. `legacy` speaks `2025-11-25` only, so a probe with
+ * `server/discover` fails and the client falls back to `initialize`; `modern`
+ * answers `server/discover` and serves `2026-07-28`.
+ */
+export function relayProgram(
+  spy: () => RelayServerSpy,
+  era: 'legacy' | 'modern',
+): FakeProgram {
+  return ({ stdin, stdout }) => {
+    const transport = new StdioServerTransport(stdin, stdout);
+    if (era === 'legacy') {
+      return createRelayServer(spy()).connect(transport);
+    }
+    serveStdio(() => createRelayServer(spy()), { transport });
+  };
+}

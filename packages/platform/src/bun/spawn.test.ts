@@ -90,4 +90,42 @@ describe('spawn', () => {
       platform.spawn({ command: 'umcp-no-such-binary', args: [], env }),
     ).toThrow();
   });
+
+  test('closing stdin lets a reader of stdin leave on its own', async () => {
+    const child = platform.spawn({ command: 'cat', args: [], env });
+    child.closeStdin();
+    expect(await child.exited).toEqual({ code: 0, signal: null });
+  });
+
+  test('release waits for the whole group, not only the child', async () => {
+    const child = platform.spawn({
+      command: 'sh',
+      args: ['-c', 'sleep 30 & echo $!; exit 0'],
+      env,
+    });
+    const reader = child.stdout.getReader();
+    const first = await reader.read();
+    const grandchild = Number(new TextDecoder().decode(first.value).trim());
+    await child.exited;
+    expect(alive(grandchild)).toBe(true);
+    child.kill('SIGKILL');
+    await child.release();
+    expect(alive(grandchild)).toBe(false);
+  });
+
+  test('a process group has no memory to report', async () => {
+    const child = platform.spawn({
+      command: 'cat',
+      args: [],
+      env,
+      group: { name: 'x', memoryMaxBytes: 1 << 20 },
+    });
+    expect(await child.memoryBytes()).toBeUndefined();
+    child.kill('SIGKILL');
+    await child.release();
+  });
+
+  test('the platform reads its own PSS', async () => {
+    expect(await platform.gatewayPssBytes()).toBeGreaterThan(0);
+  });
 });

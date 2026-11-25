@@ -11,7 +11,10 @@ function appOn(port: number) {
     '*',
     guard({
       port,
-      bearer: TOKEN,
+      tokens: {
+        ready: () => true,
+        authenticate: (value) => (value === TOKEN ? 'test' : undefined),
+      },
       log: createLogger({ write: () => {}, level: 'error' }),
     }),
   );

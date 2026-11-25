@@ -61,3 +61,10 @@ Chaque règle donne sa raison et un marqueur :
 - Règle : une nouvelle dépendance entre au catalog, en version exacte, et n'est ajoutée qu'une fois publiée depuis assez longtemps pour que le délai de `bunfig.toml` soit passé. Pas d'addon N-API.
 - Raison : §4.2 et §4.5. ADR 0002 : sous `--compile`, un addon garde le chemin de la machine de build.
 - Marqueur : `[review]`, `[test: tools/check-workspace.test.ts]` pour la seule règle « dépendances des paquets en `catalog:` ou `workspace:*` ». La version exacte du catalog, le délai de publication et l'absence d'addon ne sont pas vérifiés par ce test.
+
+## 9. Commentaires
+
+- Règle : un commentaire ne dit ni ce que fait le code ni comment il le fait. Le code doit se lire seul, par ses noms et sa découpe. Un commentaire n'est permis que pour dire pourquoi, quand la raison ne se voit pas dans le code : une contrainte extérieure, un comportement de Bun, un choix tranché par un ADR.
+- Exception : la JSDoc (`/** … */`) n'est pas concernée. Elle peut nourrir la documentation OpenAPI et décrit le contrat d'une interface, ce que les types ne disent pas toujours.
+- Raison : un commentaire qui paraphrase le code n'est vérifié par rien et finit par le contredire. Un code qui a besoin d'être expliqué demande un meilleur nom ou une autre découpe.
+- Marqueur : `[review]`

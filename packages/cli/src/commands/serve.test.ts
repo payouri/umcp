@@ -19,7 +19,7 @@ let dir: string;
 let env: Record<string, string>;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'umcp-serve-'));
-  env = { UMCP_TOKEN: 'x', XDG_CONFIG_HOME: dir };
+  env = { XDG_CONFIG_HOME: dir };
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
@@ -32,14 +32,6 @@ describe('serve', () => {
     err.restore();
     expect(code).toBe(1);
     expect(err.text()).toContain('port 7337 is already in use');
-  });
-
-  test('exits in error without a bearer in the env', async () => {
-    const err = captureStderr();
-    const code = await serve([], { platform: createFakePlatform(), env: {} });
-    err.restore();
-    expect(code).toBe(1);
-    expect(err.text()).toContain('UMCP_TOKEN');
   });
 
   test('listens on the loopback port it was given, and stops on request', async () => {
@@ -69,17 +61,24 @@ describe('parseServeArgs', () => {
     expect(parseServeArgs([])).toEqual({
       port: 7337,
       logFormat: 'json',
+      logPayloads: false,
     });
   });
 
   test('reads every option', () => {
     expect(
-      parseServeArgs(['--port', '9000', '--log-format', 'pretty']),
-    ).toEqual({ port: 9000, logFormat: 'pretty' });
+      parseServeArgs([
+        '--port',
+        '9000',
+        '--log-format',
+        'pretty',
+        '--log-payloads',
+      ]),
+    ).toEqual({ port: 9000, logFormat: 'pretty', logPayloads: true });
   });
 
-  test('rejects --log-payloads, which nothing implements yet', () => {
-    expect(() => parseServeArgs(['--log-payloads'])).toThrow(UsageError);
+  test('--log-payloads takes no value', () => {
+    expect(() => parseServeArgs(['--log-payloads=yes'])).toThrow(UsageError);
   });
 
   test.each([['0'], ['70000'], ['abc'], ['1.5']])('rejects port %s', (port) => {

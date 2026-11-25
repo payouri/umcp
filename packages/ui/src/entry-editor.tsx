@@ -1,0 +1,418 @@
+import {
+  entryOptions,
+  type Fault,
+  looksLikeSecretName,
+  type SecretState,
+} from '@umcp/contracts';
+import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Badge } from './components/ui/badge.tsx';
+import { Button } from './components/ui/button.tsx';
+import { Input } from './components/ui/input.tsx';
+import { Label } from './components/ui/label.tsx';
+import { Switch } from './components/ui/switch.tsx';
+import { Textarea } from './components/ui/textarea.tsx';
+import {
+  type EditorState,
+  type EnvLine,
+  editJson,
+  emptyLine,
+  isLikelySecret,
+  removeLine,
+  setArgs,
+  setDisabled,
+  setField,
+  setLine,
+  showForm,
+  showJson,
+} from './editor-state.ts';
+
+const OPTION_LABELS = {
+  startupTimeout: 'Délai de démarrage',
+  callTimeout: "Délai d'appel",
+  idleTimeout: "Délai d'inactivité",
+  memoryMax: 'Mémoire maximale',
+} as const;
+
+const SECRET_STATE_LABELS: Record<SecretState | 'absent', string> = {
+  ok: 'OK',
+  orphan: 'OK',
+  empty: 'Vide',
+  absent: 'Absent',
+};
+
+const under = (faults: readonly Fault[], path: string) =>
+  faults.filter((f) => f.path === path || f.path.startsWith(`${path}.`));
+
+function FieldErrors({ faults }: { faults: readonly Fault[] }) {
+  if (faults.length === 0) return null;
+  return (
+    <ul className="text-sm text-(color:--destructive)">
+      {faults.map((fault) => (
+        <li key={`${fault.path}|${fault.message}`}>{fault.message}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  faults,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  faults: readonly Fault[];
+  children: (id: string) => React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children(id)}
+      {hint !== undefined && (
+        <p className="text-xs text-(color:--muted-foreground)">{hint}</p>
+      )}
+      <FieldErrors faults={faults} />
+    </div>
+  );
+}
+
+const lineLabel = (line: EnvLine) =>
+  line.key === undefined ? line.variable : `${line.variable}.${line.key}`;
+
+function EnvTable({
+  state,
+  onChange,
+  faults,
+  secrets,
+  onMove,
+}: {
+  state: EditorState;
+  onChange: (state: EditorState) => void;
+  faults: readonly Fault[];
+  secrets: ReadonlyMap<string, SecretState> | undefined;
+  onMove?: () => void;
+}) {
+  const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (id: number) =>
+    setRevealed((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="flex flex-col gap-3">
+      {state.env.length === 0 && (
+        <p className="text-sm text-(color:--muted-foreground)">
+          Aucune variable d'environnement.
+        </p>
+      )}
+      <ul className="flex flex-col gap-3">
+        {state.env.map((line) => {
+          const label = lineLabel(line);
+          const masked =
+            (line.secret || looksLikeSecretName(line.variable)) &&
+            !revealed.has(line.id);
+          const canReveal = !line.stored;
+          const secretState =
+            line.reference === undefined
+              ? undefined
+              : (secrets?.get(line.reference) ?? 'absent');
+          const lineFaults = under(faults, `env.${label}`);
+          return (
+            <li
+              key={line.id}
+              className="flex flex-col gap-2 rounded-lg border p-3"
+            >
+              <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                {line.key === undefined ? (
+                  <Input
+                    aria-label="Nom de la variable"
+                    placeholder="NOM"
+                    value={line.variable}
+                    onChange={(e) =>
+                      onChange(
+                        setLine(state, line.id, { variable: e.target.value }),
+                      )
+                    }
+                  />
+                ) : (
+                  <span className="self-center font-mono text-sm">{label}</span>
+                )}
+                <div className="flex items-center gap-2">
+                  <Input
+                    aria-label={`Valeur de ${label}`}
+                    type={masked ? 'password' : 'text'}
+                    autoComplete="off"
+                    placeholder={
+                      line.reference === undefined
+                        ? line.fill
+                          ? 'À remplir'
+                          : 'Valeur'
+                        : `Dans le Coffre (${line.reference}). Laisser vide pour la garder.`
+                    }
+                    value={line.value}
+                    onChange={(e) =>
+                      onChange(
+                        setLine(state, line.id, { value: e.target.value }),
+                      )
+                    }
+                  />
+                  {canReveal && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`${revealed.has(line.id) ? 'Masquer' : 'Révéler'} la valeur de ${label}`}
+                      aria-pressed={revealed.has(line.id)}
+                      onClick={() => toggle(line.id)}
+                    >
+                      {revealed.has(line.id) ? (
+                        <EyeOff aria-hidden />
+                      ) : (
+                        <Eye aria-hidden />
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={line.secret}
+                    onChange={(e) =>
+                      onChange(
+                        setLine(state, line.id, { secret: e.target.checked }),
+                      )
+                    }
+                  />
+                  Secret
+                  <span className="sr-only"> {label}</span>
+                </label>
+                {secretState !== undefined && (
+                  <Badge
+                    variant={
+                      secretState === 'ok' || secretState === 'orphan'
+                        ? 'success'
+                        : 'warning'
+                    }
+                  >
+                    {SECRET_STATE_LABELS[secretState]}
+                  </Badge>
+                )}
+                {line.fill && <Badge variant="warning">À remplir</Badge>}
+                {isLikelySecret(line) && (
+                  <>
+                    <Badge variant="warning">Secret probable en clair</Badge>
+                    {onMove !== undefined && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={onMove}
+                      >
+                        Déplacer dans le Coffre
+                      </Button>
+                    )}
+                  </>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto"
+                  aria-label={`Supprimer ${label}`}
+                  onClick={() => onChange(removeLine(state, line.id))}
+                >
+                  <Trash2 aria-hidden />
+                </Button>
+              </div>
+              <FieldErrors faults={lineFaults} />
+            </li>
+          );
+        })}
+      </ul>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={() => onChange({ ...state, env: [...state.env, emptyLine()] })}
+      >
+        <Plus aria-hidden />
+        Ajouter une variable
+      </Button>
+    </div>
+  );
+}
+
+function stringField(draft: Record<string, unknown>, key: string): string {
+  const value = draft[key];
+  return typeof value === 'string' ? value : '';
+}
+
+const FORM_PATHS = [
+  'command',
+  'args',
+  'disabled',
+  'name',
+  'env',
+  ...entryOptions().map((o) => o.key),
+];
+
+export function EntryEditor({
+  state,
+  onChange,
+  faults,
+  secrets,
+  nameLocked,
+  onMove,
+}: {
+  state: EditorState;
+  onChange: (state: EditorState) => void;
+  faults: readonly Fault[];
+  secrets: ReadonlyMap<string, SecretState> | undefined;
+  nameLocked: boolean;
+  onMove?: () => void;
+}) {
+  const json = state.mode === 'json';
+  const disabledId = useId();
+  const args = Array.isArray(state.draft.args)
+    ? state.draft.args.filter((a) => typeof a === 'string').join('\n')
+    : '';
+  const stray = faults.filter((f) => {
+    const head = f.path.split('.')[0] ?? '';
+    return json
+      ? head !== 'name' && head !== 'env'
+      : !FORM_PATHS.includes(head);
+  });
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Field label="Nom" faults={under(faults, 'name')}>
+        {(id) => (
+          <Input
+            id={id}
+            value={state.name}
+            readOnly={nameLocked}
+            onChange={(e) => onChange({ ...state, name: e.target.value })}
+          />
+        )}
+      </Field>
+
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-medium">Entrée</h3>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange(json ? showForm(state) : showJson(state))}
+        >
+          {json ? 'Afficher le formulaire' : 'Afficher le JSON brut'}
+        </Button>
+      </div>
+
+      {json ? (
+        <Field label="JSON de l'entrée, sans env" faults={[]}>
+          {(id) => (
+            <>
+              <Textarea
+                id={id}
+                rows={12}
+                spellCheck={false}
+                value={state.jsonText}
+                onChange={(e) => onChange(editJson(state, e.target.value))}
+              />
+              {state.jsonError !== undefined && (
+                <p role="alert" className="text-sm text-(color:--destructive)">
+                  {state.jsonError}
+                </p>
+              )}
+            </>
+          )}
+        </Field>
+      ) : (
+        <>
+          <Field label="Commande" faults={under(faults, 'command')}>
+            {(id) => (
+              <Input
+                id={id}
+                value={stringField(state.draft, 'command')}
+                onChange={(e) =>
+                  onChange(setField(state, 'command', e.target.value))
+                }
+              />
+            )}
+          </Field>
+          <Field
+            label="Arguments"
+            hint="Un argument par ligne."
+            faults={under(faults, 'args')}
+          >
+            {(id) => (
+              <Textarea
+                id={id}
+                rows={4}
+                spellCheck={false}
+                value={args}
+                onChange={(e) => onChange(setArgs(state, e.target.value))}
+              />
+            )}
+          </Field>
+          {entryOptions().map((option) => (
+            <Field
+              key={option.key}
+              label={OPTION_LABELS[option.key]}
+              hint={
+                option.default === undefined
+                  ? 'Sans limite par défaut.'
+                  : `Par défaut : ${option.default}`
+              }
+              faults={under(faults, option.key)}
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  placeholder={option.default ?? ''}
+                  value={stringField(state.draft, option.key)}
+                  onChange={(e) =>
+                    onChange(setField(state, option.key, e.target.value))
+                  }
+                />
+              )}
+            </Field>
+          ))}
+          <div className="flex items-center gap-3">
+            <Switch
+              id={disabledId}
+              checked={state.draft.disabled === true}
+              aria-label="Désactivée"
+              onCheckedChange={(checked) =>
+                onChange(setDisabled(state, checked))
+              }
+            />
+            <Label htmlFor={disabledId}>
+              Désactivée (par défaut : activée)
+            </Label>
+          </div>
+        </>
+      )}
+      <FieldErrors faults={stray} />
+
+      <div className="flex flex-col gap-3">
+        <h3 className="font-medium">Variables d'environnement</h3>
+        <EnvTable
+          state={state}
+          onChange={onChange}
+          faults={faults}
+          secrets={secrets}
+          onMove={onMove}
+        />
+      </div>
+    </div>
+  );
+}

@@ -48,11 +48,13 @@ describe('run', () => {
     expect(code).toBe(2);
   });
 
-  test('a valid stub reports it is not implemented', async () => {
+  test('a command that cannot do its job exits with code 1 and says why', async () => {
     const err = capture('stderr');
     const code = await run(['install']);
     err.restore();
     expect(code).toBe(1);
-    expect(err.text()).toContain('not implemented');
+    expect(err.text()).toContain(
+      'umcp install: install copies the compiled binary',
+    );
   });
 });

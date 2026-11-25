@@ -15,6 +15,7 @@
     "@umcp/modules": "workspace:*",
     "@modelcontextprotocol/server": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
+    "age-encryption": "catalog:",
     "hono": "catalog:",
     "jsonc-parser": "catalog:",
     "zod": "catalog:",

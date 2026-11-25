@@ -1,0 +1,279 @@
+import { useQuery } from '@tanstack/react-query';
+import type {
+  Client,
+  Problem,
+  RuntimeError,
+  StateServer,
+} from '@umcp/contracts';
+import { ArrowLeft } from 'lucide-react';
+import { type ReactNode, useEffect, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import { Badge } from './components/ui/badge.tsx';
+import { Button } from './components/ui/button.tsx';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from './components/ui/card.tsx';
+import { ago, duration } from './format.ts';
+import { LEVEL_LABELS, STATE_LABELS } from './labels.ts';
+import { problemText } from './problems-banner.tsx';
+import { RemoveServer } from './remove-server.tsx';
+import { describeRuntimeError } from './runtime-error-text.ts';
+import { ServerEntry } from './server-page.tsx';
+import { errorsQueryOptions } from './state-query.ts';
+
+const CRASH_CAUSES = {
+  exit: 'le process s’est arrêté',
+  hang: 'le serveur ne répondait plus aux pings',
+  start: 'échec au démarrage',
+} as const;
+
+const empty = (text: string) => (
+  <p className="text-sm text-(color:--muted-foreground)">{text}</p>
+);
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">{children}</CardContent>
+    </Card>
+  );
+}
+
+function SnapshotSection({
+  server,
+  discoveryFailed,
+  now,
+}: {
+  server: StateServer;
+  discoveryFailed: Problem | undefined;
+  now: number;
+}) {
+  const { snapshot } = server;
+  return (
+    <Section title="Instantané">
+      {discoveryFailed !== undefined && (
+        <>
+          <p className="text-sm font-medium text-(color:--destructive)">
+            Découverte en échec : aucun tool exposé
+          </p>
+          <p className="text-sm text-(color:--muted-foreground)">
+            {problemText(discoveryFailed)}
+          </p>
+        </>
+      )}
+      {discoveryFailed === undefined &&
+        snapshot === undefined &&
+        empty('Pas encore découvert.')}
+      {discoveryFailed === undefined && snapshot !== undefined && (
+        <>
+          <p className="text-sm">
+            {snapshot.tools.length}{' '}
+            {snapshot.tools.length > 1 ? 'tools' : 'tool'}, dernière Découverte{' '}
+            {ago(snapshot.at, now)}
+          </p>
+          <ul className="flex flex-wrap gap-1.5">
+            {snapshot.tools.map((tool) => (
+              <li key={tool.name}>
+                <Badge variant="secondary" title={tool.description}>
+                  {tool.name}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Section>
+  );
+}
+
+function CrashSection({ server, now }: { server: StateServer; now: number }) {
+  const crash = server.last_crash;
+  if (crash === undefined) {
+    return <Section title="Dernier crash">{empty('Aucun crash.')}</Section>;
+  }
+  const ending =
+    crash.signal !== null
+      ? `signal ${crash.signal}`
+      : crash.code !== null
+        ? `code de sortie ${crash.code}`
+        : undefined;
+  return (
+    <Section title="Dernier crash">
+      <p className="text-sm">
+        {ago(crash.at, now)} : {CRASH_CAUSES[crash.cause]}
+        {ending !== undefined && ` (${ending})`}.{' '}
+        {server.crashes !== undefined && server.crashes > 0 && (
+          <span className="text-(color:--muted-foreground)">
+            {server.crashes} {server.crashes > 1 ? 'crashs' : 'crash'} de suite.
+          </span>
+        )}
+      </p>
+      {crash.stderr_tail.length === 0 ? (
+        empty(
+          server.state === 'crashed' || server.state === 'failed'
+            ? 'Le process n’a rien écrit sur stderr.'
+            : 'Pas de sortie d’erreur gardée : le serveur a redémarré depuis.',
+        )
+      ) : (
+        <pre
+          role="log"
+          aria-label="Fin de stderr"
+          className="max-h-64 overflow-auto rounded-md bg-(color:--muted) p-3 text-xs"
+        >
+          {crash.stderr_tail.join('\n')}
+        </pre>
+      )}
+    </Section>
+  );
+}
+
+function ErrorsSection({
+  errors,
+  loading,
+  now,
+}: {
+  errors: readonly RuntimeError[];
+  loading: boolean;
+  now: number;
+}) {
+  const newestFirst = [...errors].reverse();
+  return (
+    <Section title="Erreurs récentes">
+      {newestFirst.length === 0 &&
+        empty(loading ? 'Chargement…' : 'Aucune erreur d’exécution.')}
+      <ul className="flex flex-col divide-y">
+        {newestFirst.map((error) => (
+          <li key={error.seq} className="flex flex-col gap-0.5 py-2 text-sm">
+            <span className="text-xs text-(color:--muted-foreground)">
+              {ago(error.at, now)}, niveau {LEVEL_LABELS[error.level]}
+            </span>
+            <span className="break-words">{describeRuntimeError(error)}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function CallsSection({ server }: { server: StateServer }) {
+  return (
+    <Section title="Appels en cours">
+      {server.calls.length === 0 && empty('Aucun appel en cours.')}
+      <ul className="flex flex-col divide-y">
+        {server.calls.map((call) => (
+          <li
+            key={call.id}
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm"
+          >
+            <span>
+              <span className="text-(color:--muted-foreground)">Jeton </span>
+              {call.token ?? 'inconnu'}
+            </span>
+            <span className="font-medium">{call.tool}</span>
+            <span className="ml-auto tabular-nums">
+              {duration(call.elapsed_ms)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+export function ServerDetail({
+  client,
+  name,
+  server,
+  problems,
+  markSeen,
+}: {
+  client: Client;
+  name: string;
+  /** Undefined while the state loads, or when no entry has this name. */
+  server: StateServer | undefined;
+  problems: readonly Problem[];
+  markSeen: (name: string, seq: number) => void;
+}) {
+  const [, navigate] = useLocation();
+  const [removing, setRemoving] = useState(false);
+  const lastSeq = server?.last_error_seq;
+
+  // Opening the page marks the errors seen, and so does each new one while it stays open.
+  useEffect(() => {
+    if (lastSeq !== undefined) markSeen(name, lastSeq);
+  }, [name, lastSeq, markSeen]);
+
+  const errors = useQuery({
+    ...errorsQueryOptions(client, name, lastSeq ?? 0),
+    enabled: lastSeq !== undefined && lastSeq > 0,
+  });
+
+  const now = Date.now();
+  const back = (
+    <Link
+      href="/"
+      className="inline-flex items-center gap-1 text-sm text-(color:--muted-foreground) hover:underline"
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      Serveurs
+    </Link>
+  );
+
+  if (server === undefined) {
+    return (
+      <div className="flex flex-col gap-3">
+        {back}
+        <p>Aucun serveur ne s’appelle {name}.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {back}
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-lg font-semibold">{name}</h2>
+        <Badge variant="outline">{STATE_LABELS[server.state]}</Badge>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          disabled={removing}
+          onClick={() => setRemoving(true)}
+        >
+          Retirer
+        </Button>
+      </div>
+      {removing && (
+        <RemoveServer
+          client={client}
+          name={name}
+          onCancel={() => setRemoving(false)}
+          onRemoved={() => navigate('/')}
+        />
+      )}
+      <ServerEntry client={client} name={name} />
+      <SnapshotSection
+        server={server}
+        discoveryFailed={problems.find(
+          ({ code, carrier }) =>
+            code === 'discovery_failed' && carrier.name === name,
+        )}
+        now={now}
+      />
+      <CrashSection server={server} now={now} />
+      <ErrorsSection
+        errors={lastSeq === 0 ? [] : (errors.data?.errors ?? [])}
+        loading={errors.isPending && lastSeq !== undefined && lastSeq > 0}
+        now={now}
+      />
+      <CallsSection server={server} />
+    </div>
+  );
+}

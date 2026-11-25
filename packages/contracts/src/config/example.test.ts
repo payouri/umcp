@@ -37,3 +37,12 @@ test('the example Config passes the schema, entry by entry', () => {
     expect(result.error?.issues ?? []).toEqual([]);
   }
 });
+
+test('the example Config is valid as a whole, with no key dropped', () => {
+  const raw = readExample();
+  const result = ConfigSchema.safeParse(raw);
+  expect(result.error?.issues ?? []).toEqual([]);
+  expect(Object.keys(result.data ?? {}).sort()).toEqual(
+    Object.keys(raw as object).sort(),
+  );
+});

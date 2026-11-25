@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
+    "test": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src",
+    "test:cgroup": "bun test --preload ../../tools/check-bun-version.ts ./test"
   },
   "dependencies": {
     "@umcp/contracts": "workspace:*",

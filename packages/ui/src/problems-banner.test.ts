@@ -1,0 +1,68 @@
+import { expect, test } from 'bun:test';
+import type { Problem } from '@umcp/contracts';
+import { problemText } from './problems-banner.tsx';
+
+const problem = (code: Problem['code'], message: string): Problem => ({
+  code,
+  severity: 'warning',
+  carrier: { kind: 'entry', name: 'mongo' },
+  message,
+});
+
+test('a Problem with a fixed meaning reads in French, not as the Gateway wrote it', () => {
+  const english = 'MDB_API_KEY looks like a secret written in plain text';
+  const text = problemText(problem('secret_plaintext', english));
+  expect(text).not.toBe(english);
+  expect(text).toContain('secret écrit en clair');
+});
+
+test('a Problem that quotes the Config reads in French and keeps the key', () => {
+  const text = problemText(
+    problem('unknown_key', 'unknown key settings.foo, ignored'),
+  );
+  expect(text).toBe('clé inconnue settings.foo, ignorée');
+});
+
+test('a Problem that quotes a reason leads in French and keeps the reason', () => {
+  const text = problemText(problem('entry_invalid', 'url: Required'));
+  expect(text).toBe('entrée invalide : url: Required');
+});
+
+test('config_missing names the missing Secrets and variables', () => {
+  const text = problemText(
+    problem(
+      'config_missing',
+      'the Secret or variable needs-secret/API_KEY is absent or empty: the server is not launched',
+    ),
+  );
+  expect(text).toContain('needs-secret/API_KEY');
+  expect(text).toContain('absent ou vide');
+});
+
+test('a failed Discovery and a Profile citing a missing entry read in French', () => {
+  expect(
+    problemText(
+      problem('discovery_failed', 'Discovery failed, no tool exposed: boom'),
+    ),
+  ).toBe('découverte en échec, aucun tool exposé : boom');
+  expect(
+    problemText(
+      problem(
+        'profile_unknown_entry',
+        'the Profile cites ghost, which is not an entry: it is served with the servers found',
+      ),
+    ),
+  ).toContain('Profil cite ghost');
+});
+
+test('secret_plaintext says Coffre, the domain term, and names the variable', () => {
+  const text = problemText(
+    problem(
+      'secret_plaintext',
+      'GITHUB_TOKEN looks like a secret written in plain text: move it to the Vault',
+    ),
+  );
+  expect(text).toContain('GITHUB_TOKEN');
+  expect(text).toContain('Coffre');
+  expect(text).not.toContain('Vault');
+});

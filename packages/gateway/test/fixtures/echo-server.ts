@@ -6,8 +6,12 @@ import { z } from 'zod';
 export function createEchoServer(
   // Under the fake platform the server lives in the test process: it cannot exit.
   crash: () => void = () => process.exit(3),
+  instructions?: string,
 ): McpServer {
-  const server = new McpServer({ name: 'echo', version: '1.0.0' });
+  const server = new McpServer(
+    { name: 'echo', version: '1.0.0' },
+    instructions === undefined ? undefined : { instructions },
+  );
 
   server.registerTool(
     'echo',

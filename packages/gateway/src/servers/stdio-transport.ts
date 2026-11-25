@@ -4,9 +4,16 @@ import {
   serializeMessage,
   type Transport,
 } from '@modelcontextprotocol/client';
-import type { Platform, SpawnedProcess, SpawnOptions } from '@umcp/platform';
+import type {
+  ExitStatus,
+  Platform,
+  SpawnedProcess,
+  SpawnOptions,
+  Timer,
+} from '@umcp/platform';
 
-const KILL_GRACE_MS = 3000;
+/** How long each polite step of the stop waits (spec section 9.1). */
+const STOP_STEP_MS = 2000;
 /**
  * How long stdout may still deliver once the child has exited. Another process
  * of the group (the server behind `npm exec`) can hold it open for good.
@@ -16,6 +23,11 @@ const STDOUT_DRAIN_MS = 500;
 export interface StdioTransportOptions extends SpawnOptions {
   /** Each line the child writes on stderr. */
   onStderrLine?(line: string): void;
+  /**
+   * Sees each message on its way out, and returns the one that is written.
+   * The Gateway reads the id the SDK client gave a request here.
+   */
+  tapOutgoing?(message: JSONRPCMessage): JSONRPCMessage;
 }
 
 /**
@@ -25,6 +37,10 @@ export interface StdioTransportOptions extends SpawnOptions {
  * error: a write to a dead child is dropped, and `onclose` fires at the first
  * of the end of stdout and the exit of the child. After the exit, what stdout
  * still holds gets a short time to be delivered.
+ *
+ * A server that ends on its own leaves nothing behind: the rest of its group is
+ * killed at once. One that is stopped goes through the stop sequence, from
+ * closing its stdin to `SIGKILL`.
  */
 export class PlatformStdioTransport implements Transport {
   onclose?: () => void;
@@ -45,6 +61,16 @@ export class PlatformStdioTransport implements Transport {
     return this.child?.pid;
   }
 
+  /** What the server holds in memory, when the platform can tell. */
+  memoryBytes(): Promise<number | undefined> {
+    return this.child?.memoryBytes() ?? Promise.resolve(undefined);
+  }
+
+  /** How the process ended, once it has. Undefined until a spawn succeeded. */
+  get exitStatus(): Promise<ExitStatus> | undefined {
+    return this.child?.exited;
+  }
+
   start(): Promise<void> {
     if (this.child !== undefined) {
       return Promise.reject(new Error('the transport is already started'));
@@ -54,6 +80,9 @@ export class PlatformStdioTransport implements Transport {
 
     const stdoutDone = this.pumpStdout(child);
     void this.pumpStderr(child);
+    void child.exited.then(() => {
+      if (!this.closing) this.reap(child);
+    });
     const exitedAndDrained = child.exited.then(() => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const drained = new Promise<void>((resolve) => {
@@ -70,35 +99,59 @@ export class PlatformStdioTransport implements Transport {
   private end(): void {
     if (this.ended) return;
     this.ended = true;
-    // Whoever still holds stdout is no longer heard.
+    // Another process of the server's group can still hold stdout: it must
+    // neither be heard nor outlive the server.
     this.stdout?.cancel().catch(() => {});
-    // Nor left running: the rest of the group goes with the server.
-    void this.close();
+    if (!this.closing && this.child !== undefined) this.reap(this.child);
     this.onclose?.();
+  }
+
+  /** Empties the server's cgroup, or process group, without a word of warning. */
+  private reap(child: SpawnedProcess): void {
+    child.kill('SIGKILL');
+    child.release().catch((error: unknown) => this.reportError(error));
   }
 
   async send(message: JSONRPCMessage): Promise<void> {
     if (this.child === undefined)
       throw new Error('the transport is not started');
     if (this.ended) throw new Error('the server process has exited');
-    await this.child.write(serializeMessage(message));
+    await this.child.write(
+      serializeMessage(this.options.tapOutgoing?.(message) ?? message),
+    );
   }
 
+  /**
+   * The stop sequence: close stdin and wait 2 s; `SIGTERM` to every process
+   * of the server and wait 2 s; then `SIGKILL`. Resolves once nothing is left.
+   */
   async close(): Promise<void> {
     const child = this.child;
     if (child === undefined || this.closing) return;
     this.closing = true;
+    const platform = this.platform;
+    const gone = child.release();
+    // A rejection is read by the last step, or it would go unhandled.
+    gone.catch(() => {});
+    const within = async (ms: number): Promise<boolean> => {
+      let timer: Timer | undefined;
+      const late = new Promise<false>((resolve) => {
+        timer = platform.setTimer(() => resolve(false), ms);
+      });
+      try {
+        return await Promise.race([gone.then(() => true as const), late]);
+      } catch {
+        return false;
+      } finally {
+        timer?.cancel();
+      }
+    };
+    child.closeStdin();
+    if (await within(STOP_STEP_MS)) return;
     child.kill('SIGTERM');
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const forced = new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        resolve();
-      }, KILL_GRACE_MS);
-    });
-    await Promise.race([child.exited, forced]);
-    clearTimeout(timer);
-    await child.exited;
+    if (await within(STOP_STEP_MS)) return;
+    child.kill('SIGKILL');
+    await gone;
   }
 
   private async pumpStdout(child: SpawnedProcess): Promise<void> {

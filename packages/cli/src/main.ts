@@ -3,7 +3,7 @@ import { modules } from './commands/modules.ts';
 import { serve } from './commands/serve.ts';
 import { uninstall } from './commands/uninstall.ts';
 import { HELP } from './help.ts';
-import { NotImplementedError, UsageError } from './usage.ts';
+import { CommandError, UsageError } from './usage.ts';
 
 const commands: Record<string, (args: string[]) => Promise<number>> = {
   serve,
@@ -36,8 +36,8 @@ export async function run(argv: string[]): Promise<number> {
       process.stderr.write(`umcp ${name}: ${error.message}\n\n${HELP}`);
       return 2;
     }
-    if (error instanceof NotImplementedError) {
-      process.stderr.write(`${error.message}\n`);
+    if (error instanceof CommandError) {
+      process.stderr.write(`umcp ${name}: ${error.message}\n`);
       return 1;
     }
     throw error;

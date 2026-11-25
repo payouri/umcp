@@ -3,11 +3,8 @@ import { type ParseArgsConfig, parseArgs } from 'node:util';
 /** A bad command line: the caller prints the message and the help, exit code 2. */
 export class UsageError extends Error {}
 
-export class NotImplementedError extends Error {
-  constructor(command: string) {
-    super(`umcp ${command} is not implemented yet`);
-  }
-}
+/** A command that could not do its job: the caller prints the message, exit code 1. */
+export class CommandError extends Error {}
 
 /** parseArgs in strict mode, with its TypeError turned into a UsageError. */
 export function parseCommandArgs<T extends ParseArgsConfig>(

@@ -59,4 +59,26 @@ describe('logger', () => {
       '2026-01-02T03:04:05.000Z warn request.rejected reason="host"\n',
     ]);
   });
+
+  test('masks the event and every field, nested ones included', () => {
+    const lines: string[] = [];
+    const log = createLogger({
+      write: (line) => lines.push(line),
+      mask: <T>(value: T): T =>
+        JSON.parse(JSON.stringify(value).replaceAll('hunter2', 'X')) as T,
+    });
+    log.info('hunter2.event', { a: 'hunter2', nested: { b: ['hunter2'] } });
+    expect(lines.join('')).not.toContain('hunter2');
+  });
+
+  test('a field named like the line own cannot rewrite them', () => {
+    const { log, lines } = capture();
+    log.info('real', { level: 'error', event: 'fake', ts: 'x', other: 1 });
+    expect(JSON.parse((lines[0] ?? '').slice(3))).toEqual({
+      ts: '2026-01-02T03:04:05.000Z',
+      level: 'info',
+      event: 'real',
+      other: 1,
+    });
+  });
 });

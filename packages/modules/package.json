@@ -7,5 +7,12 @@
   },
   "scripts": {
     "test:unit": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "catalog:"
   }
 }

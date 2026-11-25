@@ -1,6 +1,6 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
 import type { Logger } from '../log/logger.ts';
+import type { Tokens } from '../tokens/tokens.ts';
 
 /**
  * The `Host` values a request to the listening port may carry. On port 80 the
@@ -20,22 +20,20 @@ export function allowedHosts(port: number): Set<string> {
   return hosts;
 }
 
-const digest = (text: string) => createHash('sha256').update(text).digest();
-
-/** Constant-time comparison of two secrets, whatever their lengths. */
-export function sameSecret(received: string, expected: string): boolean {
-  return timingSafeEqual(digest(received), digest(expected));
+export interface GuardEnv {
+  Variables: { token: string };
 }
 
 /**
  * The global middleware: the `Host`/`Origin` guard against DNS rebinding, then
- * the bearer. Every route goes through it. A refusal writes one `warn` line.
+ * the bearer, which must be a Jeton. Every route goes through it, and the
+ * handlers read the Jeton's name from `token`. A refusal writes one `warn` line.
  */
 export function guard(options: {
   port: number;
-  bearer: string;
+  tokens: Pick<Tokens, 'authenticate' | 'ready'>;
   log: Logger;
-}): MiddlewareHandler {
+}): MiddlewareHandler<GuardEnv> {
   const hosts = allowedHosts(options.port);
   const origins = new Set([...hosts].map((host) => `http://${host}`));
 
@@ -59,11 +57,19 @@ export function guard(options: {
       return refuse('origin', 403, 'Forbidden origin');
     }
 
+    // A request that comes in before the Vault is open is not a refused Jeton.
+    if (!options.tokens.ready()) {
+      return c.json({ error: 'Starting' }, 503);
+    }
+
     const header = request.headers.get('authorization') ?? '';
     const match = /^Bearer (.+)$/i.exec(header);
-    if (match === null || !sameSecret(match[1] ?? '', options.bearer)) {
+    const token =
+      match === null ? undefined : options.tokens.authenticate(match[1] ?? '');
+    if (token === undefined) {
       return refuse('bearer', 401, 'Unauthorized');
     }
+    c.set('token', token);
     await next();
   };
 }

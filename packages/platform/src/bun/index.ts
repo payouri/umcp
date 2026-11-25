@@ -1,7 +1,61 @@
-import type { Platform } from '../platform.ts';
+import { readFile } from 'node:fs/promises';
+import type { Isolation, Platform } from '../platform.ts';
+import { type CgroupOptions, detectCgroupParent } from './cgroup.ts';
+import { download } from './download.ts';
+import { readMasterKey } from './master-key.ts';
+import { run } from './run.ts';
 import { serve } from './serve.ts';
 import { spawn } from './spawn.ts';
+import {
+  createClaudeCli,
+  createSystemd,
+  sealMasterKey,
+  unsealMasterKey,
+} from './system.ts';
 
-export function createBunPlatform(): Platform {
-  return { serve, spawn };
+export interface BunPlatformOptions {
+  /** Where to look for a cgroup delegation: tests point it at a temporary tree. */
+  cgroup?: CgroupOptions;
+  /**
+   * Where the master key comes from, and the environment of the `systemctl`,
+   * `systemd-creds`, `loginctl` and `claude` commands. Defaults to the process
+   * environment.
+   */
+  env?: Readonly<Record<string, string | undefined>>;
+  home?: string;
+}
+
+async function ownPssBytes(): Promise<number | undefined> {
+  try {
+    const rollup = await readFile('/proc/self/smaps_rollup', 'utf8');
+    const kib = /^Pss:\s+(\d+) kB$/m.exec(rollup)?.[1];
+    return kib === undefined ? undefined : Number(kib) * 1024;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
+  const env = options.env ?? process.env;
+  const cgroupParent = detectCgroupParent(options.cgroup);
+  const isolation: Isolation =
+    cgroupParent === undefined ? 'process-group' : 'cgroup';
+  return {
+    isolation,
+    serve,
+    run,
+    download,
+    spawn: (spawnOptions) => spawn(spawnOptions, cgroupParent),
+    gatewayPssBytes: ownPssBytes,
+    now: () => Date.now(),
+    setTimer(callback, delayMs) {
+      const handle = setTimeout(callback, delayMs);
+      return { cancel: () => clearTimeout(handle) };
+    },
+    masterKey: () => readMasterKey(env, options.home),
+    systemd: createSystemd(env),
+    claude: createClaudeCli(env),
+    sealMasterKey: (key, path) => sealMasterKey(env, key, path),
+    unsealMasterKey: (path) => unsealMasterKey(env, path),
+  };
 }

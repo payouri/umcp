@@ -1,0 +1,81 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Client } from '@umcp/contracts';
+import { useEffect, useRef, useState } from 'react';
+import {
+  SECRETS_KEY,
+  secretsQueryOptions,
+  useDeleteSecret,
+} from './admin-queries.ts';
+import { Alert } from './components/ui/alert.tsx';
+import { Button } from './components/ui/button.tsx';
+import { stateQueryOptions } from './state-query.ts';
+
+/**
+ * Offers to delete a Secret when the last entry that used it is gone (spec
+ * section 10.4). Wherever the entry was removed, the Config reloads and the
+ * Secrets are read again: a Secret that had entries and has none is offered.
+ * A Secret that was already an orphan on arrival is flagged in its list only.
+ */
+export function OrphanOffer({ client }: { client: Client }) {
+  const queryClient = useQueryClient();
+  const loadedAt = useQuery(stateQueryOptions(client)).data?.config.loaded_at;
+  const secrets = useQuery(secretsQueryOptions(client)).data;
+  const remove = useDeleteSecret(client);
+  const used = useRef(new Set<string>());
+  const seenLoadedAt = useRef(loadedAt);
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    if (loadedAt === seenLoadedAt.current) return;
+    seenLoadedAt.current = loadedAt;
+    void queryClient.invalidateQueries({ queryKey: SECRETS_KEY });
+  }, [loadedAt, queryClient]);
+
+  useEffect(() => {
+    for (const { name, entries } of secrets ?? []) {
+      if (entries.length > 0) used.current.add(name);
+    }
+  }, [secrets]);
+
+  const offered = (secrets ?? []).filter(
+    ({ name, state }) =>
+      state === 'orphan' && used.current.has(name) && !kept.has(name),
+  );
+  if (offered.length === 0) return null;
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 pt-4">
+      {offered.map(({ name }) => (
+        <Alert
+          key={name}
+          variant="warning"
+          role="status"
+          className="flex flex-wrap items-center gap-3"
+        >
+          <span>
+            Plus aucune entrée n'utilise le Secret <strong>{name}</strong>. Le
+            supprimer ?
+          </span>
+          <span className="ml-auto flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setKept(new Set(kept).add(name))}
+            >
+              Le garder
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              aria-label={`Supprimer le Secret ${name}`}
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(name)}
+            >
+              Supprimer
+            </Button>
+          </span>
+        </Alert>
+      ))}
+    </div>
+  );
+}

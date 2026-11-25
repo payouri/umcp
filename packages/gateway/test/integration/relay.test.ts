@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { ENV_TOKEN_NAME } from '../../src/index.ts';
 import { GATEWAY_VERSION } from '../../src/version.ts';
-import { type Harness, startHarness, TOKEN, URL_MCP } from './helpers.ts';
+import {
+  type Harness,
+  startHarness,
+  TOKEN,
+  TOKEN_NAME,
+  URL_MCP,
+} from './helpers.ts';
 
 let harness: Harness | undefined;
 afterEach(async () => {
@@ -102,6 +107,9 @@ describe('relay of an aggregated stdio server', () => {
     harness = await startHarness({ echo });
     const first = await harness.connect();
     const second = await harness.connect();
+    // The Discovery launched the server once and let it sleep.
+    expect(harness.platform.running).toBe(0);
+    const launched = harness.platform.spawned.length;
 
     const pids = await Promise.all(
       [first, second].map((session) =>
@@ -109,7 +117,7 @@ describe('relay of an aggregated stdio server', () => {
       ),
     );
     expect(pids[0]?.content).toEqual(pids[1]?.content);
-    expect(harness.platform.spawned).toHaveLength(1);
+    expect(harness.platform.spawned).toHaveLength(launched + 1);
     expect(harness.platform.running).toBe(1);
   });
 
@@ -141,7 +149,7 @@ describe('relay of an aggregated stdio server', () => {
     expect(error?.message).toMatch(/Unknown tool/);
   });
 
-  test('a server that fails to launch is left out, the others are served', async () => {
+  test('a server whose Discovery fails exposes no tool, the others are served', async () => {
     harness = await startHarness({
       echo,
       missing: { command: 'no-such-binary' },
@@ -152,12 +160,13 @@ describe('relay of an aggregated stdio server', () => {
     expect(tools.every((tool) => tool.name.startsWith('echo_'))).toBe(true);
     expect(
       harness.logs.some(
-        (line) => line.event === 'server.failed' && line.server === 'missing',
+        (line) =>
+          line.event === 'discovery.failed' && line.server === 'missing',
       ),
     ).toBe(true);
   });
 
-  test('a crashed server fails the call with a crashed error, once', async () => {
+  test('a crashed server fails the call with a crashed error, and the next call launches it again', async () => {
     harness = await startHarness({ echo });
     const session = await harness.connect();
     const failures = await Promise.all([
@@ -167,15 +176,13 @@ describe('relay of an aggregated stdio server', () => {
       ),
     ]);
     expect(failures[0]?.message).toMatch(/exited/);
-    const again = await session
-      .callTool({ name: 'echo_echo', arguments: { text: 'x' } })
-      .then(
-        () => undefined,
-        (caught: unknown) => caught as Error,
-      );
-    expect(again?.message).toMatch(/exited/);
+    const again = await session.callTool({
+      name: 'echo_echo',
+      arguments: { text: 'x' },
+    });
+    expect(again.content).toEqual([{ type: 'text', text: 'x' }]);
     const lines = harness.logs.filter((line) => line.event === 'tool.call');
-    expect(lines.map((line) => line.errorCode)).toEqual(['crashed', 'crashed']);
+    expect(lines.map((line) => line.errorCode)).toEqual(['crashed', undefined]);
   });
 });
 
@@ -207,7 +214,7 @@ describe('logs', () => {
 
     const calls = harness.logs.filter((line) => line.event === 'tool.call');
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.token).toBe(ENV_TOKEN_NAME);
+    expect(calls[0]?.token).toBe(TOKEN_NAME);
     for (const line of harness.rawLines) {
       expect(line).not.toContain(TOKEN);
     }
@@ -292,13 +299,5 @@ describe('guard', () => {
       expect(response.status).not.toBe(403);
       expect(response.status).not.toBe(404);
     }
-  });
-
-  test('refuses to be built without a bearer', async () => {
-    const { createGateway } = await import('../../src/index.ts');
-    const { createFakePlatform } = await import('@umcp/platform');
-    expect(() =>
-      createGateway({ platform: createFakePlatform(), port: 7337, env: {} }),
-    ).toThrow(/UMCP_TOKEN/);
   });
 });
