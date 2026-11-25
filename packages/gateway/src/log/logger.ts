@@ -10,11 +10,14 @@ export interface Logger {
   setLevel(level: LogLevel): void;
 }
 
+export const LOG_FORMATS = ['json', 'pretty'] as const;
+export type LogFormat = (typeof LOG_FORMATS)[number];
+
 export interface LoggerOptions {
   /** One call per line, newline included. Synchronous. */
   write: (line: string) => void;
   level?: LogLevel;
-  format?: 'json' | 'pretty';
+  format?: LogFormat;
   now?: () => Date;
 }
 

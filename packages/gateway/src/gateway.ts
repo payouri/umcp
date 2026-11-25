@@ -1,7 +1,7 @@
 import type { Platform } from '@umcp/platform';
 import { loadConfig } from './config/load.ts';
 import { createApp } from './http/app.ts';
-import { createLogger, type Logger } from './log/logger.ts';
+import { createLogger, type LogFormat, type Logger } from './log/logger.ts';
 import { buildToolTable, createRelay, type Relay } from './mcp/relay.ts';
 import { configPath } from './paths.ts';
 import {
@@ -31,7 +31,7 @@ export interface GatewayDeps {
   env: Readonly<Record<string, string | undefined>>;
   /** One call per log line. Defaults to a synchronous write on stdout. */
   write?: (line: string) => void;
-  logFormat?: 'json' | 'pretty';
+  logFormat?: LogFormat;
 }
 
 export interface Gateway {

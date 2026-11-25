@@ -66,21 +66,18 @@ describe('serve', () => {
   test('defaults', () => {
     expect(parseServeArgs([])).toEqual({
       port: 7337,
-      logPayloads: false,
       logFormat: 'json',
     });
   });
 
   test('reads every option', () => {
     expect(
-      parseServeArgs([
-        '--port',
-        '9000',
-        '--log-payloads',
-        '--log-format',
-        'pretty',
-      ]),
-    ).toEqual({ port: 9000, logPayloads: true, logFormat: 'pretty' });
+      parseServeArgs(['--port', '9000', '--log-format', 'pretty']),
+    ).toEqual({ port: 9000, logFormat: 'pretty' });
+  });
+
+  test('rejects --log-payloads, which nothing implements yet', () => {
+    expect(() => parseServeArgs(['--log-payloads'])).toThrow(UsageError);
   });
 
   test.each([['0'], ['70000'], ['abc'], ['1.5']])('rejects port %s', (port) => {
