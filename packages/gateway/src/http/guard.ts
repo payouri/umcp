@@ -2,9 +2,22 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
 import type { Logger } from '../log/logger.ts';
 
-/** The `Host` values a request to the listening port may carry. */
+/**
+ * The `Host` values a request to the listening port may carry. On port 80 the
+ * default port is left out of `Host` and `Origin`, so the bare forms are allowed too.
+ */
 export function allowedHosts(port: number): Set<string> {
-  return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+  const hosts = new Set([
+    `127.0.0.1:${port}`,
+    `localhost:${port}`,
+    `[::1]:${port}`,
+  ]);
+  if (port === 80) {
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+      hosts.add(host);
+    }
+  }
+  return hosts;
 }
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
