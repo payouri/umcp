@@ -1208,7 +1208,7 @@ Pas de plist ni de Dockerfile dans ce spec, seulement les écarts à la V1 :
 
 ## 15. Jalons (livrable 6)
 
-Six jalons : V0, V1, V1.1, V1.2, V1.3 et V1.4. **La V2 du brief disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
+Huit jalons : V0, V1, puis V1.1 à V1.6. Les V1.x ont chacune leur milestone sur GitHub. **La V2 du brief disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
 
 ### 15.1 V0 : tracer bullet
 
@@ -1328,6 +1328,14 @@ docker reste un prérequis du poste.
 - Après un `kill -9` du Gateway, aucun conteneur `umcp-*` ne survit au redémarrage.
 - `/health` affiche la RAM du conteneur.
 - Un tag d'image est résolu en digest et noté dans la Config.
+
+### 15.7 V1.5 : identité visuelle
+
+Refonte globale de l'identité visuelle de l'UI et personnalisation des composants. Le contenu détaillé et la recette restent à écrire.
+
+### 15.8 V1.6 : repo public
+
+Un repo public pour partager le projet, après le scrubbing des données sensibles et personnelles. Le contenu détaillé et la recette restent à écrire.
 
 ## 16. Mesure de la RAM (livrable 7)
 
