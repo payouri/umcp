@@ -62,6 +62,11 @@ export interface Relay {
   readonly handler: McpHttpHandler;
 }
 
+export interface RelayOptions {
+  /** The Jeton's name for the `token` field of `tool.call`. Never its value. */
+  tokenName: string;
+}
+
 /**
  * The `/mcp` endpoint. Both protocol revisions are served by the same factory:
  * each HTTP request gets a fresh `Server` that reads the shared table and
@@ -70,7 +75,7 @@ export interface Relay {
 export function createRelay(
   table: ToolTable,
   log: Logger,
-  token: string,
+  { tokenName }: RelayOptions,
 ): Relay {
   const factory = () => {
     const server = new Server(
@@ -86,7 +91,7 @@ export function createRelay(
       const requestId = String(ctx.mcpReq.id);
       const base = {
         requestId,
-        token,
+        token: tokenName,
         tool: request.params.name,
         argsBytes: byteLength(request.params.arguments),
       };

@@ -12,6 +12,12 @@ import {
 /** The environment variable that holds the one bearer of the V0. */
 export const BEARER_ENV = 'UMCP_TOKEN';
 
+/**
+ * The name the logs give that bearer, in the `token` field of each line. It is
+ * a name, never the bearer itself: the V0 has no named Jetons yet.
+ */
+export const ENV_TOKEN_NAME = 'env';
+
 /** Reported by `/health`. */
 export const GATEWAY_VERSION = '0.1.0';
 
@@ -94,7 +100,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
         }),
       );
       servers = started.filter((server) => server !== undefined);
-      relay = createRelay(buildToolTable(servers, log), log, 'env');
+      relay = createRelay(buildToolTable(servers, log), log, {
+        tokenName: ENV_TOKEN_NAME,
+      });
       log.info('gateway.started', {
         port: deps.port,
         servers: servers.map((server) => server.name),

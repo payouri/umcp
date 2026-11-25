@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { ENV_TOKEN_NAME } from '../../src/index.ts';
 import { type Harness, startHarness, TOKEN, URL_MCP } from './helpers.ts';
 
 let harness: Harness | undefined;
@@ -168,6 +169,19 @@ describe('logs', () => {
     expect(calls[0]?.resultBytes).toBeGreaterThan(0);
     expect(typeof calls[0]?.durationMs).toBe('number');
     expect(calls[1]).toMatchObject({ outcome: 'tool_error' });
+  });
+
+  test('tool.call names the Jeton and never writes the bearer', async () => {
+    harness = await startHarness({ echo });
+    const session = await harness.connect();
+    await session.callTool({ name: 'echo_echo', arguments: { text: 'hi' } });
+
+    const calls = harness.logs.filter((line) => line.event === 'tool.call');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.token).toBe(ENV_TOKEN_NAME);
+    for (const line of harness.rawLines) {
+      expect(line).not.toContain(TOKEN);
+    }
   });
 
   test('every line is one JSON document behind its <N> prefix', async () => {
