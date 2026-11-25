@@ -12,6 +12,9 @@ import {
 /** The environment variable that holds the one bearer of the V0. */
 export const BEARER_ENV = 'UMCP_TOKEN';
 
+/** Reported by `/health`. */
+export const GATEWAY_VERSION = '0.1.0';
+
 /** What a launched server inherits, on top of its entry's own `env`. */
 const INHERITED_ENV = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'USER'];
 
@@ -46,8 +49,11 @@ export function createGateway(deps: GatewayDeps): Gateway {
   let relay: Relay | undefined;
   let servers: AggregatedServer[] = [];
 
+  const startedAt = Date.now();
   const app = createApp({
     port: deps.port,
+    version: GATEWAY_VERSION,
+    uptimeMs: () => Date.now() - startedAt,
     bearer,
     log,
     mcp: (request) => relay?.handler.fetch(request),

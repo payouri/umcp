@@ -33,11 +33,16 @@ export interface SpawnedProcess {
   kill(signal?: 'SIGTERM' | 'SIGKILL'): void;
 }
 
+/** The UI's HTML import, opaque to everything but the Bun platform. */
+export type UiIndex = object;
+
 export interface ServeOptions {
   port: number;
   /** Always loopback: the Gateway has no address option. */
   hostname: '127.0.0.1';
   fetch: (request: Request) => Response | Promise<Response>;
+  /** Served on `/ui` and `/ui/*`, ahead of `fetch`, with no guard: public code. */
+  ui?: UiIndex;
 }
 
 export interface HttpServer {

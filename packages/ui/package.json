@@ -3,12 +3,21 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./index.html": "./index.html"
   },
   "scripts": {
     "test:unit": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
   },
   "dependencies": {
-    "@umcp/contracts": "workspace:*"
+    "@umcp/contracts": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "wouter": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "tailwindcss": "catalog:"
   }
 }

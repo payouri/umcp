@@ -1,5 +1,6 @@
 import { createGateway } from '@umcp/gateway';
 import { createBunPlatform, type Platform } from '@umcp/platform';
+import ui from '@umcp/ui/index.html';
 import { parseCommandArgs, UsageError } from '../usage.ts';
 
 export const DEFAULT_PORT = 7337;
@@ -84,6 +85,7 @@ export async function serve(
       port: options.port,
       hostname: '127.0.0.1',
       fetch: gateway.fetch,
+      ui,
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {

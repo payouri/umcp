@@ -6,6 +6,7 @@
     "test": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
   },
   "dependencies": {
-    "@umcp/contracts": "workspace:*"
+    "@umcp/contracts": "workspace:*",
+    "@modelcontextprotocol/client": "catalog:"
   }
 }

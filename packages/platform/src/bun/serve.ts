@@ -7,6 +7,12 @@ export function serve(options: ServeOptions): Promise<HttpServer> {
       port: options.port,
       // SSE streams stay idle for long stretches; Gateway timeouts are its own.
       idleTimeout: 0,
+      ...(options.ui && {
+        routes: {
+          '/ui': options.ui as Bun.HTMLBundle,
+          '/ui/*': options.ui as Bun.HTMLBundle,
+        },
+      }),
       fetch: (request) => options.fetch(request),
     });
     return Promise.resolve({

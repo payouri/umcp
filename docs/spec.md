@@ -1229,6 +1229,13 @@ La V0 traverse toutes les couches en version mince. Ses vérifications tournent 
 | L'import de `@umcp/ui/index.html` marche sous `linker = "isolated"`, en dev et dans le binaire (11.6) | Décision rouverte |
 | `LoadCredentialEncrypted=` charge un credential `--user` scellé par TPM2 dans une unit `--user` (10.1) | Décision rouverte (ADR 0003) |
 
+**Résultats des vérifications de la chaîne de build** (Bun 1.4.4) :
+
+- `bun-plugin-tailwind` ne s'applique **pas** au `bun build --compile` de la ligne de commande : il ignore `[serve.static] plugins` de `bunfig.toml`, et la feuille embarquée garde ses `@theme` bruts. Il s'applique par l'API JS, `Bun.build({ compile, plugins })`, que `tools/build.ts` appelle et que `bun run build` utilise. Le repli existe, la décision n'est pas rouverte. Le plugin embarque son propre Tailwind (4.1.14), pas celui du catalog (4.3.5).
+- La route joker `/ui/*` marche dans le binaire : `/ui`, `/ui/` et `/ui/servers/mongo` servent le même index. Les assets sont référencés en chemins absolus (`/chunk-<hash>.js`), donc un lien profond ne les casse pas. Le routage *history* reste.
+- Les routes de `contracts` ne font pas entrer `@hono/zod-openapi` dans le front : elles sont des objets simples qui satisfont `RouteConfig` par un import de type. Le test e2e vérifie que le script servi ne contient ni `OpenAPIHono` ni `zod-openapi`.
+- L'import de `@umcp/ui/index.html` marche sous `linker = "isolated"`, dans le binaire et en dev. En dev, il faut lancer `bun` depuis la racine du repo : le `bunfig.toml` est lu dans le dossier courant, et le plugin Tailwind ne s'applique pas autrement.
+
 **Hors V0** : Coffre, vraie UI, Profils, supervision (crash, backoff), lazy-load et inactivité, Instantané, rechargement à chaud, interprétation de `npx`/`uvx`, Modules, `install`/`uninstall`, réémission du stderr.
 
 **Recette**

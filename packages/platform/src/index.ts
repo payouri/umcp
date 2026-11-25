@@ -12,4 +12,5 @@ export type {
   ServeOptions,
   SpawnedProcess,
   SpawnOptions,
+  UiIndex,
 } from './platform.ts';

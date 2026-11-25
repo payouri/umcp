@@ -1,4 +1,18 @@
 export {
+  ErrorSchema,
+  type Health,
+  HealthSchema,
+  HealthStatusSchema,
+  healthRoute,
+} from './api/health.ts';
+export {
+  ApiError,
+  type Client,
+  type ClientOptions,
+  createClient,
+  type Response200,
+} from './client.ts';
+export {
   type Config,
   ConfigSchema,
   DURATION_PATTERN,
