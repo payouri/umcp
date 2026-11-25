@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { FakeProgram } from '@umcp/platform';
 import {
   createRelaySpy,
   type RelayServerSpy,
@@ -22,11 +23,14 @@ const REVISIONS = [
   ['2026-07-28', MODERN],
 ] as const;
 
-async function start(entry: Record<string, unknown> = {}) {
+async function start(
+  entry: Record<string, unknown> = {},
+  relay: FakeProgram = program,
+) {
   spy = createRelaySpy();
   harness = await startHarness(
     { relay: { command: 'relay-server', args: [], ...entry } },
-    { 'relay-server': program },
+    { 'relay-server': relay },
   );
   return harness;
 }
@@ -258,6 +262,27 @@ describe('heartbeat', () => {
     await platform.advance(600_000);
     expect(seen).toHaveLength(3);
     expect(platform.pendingTimers).toBeLessThanOrEqual(pending);
+  });
+
+  test('a 2026-07-28 server, which has no ping, gets its beat while it answers server/discover', async () => {
+    const h = await start(
+      {},
+      relayProgram(() => spy, 'modern'),
+    );
+    const { platform } = h;
+    const session = await connectTo(h)();
+    const seen: number[] = [];
+    const call = session.callTool(
+      { name: 'relay_wait', arguments: {} },
+      { onprogress: (progress) => seen.push(progress.progress) },
+    );
+    await until(() => spy.tokens.length === 1);
+
+    await platform.advance(60_000);
+    await until(() => seen.length === 1);
+
+    spy.release();
+    await call;
   });
 
   test('no beat for a Session that sent no token', async () => {

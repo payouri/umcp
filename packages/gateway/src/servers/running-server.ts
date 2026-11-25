@@ -99,7 +99,7 @@ export interface CallOptions {
   onProgress?(progress: CallProgress): void;
   /**
    * Called every `HEARTBEAT_INTERVAL_MS` while the call waits and the server
-   * answers the ping, with the last progress seen: the same value, so that
+   * answers the probe, with the last progress seen: the same value, so that
    * `progress` does not advance. Left out, no heartbeat is armed.
    */
   onHeartbeat?(last: CallProgress): void;
@@ -107,12 +107,12 @@ export interface CallOptions {
 
 /** Claude Code cancels a call that stays silent for 5 min: spec section 5.5. */
 export const HEARTBEAT_INTERVAL_MS = 60_000;
-/** How long the server has to answer the ping that gates a heartbeat. */
-const HEARTBEAT_PING_TIMEOUT_MS = 10_000;
-/** How often a running server is pinged. Not a setting. */
-export const PING_INTERVAL_MS = 30_000;
-/** Two pings in a row that stay unanswered this long: the server is stuck. */
-const PING_MISSES_BEFORE_HANG = 2;
+/** How long the server has to answer a probe, the supervisor's or a heartbeat's. */
+const PROBE_TIMEOUT_MS = 10_000;
+/** How often a running server is probed. Not a setting. */
+export const PROBE_INTERVAL_MS = 30_000;
+/** Two probes in a row that stay unanswered this long: the server is stuck. */
+const PROBE_MISSES_BEFORE_HANG = 2;
 /** How much of stderr is kept for a crash. */
 export const STDERR_TAIL_LINES = 50;
 /** How long the exit status of a dead server is waited for. */
@@ -298,13 +298,13 @@ export async function startRunningServer(
   let ready = false;
   let stopping = false;
   let crashed = false;
-  let pingTimer: Timer | undefined;
+  let probeTimer: Timer | undefined;
 
   /** The first of the end of the process and a stuck server wins. */
   async function declareCrash(cause: 'exit' | 'hang', message: string) {
     if (crashed || stopping) return;
     crashed = true;
-    pingTimer?.cancel();
+    probeTimer?.cancel();
     stderr.close();
     if (cause === 'hang') await transport.close().catch(() => {});
     const status = await exitOf();
@@ -393,39 +393,44 @@ export async function startRunningServer(
     protocol: client.getNegotiatedProtocolVersion(),
   });
 
-  // The ping proves the server is alive, and is no activity. Two in a row
-  // that go unanswered make the server stuck: it is stopped and counted as
-  // a crash.
-  let misses = 0;
-  const armPing = () => {
-    pingTimer = platform.setTimer(() => void ping(), PING_INTERVAL_MS);
-  };
-  async function ping() {
-    if (crashed || stopping) return;
+  // `2026-07-28` has no `ping`: the client refuses to send one. A server of
+  // that revision is asked `server/discover` instead, which it always answers.
+  const modern = client.getProtocolEra() === MODERN_ERA;
+  /** Resolves when the server answers within `PROBE_TIMEOUT_MS`, on the platform's clock. */
+  async function probe(): Promise<void> {
     const abort = new AbortController();
-    const deadline = platform.setTimer(
-      () => abort.abort(),
-      HEARTBEAT_PING_TIMEOUT_MS,
-    );
+    const deadline = platform.setTimer(() => abort.abort(), PROBE_TIMEOUT_MS);
+    const options = { timeout: PROBE_TIMEOUT_MS, signal: abort.signal };
     try {
-      await client.ping({
-        timeout: HEARTBEAT_PING_TIMEOUT_MS,
-        signal: abort.signal,
-      });
-      misses = 0;
-    } catch {
-      misses += 1;
+      await (modern ? client.discover(options) : client.ping(options));
     } finally {
       deadline.cancel();
     }
+  }
+
+  // The probe proves the server is alive, and is no activity. Two in a row
+  // that go unanswered make the server stuck: it is stopped and counted as
+  // a crash.
+  let misses = 0;
+  const armProbe = () => {
+    probeTimer = platform.setTimer(() => void supervise(), PROBE_INTERVAL_MS);
+  };
+  async function supervise() {
     if (crashed || stopping) return;
-    if (misses >= PING_MISSES_BEFORE_HANG) {
+    try {
+      await probe();
+      misses = 0;
+    } catch {
+      misses += 1;
+    }
+    if (crashed || stopping) return;
+    if (misses >= PROBE_MISSES_BEFORE_HANG) {
       await declareCrash('hang', `server ${spec.name} stopped answering`);
       return;
     }
-    armPing();
+    armProbe();
   }
-  armPing();
+  armProbe();
 
   return {
     name: spec.name,
@@ -474,28 +479,16 @@ export async function startRunningServer(
         beatTimer = platform.setTimer(() => {
           if (finished) return;
           armBeat();
-          // The ping is no activity: it only proves the server is alive. Its
-          // own deadline runs on the platform's clock too.
-          const pingAbort = new AbortController();
-          const pingTimer = platform.setTimer(
-            () => pingAbort.abort(),
-            HEARTBEAT_PING_TIMEOUT_MS,
-          );
-          client
-            .ping({
-              timeout: HEARTBEAT_PING_TIMEOUT_MS,
-              signal: pingAbort.signal,
-            })
+          // The probe is no activity: it only proves the server is alive.
+          probe()
             .then(() => {
               if (!finished) options.onHeartbeat?.(last);
             })
-            .catch(() => {})
-            .finally(() => pingTimer.cancel());
+            .catch(() => {});
         }, HEARTBEAT_INTERVAL_MS);
       };
       if (options.onHeartbeat) armBeat();
 
-      const modern = client.getProtocolEra() === MODERN_ERA;
       try {
         return await client.request(
           {
@@ -559,7 +552,7 @@ export async function startRunningServer(
     },
     async stop() {
       stopping = true;
-      pingTimer?.cancel();
+      probeTimer?.cancel();
       await client.close();
       stderr.close();
     },

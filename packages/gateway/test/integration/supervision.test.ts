@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { PassThrough } from 'node:stream';
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import {
+  StdioServerTransport,
+  serveStdio,
+} from '@modelcontextprotocol/server/stdio';
 import { createFakePlatform, type FakeProgram } from '@umcp/platform';
 import type { ServerSpec } from '../../src/config/parse.ts';
 import { createLogger } from '../../src/log/logger.ts';
@@ -318,20 +321,56 @@ describe('startup timeout and ping', () => {
     expect(t.server.lastCrash?.cause).toBe('start');
   });
 
-  /** A server that answers until `mute()`, then goes silent without exiting. */
-  function stuckServer() {
+  /**
+   * A server that answers until `muted`, then goes silent without exiting.
+   * `modern` answers `server/discover` and serves `2026-07-28`, which has no
+   * `ping`.
+   */
+  function stuckServer(era: 'legacy' | 'modern' = 'legacy') {
     const control = { muted: false };
     const program: FakeProgram = ({ stdin, stdout, exit }) => {
       const proxy = new PassThrough();
       proxy.on('data', (chunk: Buffer) => {
         if (!control.muted) stdout.write(chunk);
       });
-      return createEchoServer(() => exit(3)).connect(
-        new StdioServerTransport(stdin, proxy),
-      );
+      const transport = new StdioServerTransport(stdin, proxy);
+      if (era === 'modern') {
+        serveStdio(() => createEchoServer(() => exit(3)), { transport });
+        return;
+      }
+      return createEchoServer(() => exit(3)).connect(transport);
     };
     return { control, program };
   }
+
+  const protocolOf = (t: Awaited<ReturnType<typeof setup>>) =>
+    t.logged().find((line) => line.event === 'server.started')?.protocol;
+
+  test('a 2026-07-28 server that answers server/discover is never stuck', async () => {
+    const t = await setup({ 'echo-server': stuckServer('modern').program });
+    await t.server.call('echo', { text: 'x' });
+    expect(protocolOf(t)).toBe('2026-07-28');
+    await t.platform.advance(5 * MINUTE);
+    expect(t.server.state).toBe('running');
+    expect(t.server.crashes).toBe(0);
+    await t.server.stop();
+  });
+
+  test('a 2026-07-28 server: two probes in a row without an answer, stuck', async () => {
+    const stuck = stuckServer('modern');
+    const t = await setup({ 'echo-server': stuck.program });
+    await t.server.call('echo', { text: 'x' });
+    expect(protocolOf(t)).toBe('2026-07-28');
+    stuck.control.muted = true;
+    await t.platform.advance(30 * SECOND + 10 * SECOND);
+    expect(t.server.state).toBe('running');
+    await t.platform.advance(30 * SECOND + 10 * SECOND - 1);
+    expect(t.server.state).toBe('running');
+    await t.platform.advance(1);
+    expect(t.server.state).toBe('crashed');
+    expect(t.server.lastCrash?.cause).toBe('hang');
+    expect(t.platform.running).toBe(0);
+  });
 
   test('two pings in a row without an answer: stuck, stopped, counted as a crash', async () => {
     const stuck = stuckServer();

@@ -238,7 +238,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
 - En CI, chaque couche est un job.
 - `bun test` exécute tous les fichiers dans un seul process : les faux s'injectent par la couche `platform`, jamais par `mock.module`.
 - Les tests tournent sous un `HOME` temporaire. Bun lit `HOME` au démarrage, donc `tools/test-home.sh` le pose avant de lancer `bun`, et le preload `tools/check-test-home.ts` refuse un lancement qui ne passe pas par lui. Sans ça, un Gateway démarré par un test sans `XDG_DATA_HOME` balaie les paquets du Gateway installé.
-- Le temps passe par `Platform` (`now()` et `setTimer()`), pas par `Date.now()` ni par des timers globaux. Le faux d'horloge ne bouge que par `advance(ms)`, qui déclenche dans l'ordre les timers dus. Les tests du backoff, du délai d'inactivité, du ping, du battement de progression et de la vérification quotidienne des versions avancent ainsi le temps sans attendre.
+- Le temps passe par `Platform` (`now()` et `setTimer()`), pas par `Date.now()` ni par des timers globaux. Le faux d'horloge ne bouge que par `advance(ms)`, qui déclenche dans l'ordre les timers dus. Les tests du backoff, du délai d'inactivité, de la sonde de vie, du battement de progression et de la vérification quotidienne des versions avancent ainsi le temps sans attendre.
 - Les tests d'intégration de `gateway` utilisent un `XDG_CONFIG_HOME` (et `XDG_STATE_HOME`, `XDG_DATA_HOME`) temporaire, et un fournisseur de clé par fichier.
 
 Tests imposés par d'autres sections, à ne pas oublier :
@@ -391,9 +391,9 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 
 ### 5.5 Délai d'appel et battement de progression
 
-- Le délai d'appel d'une entrée (`callTimeout`, 5 min par défaut) est celui du Gateway. Chaque `notifications/progress` du serveur le relance. À l'échéance, le Gateway envoie `notifications/cancelled` au serveur et renvoie une erreur à la Session, sans redémarrer le serveur (le ping prouve qu'il vit). Une annulation venue de la Session est relayée au serveur.
+- Le délai d'appel d'une entrée (`callTimeout`, 5 min par défaut) est celui du Gateway. Chaque `notifications/progress` du serveur le relance. À l'échéance, le Gateway envoie `notifications/cancelled` au serveur et renvoie une erreur à la Session, sans redémarrer le serveur (la sonde de vie prouve qu'il vit, section 9.4). Une annulation venue de la Session est relayée au serveur.
 - Le client du SDK applique un délai par défaut à chaque requête (60 s en v1, à vérifier en v2) : le Gateway passe toujours le délai explicitement.
-- **Battement** : Claude Code annule un appel HTTP qui reste 5 min sans réponse ni progression (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`). Tant qu'un appel relayé attend sa réponse **et** que le serveur répond au ping, le Gateway envoie toutes les 60 s une `notifications/progress` sur le `progressToken` de la Session, sans faire avancer `progress`. La vraie progression du serveur passe telle quelle.
+- **Battement** : Claude Code annule un appel HTTP qui reste 5 min sans réponse ni progression (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`). Tant qu'un appel relayé attend sa réponse **et** que le serveur répond à la sonde de vie (section 9.4), le Gateway envoie toutes les 60 s une `notifications/progress` sur le `progressToken` de la Session, sans faire avancer `progress`. La vraie progression du serveur passe telle quelle.
 - **À vérifier au V0** : Claude Code envoie-t-il un `progressToken` dans ses `tools/call` ? Si non, le battement tombe, et `docs/branchement.md` explique comment relever `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`.
 
 ### 5.6 Relais de l'elicitation (V1.2)
@@ -761,7 +761,7 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 Réglables par entrée (section 6.4) :
 
 - **Démarrage, `startupTimeout` (60 s)** jusqu'à la première réponse. Au-delà, on vide la sous-cgroup et on compte un crash.
-- **Ping MCP toutes les 30 s** tant que le serveur tourne. Après deux pings sans réponse en 10 s, le serveur est déclaré bloqué, arrêté et compté comme crashé. Le ping n'est pas une activité. Ces deux valeurs ne sont pas réglables.
+- **Sonde de vie toutes les 30 s** tant que le serveur tourne. Sa requête dépend de la version négociée : `ping` jusqu'à `2025-11-25`, `server/discover` à partir de `2026-07-28`, qui n'a plus de `ping` (le client du SDK refuse de l'envoyer). Après deux sondes sans réponse en 10 s, le serveur est déclaré bloqué, arrêté et compté comme crashé. La sonde n'est pas une activité. Ces deux valeurs ne sont pas réglables.
 - **Appel, `callTimeout` (5 min)** : section 5.5.
 
 ### 9.5 Arrêt et vidage
@@ -774,7 +774,7 @@ Réglables par entrée (section 6.4) :
 
 ### 9.6 Lazy-load, Instantané et Découverte
 
-- **Lazy-load** : un Serveur agrégé démarre au premier appel et s'arrête après `idleTimeout` (10 min) sans activité, ou jamais avec `"never"`. L'activité, ce sont les requêtes des Sessions vers ce serveur ; le délai court à partir de la fin du dernier appel. Le ping et la Découverte ne comptent pas.
+- **Lazy-load** : un Serveur agrégé démarre au premier appel et s'arrête après `idleTimeout` (10 min) sans activité, ou jamais avec `"never"`. L'activité, ce sont les requêtes des Sessions vers ce serveur ; le délai court à partir de la fin du dernier appel. La sonde de vie et la Découverte ne comptent pas.
 - **Instantané** : les tools (noms, schémas, annotations), les instructions, la version et la révision du protocole d'un serveur. Il est stocké sous `$XDG_STATE_HOME/universal-mcp/` et survit à un redémarrage. `tools/list` répond depuis les Instantanés, sans lancer de serveur.
 - **Découverte immédiate**, en tâche de fond, pour une entrée nouvelle ou modifiée : le Gateway installe si besoin, lance le serveur, lit ses tools, écrit l'Instantané et notifie `list_changed`. Le serveur s'endort ensuite normalement. Un Secret remplacé ne déclenche pas de Découverte.
 - **Rafraîchissement** à chaque démarrage du serveur et à chaque `notifications/tools/list_changed` qu'il émet. Pas de rafraîchissement périodique.
