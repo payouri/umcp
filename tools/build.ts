@@ -5,6 +5,7 @@ const root = resolve(import.meta.dir, '..');
 
 // `bun build --compile` on the CLI ignores the `[serve.static]` plugins of
 // bunfig.toml, so the Tailwind plugin only runs through the JS API.
+// biome-ignore lint/style/noRestrictedGlobals: Bun.build is the only way to apply the Tailwind plugin
 const result = await Bun.build({
   entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
   plugins: [tailwind],
