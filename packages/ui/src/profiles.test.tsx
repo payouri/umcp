@@ -21,6 +21,9 @@ const servers = {
 let gateway: TestGateway | undefined;
 beforeEach(() => {
   localStorage.clear();
+  // Files share one process, in an order that varies between checkouts: the
+  // URL left by another file would open another page than the servers.
+  history.replaceState(null, '', '/ui/');
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
 });
 afterEach(async () => {

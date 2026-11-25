@@ -54,6 +54,11 @@ async function paste(value: unknown) {
 
 const card = (name: string) => within(screen.getByLabelText(`Entrée ${name}`));
 
+// The editor shows the saved entry once its refetch lands, after the request
+// answers: an element held from before belongs to the replaced form.
+const secretField = () =>
+  screen.getByLabelText<HTMLInputElement>('Valeur de API_KEY');
+
 // `requests` notes a request when it leaves. A replace needs the ETag of the
 // answer: an Importer clicked before it lands sends no If-Match and gets 428.
 const noteAnswers =
@@ -286,11 +291,8 @@ test('an entry from the file opens, masks a likely secret, and moves it into the
       'plain-in-file',
     ),
   );
-  const after = (await screen.findByLabelText(
-    'Valeur de API_KEY',
-  )) as HTMLInputElement;
   await waitFor(() => expect(screen.getByText('OK')).toBeDefined());
-  expect(after.value).toBe('');
+  await waitFor(() => expect(secretField().value).toBe(''));
 });
 
 test('only edited options are written, and a saved secret field comes back empty', async () => {
@@ -310,9 +312,7 @@ test('only edited options are written, and a saved secret field comes back empty
   expect(file).toContain('"callTimeout": "90s"');
   expect(file).not.toContain('startupTimeout');
   expect(file).not.toContain('rotated');
-  expect(
-    screen.getByLabelText<HTMLInputElement>('Valeur de API_KEY').value,
-  ).toBe('');
+  await waitFor(() => expect(secretField().value).toBe(''));
   expect(g.requests).toContain('PUT /api/secrets/echo%2FAPI_KEY');
 });
 

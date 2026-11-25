@@ -332,6 +332,7 @@ test('the openapi switch writes the setting and shows the URL of the document', 
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   expect(screen.queryAllByTestId('openapi-url').length).toBe(0);
 
+  const timers = started.platform.pendingTimers;
   fireEvent.click(toggle);
   await waitFor(() =>
     expect(started.requests).toContain('PATCH /api/settings'),
@@ -340,6 +341,11 @@ test('the openapi switch writes the setting and shows the URL of the document', 
     'http://127.0.0.1:7337/api/openapi.json',
   );
   expect(toggle.getAttribute('aria-checked')).toBe('true');
+  // The Gateway serves the setting once the watcher reloads the file: a clock
+  // moved before the file event lands would leave that reload pending.
+  await waitFor(() =>
+    expect(started.platform.pendingTimers).toBeGreaterThan(timers),
+  );
   await started.platform.advance(200);
   await started.gateway.settled();
   const served = await started.fetch('/api/openapi.json', {
