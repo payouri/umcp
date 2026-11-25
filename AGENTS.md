@@ -41,6 +41,8 @@ Du plus étroit au plus large :
 
 Les couches de test complètes sont `bun run test:unit`, `bun run test:integration` et `bun run test:e2e`. L'e2e reconstruit le binaire avant de tourner.
 
+Pour voir le Gateway tourner : `bun run dev` (port 7338, `--port <n>` pour un autre). Il compile `dist/umcp`, le lance avec ses dossiers XDG dans `.dev/`, et le reconstruit puis le relance quand une source de `packages/*/src` change. Le premier lancement pose une Config vide et un Jeton de dev dans `.dev/token` ; supprimer `.dev/` pour repartir de zéro. Le port 7337 reste libre pour un Gateway installé.
+
 ## Pièges
 
 - **Le Bun du système est trop ancien.** `/usr/bin/bun`, installé par le paquet de la distribution, est en 1.3.5. Le preload `tools/check-bun-version.ts` compare la version du process à celle de `packageManager` et échoue sur tout écart. La 1.4.4 se trouve dans `~/.bun/bin`, qui n'est pas dans le PATH des shells non interactifs.
