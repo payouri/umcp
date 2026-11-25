@@ -1,0 +1,14 @@
+{
+  "name": "@umcp/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test:unit": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  }
+}

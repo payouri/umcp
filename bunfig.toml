@@ -1,0 +1,11 @@
+[install]
+linker = "isolated"
+exact = true
+# one day, in seconds
+minimumReleaseAge = 86400
+
+[serve.static]
+plugins = ["bun-plugin-tailwind"]
+
+[test]
+preload = ["./tools/check-bun-version.ts"]

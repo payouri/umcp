@@ -1,0 +1,11 @@
+{
+  "name": "@umcp/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src"
+  },
+  "dependencies": {
+    "@umcp/contracts": "workspace:*"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@umcp/cli",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "bun test --preload ../../tools/check-bun-version.ts --pass-with-no-tests ./src",
+    "build": "bun build --compile --target=bun-linux-x64 src/main.ts --outfile ../../dist/umcp"
+  },
+  "dependencies": {
+    "@umcp/gateway": "workspace:*",
+    "@umcp/platform": "workspace:*",
+    "@umcp/modules": "workspace:*",
+    "@umcp/ui": "workspace:*"
+  }
+}
