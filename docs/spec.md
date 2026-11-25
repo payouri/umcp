@@ -263,7 +263,7 @@ Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
 - **Tests** : `bun test` partout, UI comprise, avec happy-dom et Testing Library, sans vitest ni mode navigateur.
 - **Front** : React, bundlé par Bun, sans Vite. Le serveur importe `index.html` ; en dev, `Bun.serve` le sert avec le rechargement à chaud ; en prod, `--compile` embarque le JS et le CSS (*full-stack executable*). Détail de l'UI : section 11.
 - **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. oxlint tourne en `--type-aware` (via `oxlint-tsgolint`), limité aux règles TypeScript typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre. Ses autres catégories sont coupées, et les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier.
-- **HTTP** : Hono, avec `@modelcontextprotocol/hono` pour `/mcp`. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
+- **HTTP** : Hono. `/mcp` est servi par `createMcpHandler` de `@modelcontextprotocol/server`, monté tel quel avec `app.all`, sans adaptateur Hono. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
 - **Validation** : zod 4.6.7, en une seule copie forcée par `overrides` à la racine. Le SDK v2 accepte `^4.2.0`.
 - **Typage** : `typescript` 7 (le compilateur natif), qui ne sert qu'à `tsc --noEmit`.
 
@@ -275,7 +275,6 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | --- | --- | --- |
 | Runtime | `bun` / `@types/bun` | 1.4.4 / 1.4.4 |
 | SDK MCP | `@modelcontextprotocol/server`, `/client` | 2.4.0 |
-| | `@modelcontextprotocol/hono` | 2.0.2 |
 | HTTP | `hono` | 4.13.17 |
 | | `@hono/zod-validator` | 0.9.1 |
 | | `@hono/zod-openapi` | 1.6.3 |

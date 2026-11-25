@@ -15,7 +15,6 @@
     "@umcp/modules": "workspace:*",
     "@modelcontextprotocol/server": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
-    "@modelcontextprotocol/hono": "catalog:",
     "hono": "catalog:",
     "jsonc-parser": "catalog:",
     "zod": "catalog:",
