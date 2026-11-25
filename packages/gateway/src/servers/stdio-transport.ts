@@ -7,6 +7,11 @@ import {
 import type { Platform, SpawnedProcess, SpawnOptions } from '@umcp/platform';
 
 const KILL_GRACE_MS = 3000;
+/**
+ * How long stdout may still deliver once the child has exited. Another process
+ * of the group (the server behind `npm exec`) can hold it open for good.
+ */
+const STDOUT_DRAIN_MS = 500;
 
 export interface StdioTransportOptions extends SpawnOptions {
   /** Each line the child writes on stderr. */
@@ -16,9 +21,10 @@ export interface StdioTransportOptions extends SpawnOptions {
 /**
  * MCP over the stdin and stdout of a process spawned through `Platform`.
  *
- * The end of the server is read from the process itself (`exited`), never from
- * a write error: a write to a dead child is dropped, and `onclose` fires once
- * the child has exited and its stdout has been fully delivered.
+ * The end of the server is read from the process itself, never from a write
+ * error: a write to a dead child is dropped, and `onclose` fires at the first
+ * of the end of stdout and the exit of the child. After the exit, what stdout
+ * still holds gets a short time to be delivered.
  */
 export class PlatformStdioTransport implements Transport {
   onclose?: () => void;
@@ -26,6 +32,7 @@ export class PlatformStdioTransport implements Transport {
   onmessage?: (message: JSONRPCMessage) => void;
 
   private child?: SpawnedProcess;
+  private stdout?: ReadableStreamDefaultReader<Uint8Array>;
   private ended = false;
   private closing = false;
 
@@ -47,11 +54,27 @@ export class PlatformStdioTransport implements Transport {
 
     const stdoutDone = this.pumpStdout(child);
     void this.pumpStderr(child);
-    void Promise.all([child.exited, stdoutDone]).then(() => {
-      this.ended = true;
-      this.onclose?.();
+    const exitedAndDrained = child.exited.then(() => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const drained = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, STDOUT_DRAIN_MS);
+      });
+      return Promise.race([stdoutDone, drained]).finally(() =>
+        clearTimeout(timer),
+      );
     });
+    void Promise.race([stdoutDone, exitedAndDrained]).then(() => this.end());
     return Promise.resolve();
+  }
+
+  private end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    // Whoever still holds stdout is no longer heard.
+    this.stdout?.cancel().catch(() => {});
+    // Nor left running: the rest of the group goes with the server.
+    void this.close();
+    this.onclose?.();
   }
 
   async send(message: JSONRPCMessage): Promise<void> {
@@ -80,18 +103,41 @@ export class PlatformStdioTransport implements Transport {
 
   private async pumpStdout(child: SpawnedProcess): Promise<void> {
     const buffer = new ReadBuffer();
+    const reader = child.stdout.getReader();
+    this.stdout = reader;
     try {
-      for await (const chunk of child.stdout) {
-        buffer.append(Buffer.from(chunk));
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || this.ended) return;
+        try {
+          buffer.append(Buffer.from(value));
+        } catch (error) {
+          // The buffer is full: the server cannot be followed any more, and
+          // the end of this pump ends the transport.
+          this.reportError(error);
+          return;
+        }
         for (;;) {
-          const message = buffer.readMessage();
+          // A line that is not a JSON-RPC message is skipped, not fatal: some
+          // servers log on stdout.
+          let message: JSONRPCMessage | null;
+          try {
+            message = buffer.readMessage();
+          } catch (error) {
+            this.reportError(error);
+            continue;
+          }
           if (message === null) break;
           this.onmessage?.(message);
         }
       }
     } catch (error) {
-      this.onerror?.(error instanceof Error ? error : new Error(String(error)));
+      if (!this.ended) this.reportError(error);
     }
+  }
+
+  private reportError(error: unknown): void {
+    this.onerror?.(error instanceof Error ? error : new Error(String(error)));
   }
 
   private async pumpStderr(child: SpawnedProcess): Promise<void> {
