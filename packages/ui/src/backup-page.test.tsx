@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import { createClient, putSecretRoute } from '@umcp/contracts';
 import { Router } from 'wouter';
+import { INSTANT_CLOCK } from '../test/clock.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { App } from './app.tsx';
 
@@ -63,7 +64,7 @@ async function openBackup() {
   localStorage.setItem('umcp.token', TOKEN);
   render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} />
+      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   fireEvent.click(await screen.findByRole('link', { name: 'Sauvegarde' }));

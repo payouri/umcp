@@ -8,6 +8,7 @@ import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Switch } from './components/ui/switch.tsx';
@@ -88,12 +89,14 @@ function EnvTable({
   faults,
   secrets,
   onMove,
+  moving,
 }: {
   state: EditorState;
   onChange: (state: EditorState) => void;
   faults: readonly Fault[];
   secrets: ReadonlyMap<string, SecretState> | undefined;
-  onMove?: () => void;
+  onMove?: (lineId: number) => void;
+  moving: (lineId: number) => boolean;
 }) {
   const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
   const toggle = (id: number) =>
@@ -118,9 +121,9 @@ function EnvTable({
             !revealed.has(line.id);
           const canReveal = !line.stored;
           const secretState =
-            line.reference === undefined
+            line.reference === undefined || secrets === undefined
               ? undefined
-              : (secrets?.get(line.reference) ?? 'absent');
+              : (secrets.get(line.reference) ?? 'absent');
           const lineFaults = under(faults, `env.${label}`);
           return (
             <li
@@ -180,19 +183,20 @@ function EnvTable({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={line.secret}
-                    onChange={(e) =>
-                      onChange(
-                        setLine(state, line.id, { secret: e.target.checked }),
-                      )
-                    }
-                  />
-                  Secret
-                  <span className="sr-only"> {label}</span>
-                </label>
+                <Checkbox
+                  checked={line.secret}
+                  onChange={(e) =>
+                    onChange(
+                      setLine(state, line.id, { secret: e.target.checked }),
+                    )
+                  }
+                  label={
+                    <>
+                      Secret
+                      <span className="sr-only"> {label}</span>
+                    </>
+                  }
+                />
                 {secretState !== undefined && (
                   <Badge
                     variant={
@@ -213,7 +217,8 @@ function EnvTable({
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={onMove}
+                        working={moving(line.id)}
+                        onClick={() => onMove(line.id)}
                       >
                         Déplacer dans le Coffre
                       </Button>
@@ -271,13 +276,17 @@ export function EntryEditor({
   secrets,
   nameLocked,
   onMove,
+  moving = () => false,
 }: {
   state: EditorState;
   onChange: (state: EditorState) => void;
   faults: readonly Fault[];
   secrets: ReadonlyMap<string, SecretState> | undefined;
   nameLocked: boolean;
-  onMove?: () => void;
+  /** Moves the plain values to the Coffre, from the button of the line `lineId`. */
+  onMove?: (lineId: number) => void;
+  /** The move started from the line `lineId` is running: its button shows the spinner. */
+  moving?: (lineId: number) => boolean;
 }) {
   const json = state.mode === 'json';
   const disabledId = useId();
@@ -411,6 +420,7 @@ export function EntryEditor({
           faults={faults}
           secrets={secrets}
           onMove={onMove}
+          moving={moving}
         />
       </div>
     </div>

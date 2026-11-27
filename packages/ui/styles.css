@@ -1,4 +1,25 @@
 @import "tailwindcss";
+/* The CSP refuses the <style> tag sonner adds itself: its rules come from here. */
+@import "sonner/dist/styles.css";
+
+@keyframes pending-pulse {
+  0%,
+  100% {
+    opacity: 0.8;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes pending-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
 
 :root {
   color-scheme: light;

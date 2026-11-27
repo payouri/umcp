@@ -8,6 +8,8 @@ import type {
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
+import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
+import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import {
@@ -16,10 +18,12 @@ import {
   CardHeader,
   CardTitle,
 } from './components/ui/card.tsx';
+import { Spinner } from './components/ui/spinner.tsx';
 import { ago, duration } from './format.ts';
 import { LEVEL_LABELS, STATE_LABELS } from './labels.ts';
 import { problemText } from './problems-banner.tsx';
 import { RemoveServer } from './remove-server.tsx';
+import { serverResource } from './resource-keys.ts';
 import { describeRuntimeError } from './runtime-error-text.ts';
 import { ServerEntry } from './server-page.tsx';
 import { errorsQueryOptions } from './state-query.ts';
@@ -136,27 +140,46 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
 function ErrorsSection({
   errors,
   loading,
+  failed,
   now,
 }: {
   errors: readonly RuntimeError[];
+  /** The first read is in flight: nothing is known yet. */
   loading: boolean;
+  failed: boolean;
   now: number;
 }) {
-  const newestFirst = [...errors].reverse();
+  const load = useInitialLoad(loading);
+  const idle = !load.busy;
+  const newestFirst = idle ? [...errors].reverse() : [];
   return (
     <Section title="Erreurs récentes">
-      {newestFirst.length === 0 &&
-        empty(loading ? 'Chargement…' : 'Aucune erreur d’exécution.')}
-      <ul className="flex flex-col divide-y">
-        {newestFirst.map((error) => (
-          <li key={error.seq} className="flex flex-col gap-0.5 py-2 text-sm">
-            <span className="text-xs text-(color:--muted-foreground)">
-              {ago(error.at, now)}, niveau {LEVEL_LABELS[error.level]}
-            </span>
-            <span className="break-words">{describeRuntimeError(error)}</span>
-          </li>
-        ))}
-      </ul>
+      <div aria-busy={load.busy} className="flex flex-col gap-2">
+        {load.spinner && (
+          <div className="flex justify-center py-8">
+            <Spinner className="size-6" />
+          </div>
+        )}
+        {idle && failed && (
+          <Alert variant="destructive" role="alert">
+            Impossible de lire les erreurs d’exécution.
+          </Alert>
+        )}
+        {idle &&
+          !failed &&
+          newestFirst.length === 0 &&
+          empty('Aucune erreur d’exécution.')}
+        <ul className="flex flex-col divide-y">
+          {newestFirst.map((error) => (
+            <li key={error.seq} className="flex flex-col gap-0.5 py-2 text-sm">
+              <span className="text-xs text-(color:--muted-foreground)">
+                {ago(error.at, now)}, niveau {LEVEL_LABELS[error.level]}
+              </span>
+              <span className="break-words">{describeRuntimeError(error)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </Section>
   );
 }
@@ -189,13 +212,18 @@ function CallsSection({ server }: { server: StateServer }) {
 export function ServerDetail({
   client,
   name,
+  loading,
+  loaded,
   server,
   problems,
   markSeen,
 }: {
   client: Client;
   name: string;
-  /** Undefined while the state loads, or when no entry has this name. */
+  /** The state is read for the first time. */
+  loading: boolean;
+  /** The state has been read once, so an absent server really is absent. */
+  loaded: boolean;
   server: StateServer | undefined;
   problems: readonly Problem[];
   markSeen: (name: string, seq: number) => void;
@@ -203,15 +231,18 @@ export function ServerDetail({
   const [, navigate] = useLocation();
   const [removing, setRemoving] = useState(false);
   const lastSeq = server?.last_error_seq;
+  const load = useInitialLoad(loading);
+  const resource = useResource(serverResource(name));
 
   // Opening the page marks the errors seen, and so does each new one while it stays open.
   useEffect(() => {
     if (lastSeq !== undefined) markSeen(name, lastSeq);
   }, [name, lastSeq, markSeen]);
 
+  const reading = lastSeq !== undefined && lastSeq > 0;
   const errors = useQuery({
     ...errorsQueryOptions(client, name, lastSeq ?? 0),
-    enabled: lastSeq !== undefined && lastSeq > 0,
+    enabled: reading,
   });
 
   const now = Date.now();
@@ -225,11 +256,22 @@ export function ServerDetail({
     </Link>
   );
 
+  if (load.busy) {
+    return (
+      <div className="flex flex-col gap-3">
+        {back}
+        <div aria-busy="true" className="flex justify-center py-8">
+          {load.spinner && <Spinner className="size-6" />}
+        </div>
+      </div>
+    );
+  }
+
   if (server === undefined) {
     return (
       <div className="flex flex-col gap-3">
         {back}
-        <p>Aucun serveur ne s’appelle {name}.</p>
+        {loaded && <p>Aucun serveur ne s’appelle {name}.</p>}
       </div>
     );
   }
@@ -237,19 +279,21 @@ export function ServerDetail({
   return (
     <div className="flex flex-col gap-4">
       {back}
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold">{name}</h2>
-        <Badge variant="outline">{STATE_LABELS[server.state]}</Badge>
-        <Button
-          variant="outline"
-          size="sm"
-          className="ml-auto"
-          disabled={removing}
-          onClick={() => setRemoving(true)}
-        >
-          Retirer
-        </Button>
-      </div>
+      <ResourceScope resource={resource}>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-lg font-semibold">{name}</h2>
+          <Badge variant="outline">{STATE_LABELS[server.state]}</Badge>
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            disabled={removing}
+            onClick={() => setRemoving(true)}
+          >
+            Retirer
+          </Button>
+        </div>
+      </ResourceScope>
       {removing && (
         <RemoveServer
           client={client}
@@ -269,8 +313,9 @@ export function ServerDetail({
       />
       <CrashSection server={server} now={now} />
       <ErrorsSection
-        errors={lastSeq === 0 ? [] : (errors.data?.errors ?? [])}
-        loading={errors.isPending && lastSeq !== undefined && lastSeq > 0}
+        errors={reading ? (errors.data?.errors ?? []) : []}
+        loading={reading && errors.isPending}
+        failed={reading && errors.isError && errors.data === undefined}
         now={now}
       />
       <CallsSection server={server} />

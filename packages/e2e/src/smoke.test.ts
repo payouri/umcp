@@ -156,3 +156,28 @@ test('the index brings a compiled Tailwind sheet and a front without zod-openapi
   expect(script).not.toContain('OpenAPIHono');
   expect(script).not.toContain('zod-openapi');
 });
+
+test('the toasts are styled by the sheet, since the CSP refuses the style tag sonner would add', async () => {
+  const index = await (await fetch(`${binary.origin}/ui/`)).text();
+  const css = /href="([^"]+\.css)"/.exec(index)?.[1];
+  const js = /src="([^"]+\.js)"/.exec(index)?.[1];
+  if (css === undefined || js === undefined) {
+    throw new Error(`the index links no sheet or script:\n${index}`);
+  }
+
+  const sheet = await (await fetch(`${binary.origin}${css}`)).text();
+  expect(sheet.includes('[data-sonner-toaster]')).toBe(true);
+  const script = await (await fetch(`${binary.origin}${js}`)).text();
+  expect(script.includes('[data-sonner-toaster]')).toBe(false);
+});
+
+test('the pulse of a working control stops under prefers-reduced-motion', async () => {
+  const index = await (await fetch(`${binary.origin}/ui/`)).text();
+  const css = /href="([^"]+\.css)"/.exec(index)?.[1];
+  if (css === undefined) throw new Error(`the index links no sheet:\n${index}`);
+
+  const sheet = await (await fetch(`${binary.origin}${css}`)).text();
+  expect(sheet.includes('data-working\\:motion-reduce\\:animate-none')).toBe(
+    true,
+  );
+});

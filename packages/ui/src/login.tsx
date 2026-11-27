@@ -1,5 +1,6 @@
 import { ApiError, type Client, whoamiRoute } from '@umcp/contracts';
 import { type FormEvent, useState } from 'react';
+import { ResourceScope, useResource } from './action.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import {
@@ -23,25 +24,22 @@ export function Login({
 }) {
   const [token, setToken] = useState('');
   const [error, setError] = useState<string>();
-  const [checking, setChecking] = useState(false);
+  const connecting = useResource('login');
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = token.trim();
-    if (value === '') return;
-    setChecking(true);
+    if (value === '' || connecting.blocked) return;
     setError(undefined);
-    try {
-      await clientFor(value).call(whoamiRoute);
-      onLogin(value);
-    } catch (failure) {
-      setError(
-        failure instanceof ApiError && failure.status === 401
-          ? 'Jeton refusé par le Gateway.'
-          : 'Le Gateway ne répond pas.',
-      );
-      setChecking(false);
-    }
+    void connecting.run(() => clientFor(value).call(whoamiRoute), {
+      onSuccess: () => onLogin(value),
+      onError: (failure) =>
+        setError(
+          failure instanceof ApiError && failure.status === 401
+            ? 'Jeton refusé par le Gateway.'
+            : 'Le Gateway ne répond pas.',
+        ),
+    });
   };
 
   const message = error ?? notice;
@@ -55,30 +53,29 @@ export function Login({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form
-            onSubmit={(event) => void submit(event)}
-            className="flex flex-col gap-4"
-          >
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="token">Jeton</Label>
-              <Input
-                id="token"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-              />
-            </div>
-            {message !== undefined && (
-              <Alert variant="destructive" role="alert">
-                {message}
-              </Alert>
-            )}
-            <Button type="submit" disabled={checking || token.trim() === ''}>
-              {checking ? 'Vérification…' : 'Se connecter'}
-            </Button>
-          </form>
+          <ResourceScope resource={connecting}>
+            <form onSubmit={submit} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="token">Jeton</Label>
+                <Input
+                  id="token"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                />
+              </div>
+              {message !== undefined && (
+                <Alert variant="destructive" role="alert">
+                  {message}
+                </Alert>
+              )}
+              <Button type="submit" working disabled={token.trim() === ''}>
+                Se connecter
+              </Button>
+            </form>
+          </ResourceScope>
         </CardContent>
       </Card>
     </main>

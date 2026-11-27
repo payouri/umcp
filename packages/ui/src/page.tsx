@@ -13,7 +13,7 @@ export function Page({
   title: string;
   children: ReactNode;
 }) {
-  const { state, seen } = useBannerState(client);
+  const { state, seen, unreachable } = useBannerState(client);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
       <header className="flex items-center gap-3">
@@ -26,7 +26,11 @@ export function Page({
         </Link>
         <h1 className="text-xl font-semibold">{title}</h1>
       </header>
-      <GlobalBanner state={state} unseen={seen.unseen} />
+      <GlobalBanner
+        state={state}
+        unseen={seen.unseen}
+        unreachable={unreachable}
+      />
       {children}
     </div>
   );

@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { createClient, listSecretsRoute } from '@umcp/contracts';
 import { Router } from 'wouter';
+import { INSTANT_CLOCK } from '../test/clock.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { App } from './app.tsx';
 
@@ -35,7 +36,7 @@ async function open(
   window.history.pushState({}, '', `/ui${path}`);
   render(
     <Router base="/ui">
-      <App fetch={wrap(gateway.fetch)} />
+      <App fetch={wrap(gateway.fetch)} clock={INSTANT_CLOCK} />
     </Router>,
   );
   return gateway;
@@ -48,9 +49,18 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 async function paste(value: unknown) {
-  await screen.findByLabelText('Bloc mcpServers');
+  const field = await screen.findByLabelText('Bloc mcpServers');
+  // The entries show once the state and the Secrets have loaded.
+  await waitFor(() =>
+    expect(field.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe(
+      'false',
+    ),
+  );
   type('Bloc mcpServers', JSON.stringify(value));
 }
+
+const importButton = () =>
+  screen.getByRole<HTMLButtonElement>('button', { name: 'Importer' });
 
 const card = (name: string) => within(screen.getByLabelText(`Entrée ${name}`));
 
@@ -183,11 +193,13 @@ test('a collision is replaced after a conflict check, or renamed', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Importer' }));
   await screen.findByText(/choisissez de remplacer ou de renommer/);
+  await screen.findByText('Importée : other');
   expect(await readFile(configFile(g), 'utf8')).toContain('"old"');
 
   fireEvent.click(card('echo').getByLabelText("Remplacer l'entrée existante"));
   await waitFor(() => expect(answered).toContain('GET /api/servers/echo'));
-  fireEvent.click(screen.getByRole('button', { name: 'Importer' }));
+  await waitFor(() => expect(importButton().disabled).toBe(false));
+  fireEvent.click(importButton());
   await screen.findByText('Importée : echo');
   const file = await readFile(configFile(g), 'utf8');
   expect(file).toContain('"new"');
@@ -208,6 +220,7 @@ test('a replace whose entry changed on disk is refused with 412', async () => {
   );
   fireEvent.click(card('echo').getByLabelText("Remplacer l'entrée existante"));
   await waitFor(() => expect(answered).toContain('GET /api/servers/echo'));
+  await waitFor(() => expect(importButton().disabled).toBe(false));
   await writeFile(
     configFile(g),
     JSON.stringify({ mcpServers: { echo: { command: 'by-hand' } } }),
@@ -307,7 +320,12 @@ test('only edited options are written, and a saved secret field comes back empty
   type("Délai d'appel", '90s');
   fireEvent.change(input, { target: { value: 'rotated' } });
   fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-  await screen.findByText('Entrée enregistrée.');
+  // The toast can outlive its test, so the write is what this waits for.
+  await waitFor(async () =>
+    expect(await readFile(configFile(g), 'utf8')).toContain(
+      '"callTimeout": "90s"',
+    ),
+  );
   const file = await readFile(configFile(g), 'utf8');
   expect(file).toContain('"callTimeout": "90s"');
   expect(file).not.toContain('startupTimeout');
@@ -330,8 +348,9 @@ test('an invalid entry opens in the JSON view with its error and is repaired fro
     target: { value: '{"command":"ping-server","callTimeout":"30s"}' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-  await screen.findByText('Entrée enregistrée.');
-  expect(await readFile(configFile(g), 'utf8')).toContain('"30s"');
+  await waitFor(async () =>
+    expect(await readFile(configFile(g), 'utf8')).toContain('"30s"'),
+  );
 });
 
 test('an invalid entry lists its errors once, and its warnings apart', async () => {

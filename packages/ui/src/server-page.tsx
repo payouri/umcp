@@ -7,8 +7,16 @@ import {
   splitEntry,
 } from '@umcp/contracts';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  type Resource,
+  ResourceScope,
+  useInitialLoad,
+  useResource,
+} from './action.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { Spinner } from './components/ui/spinner.tsx';
 import {
   type EditorState,
   initialState,
@@ -26,6 +34,7 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
+import { serverResource } from './resource-keys.ts';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
 
 export const secretStates = (
@@ -35,10 +44,8 @@ export const secretStates = (
     ? undefined
     : new Map(secrets.map(({ name, state }) => [name, state]));
 
-interface Notice {
-  variant: 'success' | 'warning';
-  text: string;
-}
+/** The move to the Coffre writes every plain value, but only the button clicked shows it. */
+const moveLabel = (lineId: number) => `move:${lineId}`;
 
 function Editing({
   client,
@@ -50,6 +57,7 @@ function Editing({
   warnings,
   notice,
   onNotice,
+  resource,
 }: {
   client: Client;
   name: string;
@@ -58,8 +66,9 @@ function Editing({
   invalid: boolean;
   problems: string[];
   warnings: string[];
-  notice: Notice | undefined;
-  onNotice: (notice: Notice) => void;
+  notice: string | undefined;
+  onNotice: (text: string | undefined) => void;
+  resource: Resource;
 }) {
   const queryClient = useQueryClient();
   const secrets = useQuery(secretsQueryOptions(client));
@@ -93,6 +102,8 @@ function Editing({
   );
   const [message, setMessage] = useState<string>();
 
+  // The queries are read again inside the action: the indicator waits for the
+  // screen to be up to date before it gives way.
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: STATE_KEY }),
@@ -100,49 +111,66 @@ function Editing({
       queryClient.invalidateQueries({ queryKey: entryKey(name) }),
     ]);
 
-  const save = useMutation({
+  // Through mutations, so that the MutationCache sees a refused Jeton (401).
+  const write = useMutation({
     mutationFn: async (current: EditorState) => {
       const planned = plan(current);
       if (planned.faults.length > 0) return planned.faults;
-      await writeSecrets(client, planned.secrets);
-      await replaceEntry(client, name, planned.entry, etag);
+      try {
+        await writeSecrets(client, planned.secrets);
+        await replaceEntry(client, name, planned.entry, etag);
+      } catch (error) {
+        if (refusalOf(error).kind === 'changed') await refresh();
+        throw error;
+      }
+      await refresh();
       return [];
     },
-    onSuccess: async (found) => {
-      setFaults(found);
-      setMessage(undefined);
-      if (found.length === 0) {
-        onNotice({ variant: 'success', text: 'Entrée enregistrée.' });
-        await refresh();
-      }
-    },
-    onError: async (error) => {
-      const refusal: Refusal = refusalOf(error);
-      if (refusal.kind === 'changed') {
-        onNotice({
-          variant: 'warning',
-          text: "L'entrée a changé dans le fichier depuis votre lecture : elle est rechargée, vos modifications sont perdues.",
-        });
-        await refresh();
-      } else if (refusal.kind === 'invalid') {
-        setFaults(refusal.faults);
-        setMessage(
-          refusal.faults.length === 0
-            ? "Le Gateway a refusé l'entrée."
-            : undefined,
-        );
-      } else {
-        setMessage(refusal.message);
-      }
+  });
+  const importPlaintext = useMutation({
+    mutationFn: async () => {
+      await client.call(importPlaintextRoute);
+      await refresh();
     },
   });
 
-  const move = useMutation({
-    mutationFn: () => client.call(importPlaintextRoute),
-    onSuccess: refresh,
-    onError: () =>
-      setMessage("Le Gateway n'a pas pu déplacer les valeurs dans le Coffre."),
-  });
+  const submit = (current: EditorState) => {
+    onNotice(undefined);
+    void resource.run(() => write.mutateAsync(current), {
+      label: 'save',
+      onSuccess: (found) => {
+        setFaults(found);
+        setMessage(undefined);
+        if (found.length === 0) toast.success('Entrée enregistrée.');
+      },
+      onError: (error) => {
+        const refusal: Refusal = refusalOf(error);
+        if (refusal.kind === 'changed') {
+          onNotice(
+            "L'entrée a changé dans le fichier depuis votre lecture : elle est rechargée, vos modifications sont perdues.",
+          );
+        } else if (refusal.kind === 'invalid') {
+          setFaults(refusal.faults);
+          setMessage(
+            refusal.faults.length === 0
+              ? "Le Gateway a refusé l'entrée."
+              : undefined,
+          );
+        } else {
+          setMessage(refusal.message);
+        }
+      },
+    });
+  };
+
+  const move = (lineId: number) =>
+    void resource.run(() => importPlaintext.mutateAsync(), {
+      label: moveLabel(lineId),
+      onError: () =>
+        setMessage(
+          "Le Gateway n'a pas pu déplacer les valeurs dans le Coffre.",
+        ),
+    });
 
   if (state === undefined || 'error' in split) {
     return (
@@ -153,57 +181,61 @@ function Editing({
   }
 
   return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate(state);
-      }}
-    >
-      {notice !== undefined && (
-        <Alert variant={notice.variant} role="status">
-          {notice.text}
-        </Alert>
-      )}
-      {message !== undefined && (
-        <Alert variant="destructive" role="alert">
-          {message}
-        </Alert>
-      )}
-      {invalid && (
-        <Alert variant="destructive">
-          <p className="font-medium">Cette entrée est invalide :</p>
-          <ul>
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        </Alert>
-      )}
-      {warnings.length > 0 && (
-        <Alert variant="warning">
-          <p className="font-medium">Avertissements :</p>
-          <ul>
-            {warnings.map((warning) => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        </Alert>
-      )}
-      <EntryEditor
-        state={state}
-        onChange={setState}
-        faults={faults}
-        secrets={states}
-        nameLocked
-        onMove={() => move.mutate()}
-      />
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={save.isPending}>
-          Enregistrer
-        </Button>
-      </div>
-    </form>
+    <ResourceScope resource={resource}>
+      <form
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (resource.blocked) return;
+          submit(state);
+        }}
+      >
+        {notice !== undefined && (
+          <Alert variant="warning" role="status">
+            {notice}
+          </Alert>
+        )}
+        {message !== undefined && (
+          <Alert variant="destructive" role="alert">
+            {message}
+          </Alert>
+        )}
+        {invalid && (
+          <Alert variant="destructive">
+            <p className="font-medium">Cette entrée est invalide :</p>
+            <ul>
+              {problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        {warnings.length > 0 && (
+          <Alert variant="warning">
+            <p className="font-medium">Avertissements :</p>
+            <ul>
+              {warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        <EntryEditor
+          state={state}
+          onChange={setState}
+          faults={faults}
+          secrets={states}
+          nameLocked
+          onMove={move}
+          moving={(lineId) => resource.working(moveLabel(lineId))}
+        />
+        <div className="flex items-center gap-3">
+          <Button type="submit" working={resource.working('save')}>
+            Enregistrer
+          </Button>
+        </div>
+      </form>
+    </ResourceScope>
   );
 }
 
@@ -217,7 +249,9 @@ export function ServerEntry({
 }) {
   const entry = useQuery(entryQueryOptions(client, name));
   const state = useQuery(stateQueryOptions(client));
-  const [notice, setNotice] = useState<Notice>();
+  const load = useInitialLoad(entry.isPending);
+  const resource = useResource(serverResource(name));
+  const [notice, setNotice] = useState<string>();
   const invalid = state.data?.servers[name]?.state === 'invalid';
   const ofEntry = (state.data?.problems ?? []).filter(
     ({ carrier }) => carrier.kind === 'entry' && carrier.name === name,
@@ -228,16 +262,18 @@ export function ServerEntry({
       .map(({ message }) => message);
 
   return (
-    <>
-      {entry.isError && (
+    <div aria-busy={load.busy} className="flex flex-col">
+      {load.spinner && (
+        <div className="flex justify-center py-8">
+          <Spinner className="size-6" />
+        </div>
+      )}
+      {!load.busy && entry.isError && (
         <Alert variant="destructive" role="alert">
           Impossible de lire l'entrée {name}.
         </Alert>
       )}
-      {(entry.isPending || (state.isPending && !entry.isError)) && (
-        <p className="text-sm text-(color:--muted-foreground)">Chargement…</p>
-      )}
-      {entry.data !== undefined && state.data !== undefined && (
+      {!load.busy && entry.data !== undefined && state.data !== undefined && (
         <Editing
           key={`${entry.data.etag}|${stringify(entry.data.entry)}`}
           client={client}
@@ -249,8 +285,9 @@ export function ServerEntry({
           warnings={messages('warning')}
           notice={notice}
           onNotice={setNotice}
+          resource={resource}
         />
       )}
-    </>
+    </div>
   );
 }

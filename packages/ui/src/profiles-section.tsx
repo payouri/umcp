@@ -8,10 +8,14 @@ import {
 } from '@umcp/contracts';
 import { CircleAlert } from 'lucide-react';
 import { useId, useState } from 'react';
-import { Alert } from './components/ui/alert.tsx';
+import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
+import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
+import { Select } from './components/ui/select.tsx';
+import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { problemText } from './problems-banner.tsx';
 import {
@@ -26,11 +30,13 @@ import {
   profilesQueryOptions,
   useProfileAction,
 } from './profiles-state.ts';
+import { CONFIG_NOT_RELOADED_TEXT, ConfigNotReloaded } from './state-query.ts';
 
 const PLACEHOLDER = '';
 
 /** What the operator reads after a refused write: a stale list, or a plain failure. */
 function failureText(error: unknown): string {
+  if (error instanceof ConfigNotReloaded) return CONFIG_NOT_RELOADED_TEXT;
   if (error instanceof ApiError && error.status === 412) {
     return 'Le Profil a changé entre-temps : la liste est relue.';
   }
@@ -62,7 +68,7 @@ function ProfileRow({
   members,
   servers,
   problems,
-  pending,
+  working,
   onAction,
 }: {
   name: string;
@@ -70,8 +76,8 @@ function ProfileRow({
   members: string[];
   servers: Record<string, StateServer>;
   problems: Problem[];
-  pending: boolean;
-  onAction: (action: ProfileAction) => void;
+  working: (key: string) => boolean;
+  onAction: (key: string, action: ProfileAction) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   // A member the Config no longer holds stays listed, so it can be unchecked.
@@ -79,6 +85,7 @@ function ProfileRow({
     ...Object.keys(servers),
     ...members.filter((member) => servers[member] === undefined),
   ];
+  const deleteKey = `delete:${name}`;
 
   return (
     <li
@@ -94,8 +101,10 @@ function ProfileRow({
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={pending}
-                onClick={() => onAction({ kind: 'delete', name, etag })}
+                working={working(deleteKey)}
+                onClick={() =>
+                  onAction(deleteKey, { kind: 'delete', name, etag })
+                }
               >
                 Confirmer la suppression
               </Button>
@@ -111,7 +120,6 @@ function ProfileRow({
             <Button
               variant="outline"
               size="sm"
-              disabled={pending}
               onClick={() => setConfirming(true)}
             >
               Supprimer {name}
@@ -131,7 +139,7 @@ function ProfileRow({
         </ul>
       )}
 
-      <fieldset className="flex flex-col gap-2" disabled={pending}>
+      <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm text-(color:--muted-foreground)">
           Serveurs du Profil
         </legend>
@@ -143,14 +151,14 @@ function ProfileRow({
         {names.map((server) => {
           const note = memberNote(servers[server]?.state);
           const absent = servers[server] === undefined;
+          const key = `members:${name}:${server}`;
           return (
             <Label key={server} className="flex items-center gap-2 font-normal">
-              <input
-                type="checkbox"
-                className="size-4 accent-(color:--primary)"
+              <Checkbox
                 checked={members.includes(server)}
+                working={working(key)}
                 onChange={(event) =>
-                  onAction({
+                  onAction(key, {
                     kind: 'members',
                     name,
                     etag,
@@ -181,6 +189,10 @@ function ProfileRow({
   );
 }
 
+/**
+ * The Profiles, one resource: every write goes through the same Config
+ * version, so one action blocks the whole section (spec section 11.6).
+ */
 export function ProfilesSection({
   client,
   state,
@@ -189,7 +201,10 @@ export function ProfilesSection({
   state: State;
 }) {
   const profiles = useQuery(profilesQueryOptions(client));
-  const action = useProfileAction(client);
+  const write = useProfileAction(client);
+  const resource = useResource('profiles');
+  const load = useInitialLoad(profiles.isPending);
+  const [failure, setFailure] = useState<{ error: unknown }>();
   const [draft, setDraft] = useState('');
   const [draftError, setDraftError] = useState<string>();
   const nameId = useId();
@@ -198,140 +213,174 @@ export function ProfilesSection({
   const list = profiles.data?.profiles ?? [];
   const names = list.map(({ name }) => name);
   const current = state.default_profile;
-  const pending = action.isPending;
-  const failed = action.isError ? failureText(action.error) : undefined;
+  const loaded = profiles.data !== undefined && !load.busy;
+
+  const perform = (key: string, action: ProfileAction, done?: () => void) => {
+    setFailure(undefined);
+    void resource.run(() => write(action), {
+      label: key,
+      onSuccess: () => done?.(),
+      onError: (error) => setFailure({ error }),
+    });
+  };
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (resource.blocked) return;
     const error = profileNameError(draft, names);
     setDraftError(error);
     if (error !== undefined) return;
-    action.mutate(
-      { kind: 'create', name: draft },
-      { onSuccess: () => setDraft('') },
-    );
+    perform('create', { kind: 'create', name: draft }, () => setDraft(''));
   };
 
   return (
-    <section aria-labelledby="profiles-title" className="flex flex-col gap-4">
+    <section
+      aria-labelledby="profiles-title"
+      aria-busy={load.busy}
+      className="flex flex-col gap-4"
+    >
       <h2 id="profiles-title" className="text-lg font-semibold">
         Profils
       </h2>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-(color:--border) p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-48 flex-1 flex-col gap-2">
-            <Label htmlFor="default-profile">Profil par défaut</Label>
-            <select
-              id="default-profile"
-              className="h-9 rounded-md border border-(color:--input) bg-transparent px-3 text-sm"
-              disabled={pending}
-              value={current?.name ?? PLACEHOLDER}
-              onChange={(event) =>
-                action.mutate({
-                  kind: 'default',
-                  name: event.currentTarget.value,
-                  enabled: current?.enabled ?? true,
-                })
-              }
+      <ResourceScope resource={resource}>
+        {loaded && (
+          <>
+            <div className="flex flex-col gap-3 rounded-xl border border-(color:--border) p-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex min-w-48 flex-1 flex-col gap-2">
+                  <Label htmlFor="default-profile">Profil par défaut</Label>
+                  <Select
+                    id="default-profile"
+                    value={current?.name ?? PLACEHOLDER}
+                    working={resource.working('default-profile')}
+                    onChange={(event) =>
+                      perform('default-profile', {
+                        kind: 'default',
+                        name: event.currentTarget.value,
+                        enabled: current?.enabled ?? true,
+                      })
+                    }
+                  >
+                    {current === undefined && (
+                      <option value={PLACEHOLDER} disabled>
+                        Aucun
+                      </option>
+                    )}
+                    {defaultProfileOptions(names, current?.name).map(
+                      (option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ),
+                    )}
+                  </Select>
+                </div>
+                <Label className="flex items-center gap-2">
+                  <Switch
+                    aria-label="Profil par défaut actif"
+                    disabled={current === undefined}
+                    checked={current?.enabled ?? false}
+                    working={resource.working('default-enabled')}
+                    onCheckedChange={(enabled) =>
+                      perform('default-enabled', {
+                        kind: 'default',
+                        name: current?.name ?? '',
+                        enabled,
+                      })
+                    }
+                  />
+                  Actif
+                </Label>
+              </div>
+              <p className="text-sm text-(color:--muted-foreground)">
+                Quand il est actif, <code>/mcp</code> sert ce Profil. Sinon,
+                tous les Serveurs.
+              </p>
+            </div>
+
+            <form
+              onSubmit={submit}
+              noValidate
+              className="flex flex-col gap-2 sm:flex-row sm:items-start"
             >
-              {current === undefined && (
-                <option value={PLACEHOLDER} disabled>
-                  Aucun
-                </option>
-              )}
-              {defaultProfileOptions(names, current?.name).map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <Label htmlFor={nameId}>Nouveau Profil</Label>
+                <Input
+                  id={nameId}
+                  value={draft}
+                  autoComplete="off"
+                  aria-invalid={draftError !== undefined}
+                  aria-describedby={
+                    draftError === undefined ? undefined : errorId
+                  }
+                  onChange={(event) => {
+                    setDraft(event.currentTarget.value);
+                    setDraftError(undefined);
+                  }}
+                />
+                {draftError !== undefined && (
+                  <p
+                    id={errorId}
+                    className="text-sm text-(color:--destructive)"
+                  >
+                    {draftError}
+                  </p>
+                )}
+              </div>
+              <Button
+                type="submit"
+                disabled={draft.length === 0}
+                working={resource.working('create')}
+                className="sm:mt-7"
+              >
+                Créer le Profil
+              </Button>
+            </form>
+          </>
+        )}
+
+        {failure !== undefined && (
+          <DismissibleAlert
+            label="Fermer l'erreur des Profils"
+            onDismiss={() => setFailure(undefined)}
+          >
+            {failureText(failure.error)}
+          </DismissibleAlert>
+        )}
+        {profiles.isError && (
+          <Alert variant="destructive" role="alert">
+            Les Profils ne se lisent pas. Nouvel essai dans quelques secondes.
+          </Alert>
+        )}
+        {load.spinner && (
+          <div className="flex justify-center py-8">
+            <Spinner className="size-6" />
           </div>
-          <Label className="flex items-center gap-2">
-            <Switch
-              aria-label="Profil par défaut actif"
-              disabled={pending || current === undefined}
-              checked={current?.enabled ?? false}
-              onCheckedChange={(enabled) =>
-                action.mutate({
-                  kind: 'default',
-                  name: current?.name ?? '',
-                  enabled,
-                })
-              }
-            />
-            Actif
-          </Label>
-        </div>
-        <p className="text-sm text-(color:--muted-foreground)">
-          Quand il est actif, <code>/mcp</code> sert ce Profil. Sinon, tous les
-          Serveurs.
-        </p>
-      </div>
+        )}
+        {loaded && list.length === 0 && (
+          <p className="text-sm text-(color:--muted-foreground)">
+            Aucun Profil dans la Config.
+          </p>
+        )}
 
-      <form
-        onSubmit={submit}
-        noValidate
-        className="flex flex-col gap-2 sm:flex-row sm:items-start"
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <Label htmlFor={nameId}>Nouveau Profil</Label>
-          <Input
-            id={nameId}
-            value={draft}
-            autoComplete="off"
-            aria-invalid={draftError !== undefined}
-            aria-describedby={draftError === undefined ? undefined : errorId}
-            onChange={(event) => {
-              setDraft(event.currentTarget.value);
-              setDraftError(undefined);
-            }}
-          />
-          {draftError !== undefined && (
-            <p id={errorId} className="text-sm text-(color:--destructive)">
-              {draftError}
-            </p>
-          )}
-        </div>
-        <Button
-          type="submit"
-          disabled={pending || draft.length === 0}
-          className="sm:mt-7"
-        >
-          Créer le Profil
-        </Button>
-      </form>
-
-      {failed !== undefined && (
-        <Alert variant="destructive" role="alert">
-          {failed}
-        </Alert>
-      )}
-      {profiles.isError && (
-        <Alert variant="destructive" role="alert">
-          Les Profils ne se lisent pas. Nouvel essai dans quelques secondes.
-        </Alert>
-      )}
-      {profiles.data !== undefined && list.length === 0 && (
-        <p className="text-sm text-(color:--muted-foreground)">
-          Aucun Profil dans la Config.
-        </p>
-      )}
-
-      <ul className="flex flex-col gap-3">
-        {list.map((profile) => (
-          <ProfileRow
-            key={profile.name}
-            name={profile.name}
-            etag={profile.etag}
-            members={profile.servers}
-            servers={state.servers}
-            problems={profileProblems(state.problems, profile.name)}
-            pending={pending}
-            onAction={action.mutate}
-          />
-        ))}
-      </ul>
+        {loaded && (
+          <ul className="flex flex-col gap-3">
+            {list.map((profile) => (
+              <ProfileRow
+                key={profile.name}
+                name={profile.name}
+                etag={profile.etag}
+                members={profile.servers}
+                servers={state.servers}
+                problems={profileProblems(state.problems, profile.name)}
+                working={resource.working}
+                onAction={perform}
+              />
+            ))}
+          </ul>
+        )}
+      </ResourceScope>
     </section>
   );
 }

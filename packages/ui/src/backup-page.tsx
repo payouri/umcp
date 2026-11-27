@@ -6,6 +6,8 @@ import {
   type Client,
 } from '@umcp/contracts';
 import { type FormEvent, useState } from 'react';
+import { toast } from 'sonner';
+import { ResourceScope, useResource } from './action.tsx';
 import {
   useExportBackup,
   useInspectBackup,
@@ -17,6 +19,7 @@ import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
+import { Radio } from './components/ui/radio.tsx';
 import { Shell } from './shell.tsx';
 
 const failureText = (error: unknown, fallback: string) =>
@@ -26,86 +29,105 @@ const failureText = (error: unknown, fallback: string) =>
       ? 'Le Coffre ne s’ouvre pas : la clé maître ne correspond pas à son fichier.'
       : fallback;
 
+const READ_FILE_FAILED = 'Impossible de lire le fichier choisi.';
+
+/** The file could not be read: nothing was sent to the Gateway. */
+class FileReadError extends Error {}
+
+async function encodeFile(file: File): Promise<string> {
+  try {
+    return toBase64(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    throw new FileReadError();
+  }
+}
+
+const failureOf = (error: unknown, fallback: string) =>
+  error instanceof FileReadError
+    ? READ_FILE_FAILED
+    : failureText(error, fallback);
+
 function ExportForm({ client }: { client: Client }) {
   const exporting = useExportBackup(client);
+  const resource = useResource('backup:export');
   const [passphrase, setPassphrase] = useState('');
   const [again, setAgain] = useState('');
-  const [saved, setSaved] = useState<string>();
+  const [failure, setFailure] = useState<string>();
   const mismatch = again !== '' && again !== passphrase;
   const ready = passphrase !== '' && passphrase === again;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!ready) return;
-    exporting.mutate(passphrase, {
+    if (!ready || resource.blocked) return;
+    setFailure(undefined);
+    void resource.run(() => exporting.mutateAsync(passphrase), {
       onSuccess: ({ file, headers }) => {
         const filename = exportFilename(headers.get('content-disposition'));
         saveFile(file, filename);
-        setSaved(filename);
+        toast.success(`${filename} est téléchargé.`);
         setPassphrase('');
         setAgain('');
       },
+      onError: (error) =>
+        setFailure(failureText(error, 'Impossible d’exporter les Secrets.')),
     });
   };
 
   return (
-    <form
-      onSubmit={submit}
-      aria-label="Export des Secrets"
-      className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4"
-    >
-      <h3 className="font-medium">Exporter les Secrets</h3>
-      <p className="text-sm text-(color:--muted-foreground)">
-        Le fichier .age contient les noms et les valeurs de tous les Secrets,
-        chiffrés par la phrase de passe. Il se relit avec age -d, sans le
-        Gateway. Sans cette phrase, il ne s’ouvre plus.
-      </p>
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="export-passphrase">Phrase de passe</Label>
-          <Input
-            id="export-passphrase"
-            type="password"
-            autoComplete="new-password"
-            value={passphrase}
-            onChange={(event) => setPassphrase(event.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="export-passphrase-again">
-            Confirmer la phrase de passe
-          </Label>
-          <Input
-            id="export-passphrase-again"
-            type="password"
-            autoComplete="new-password"
-            aria-invalid={mismatch}
-            value={again}
-            onChange={(event) => setAgain(event.target.value)}
-          />
-        </div>
-      </div>
-      {mismatch && (
-        <p role="alert" className="text-sm text-(color:--destructive)">
-          Les deux phrases de passe ne sont pas identiques.
+    <ResourceScope resource={resource}>
+      <form
+        onSubmit={submit}
+        aria-label="Export des Secrets"
+        className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4"
+      >
+        <h3 className="font-medium">Exporter les Secrets</h3>
+        <p className="text-sm text-(color:--muted-foreground)">
+          Le fichier .age contient les noms et les valeurs de tous les Secrets,
+          chiffrés par la phrase de passe. Il se relit avec age -d, sans le
+          Gateway. Sans cette phrase, il ne s’ouvre plus.
         </p>
-      )}
-      {exporting.isError && (
-        <Alert variant="destructive" role="alert">
-          {failureText(exporting.error, 'Impossible d’exporter les Secrets.')}
-        </Alert>
-      )}
-      {saved !== undefined && (
-        <Alert variant="success" role="status">
-          {saved} est téléchargé.
-        </Alert>
-      )}
-      <div>
-        <Button type="submit" disabled={!ready || exporting.isPending}>
-          Exporter et télécharger
-        </Button>
-      </div>
-    </form>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="export-passphrase">Phrase de passe</Label>
+            <Input
+              id="export-passphrase"
+              type="password"
+              autoComplete="new-password"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="export-passphrase-again">
+              Confirmer la phrase de passe
+            </Label>
+            <Input
+              id="export-passphrase-again"
+              type="password"
+              autoComplete="new-password"
+              aria-invalid={mismatch}
+              value={again}
+              onChange={(event) => setAgain(event.target.value)}
+            />
+          </div>
+        </div>
+        {mismatch && (
+          <p role="alert" className="text-sm text-(color:--destructive)">
+            Les deux phrases de passe ne sont pas identiques.
+          </p>
+        )}
+        {failure !== undefined && (
+          <Alert variant="destructive" role="alert">
+            {failure}
+          </Alert>
+        )}
+        <div>
+          <Button type="submit" working disabled={!ready}>
+            Exporter et télécharger
+          </Button>
+        </div>
+      </form>
+    </ResourceScope>
   );
 }
 
@@ -137,9 +159,13 @@ function Inspection({
               <fieldset className="ml-auto flex gap-3 text-sm">
                 <legend className="sr-only">Choix pour {name}</legend>
                 {(['keep', 'overwrite'] as const).map((choice) => (
-                  <label key={choice} className="flex items-center gap-1">
-                    <input
-                      type="radio"
+                  <label
+                    key={choice}
+                    htmlFor={`choice-${name}-${choice}`}
+                    className="flex items-center gap-1"
+                  >
+                    <Radio
+                      id={`choice-${name}-${choice}`}
                       name={`choice-${name}`}
                       checked={(choices[name] ?? 'keep') === choice}
                       onChange={() => onChoose(name, choice)}
@@ -161,22 +187,16 @@ function Inspection({
 function RestoreForm({ client }: { client: Client }) {
   const inspect = useInspectBackup(client);
   const restore = useRestoreBackup(client);
+  // The read and the restoration share the file, the passphrase and the
+  // choices: one resource, so either blocks the whole form.
+  const resource = useResource('backup:restore');
   const [file, setFile] = useState<File>();
   const [passphrase, setPassphrase] = useState('');
   const [inspection, setInspection] = useState<BackupInspection>();
   const [choices, setChoices] = useState<Record<string, BackupChoice>>({});
   const [restored, setRestored] = useState<BackupRestored>();
-  const [readError, setReadError] = useState(false);
-
-  const read = async () => {
-    if (file === undefined) return;
-    try {
-      return toBase64(new Uint8Array(await file.arrayBuffer()));
-    } catch {
-      setReadError(true);
-      return undefined;
-    }
-  };
+  const [readFailure, setReadFailure] = useState<string>();
+  const [restoreFailure, setRestoreFailure] = useState<string>();
 
   const reset = () => {
     setFile(undefined);
@@ -185,34 +205,45 @@ function RestoreForm({ client }: { client: Client }) {
     setChoices({});
   };
 
-  const submitInspect = async (event: FormEvent) => {
+  // Reading the file is part of the action: the button is blocked from the click on.
+  const submitInspect = (event: FormEvent) => {
     event.preventDefault();
-    setReadError(false);
+    if (file === undefined || passphrase === '' || resource.blocked) return;
+    setReadFailure(undefined);
     setRestored(undefined);
-    const encoded = await read();
-    if (encoded === undefined) return;
-    inspect.mutate(
-      { file: encoded, passphrase },
+    void resource.run(
+      async () => {
+        const encoded = await encodeFile(file);
+        return inspect.mutateAsync({ file: encoded, passphrase });
+      },
       {
+        label: 'read',
         onSuccess: (body) => {
           setInspection(body);
           setChoices({});
         },
+        onError: (error) =>
+          setReadFailure(failureOf(error, 'Impossible de lire la sauvegarde.')),
       },
     );
   };
 
-  const submitRestore = async () => {
-    setReadError(false);
-    const encoded = await read();
-    if (encoded === undefined) return;
-    restore.mutate(
-      { file: encoded, passphrase, choices },
+  const submitRestore = () => {
+    if (file === undefined || resource.blocked) return;
+    setRestoreFailure(undefined);
+    void resource.run(
+      async () => {
+        const encoded = await encodeFile(file);
+        return restore.mutateAsync({ file: encoded, passphrase, choices });
+      },
       {
+        label: 'restore',
         onSuccess: (body) => {
           setRestored(body);
           reset();
         },
+        onError: (error) =>
+          setRestoreFailure(failureOf(error, 'Impossible de restaurer.')),
       },
     );
   };
@@ -224,91 +255,89 @@ function RestoreForm({ client }: { client: Client }) {
         D’abord le fichier est lu et ses noms s’affichent, sans valeur. Rien
         n’est écrit tant que vous n’avez pas confirmé.
       </p>
-      <form
-        onSubmit={(event) => void submitInspect(event)}
-        aria-label="Lecture d'une sauvegarde"
-        className="grid gap-3 md:grid-cols-2"
-      >
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="restore-file">Fichier .age</Label>
-          <Input
-            id="restore-file"
-            type="file"
-            accept=".age"
-            onChange={(event) => {
-              setFile(event.target.files?.[0]);
-              setInspection(undefined);
-            }}
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="restore-passphrase">Phrase de passe du fichier</Label>
-          <Input
-            id="restore-passphrase"
-            type="password"
-            autoComplete="off"
-            value={passphrase}
-            onChange={(event) => {
-              setPassphrase(event.target.value);
-              setInspection(undefined);
-            }}
-          />
-        </div>
-        <div>
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={
-              file === undefined || passphrase === '' || inspect.isPending
-            }
-          >
-            Lire le fichier
-          </Button>
-        </div>
-      </form>
-      {readError && (
-        <Alert variant="destructive" role="alert">
-          Impossible de lire le fichier choisi.
-        </Alert>
-      )}
-      {inspect.isError && (
-        <Alert variant="destructive" role="alert">
-          {failureText(inspect.error, 'Impossible de lire la sauvegarde.')}
-        </Alert>
-      )}
-      {inspection !== undefined && (
-        <>
-          {inspection.secrets.length === 0 ? (
-            <p className="text-sm text-(color:--muted-foreground)">
-              Ce fichier ne contient aucun Secret.
-            </p>
-          ) : (
-            <Inspection
-              inspection={inspection}
-              choices={choices}
-              onChoose={(name, choice) =>
-                setChoices({ ...choices, [name]: choice })
-              }
+      <ResourceScope resource={resource}>
+        <form
+          onSubmit={submitInspect}
+          aria-label="Lecture d'une sauvegarde"
+          className="grid gap-3 md:grid-cols-2"
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="restore-file">Fichier .age</Label>
+            <Input
+              id="restore-file"
+              type="file"
+              accept=".age"
+              onChange={(event) => {
+                setFile(event.target.files?.[0]);
+                setInspection(undefined);
+              }}
             />
-          )}
-          {restore.isError && (
-            <Alert variant="destructive" role="alert">
-              {failureText(restore.error, 'Impossible de restaurer.')}
-            </Alert>
-          )}
-          <div className="flex gap-2">
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="restore-passphrase">
+              Phrase de passe du fichier
+            </Label>
+            <Input
+              id="restore-passphrase"
+              type="password"
+              autoComplete="off"
+              value={passphrase}
+              onChange={(event) => {
+                setPassphrase(event.target.value);
+                setInspection(undefined);
+              }}
+            />
+          </div>
+          <div>
             <Button
-              disabled={restore.isPending}
-              onClick={() => void submitRestore()}
+              type="submit"
+              variant="outline"
+              working={resource.working('read')}
+              disabled={file === undefined || passphrase === ''}
             >
-              Restaurer
-            </Button>
-            <Button variant="ghost" onClick={reset}>
-              Annuler
+              Lire le fichier
             </Button>
           </div>
-        </>
-      )}
+        </form>
+        {readFailure !== undefined && (
+          <Alert variant="destructive" role="alert">
+            {readFailure}
+          </Alert>
+        )}
+        {restoreFailure !== undefined && (
+          <Alert variant="destructive" role="alert">
+            {restoreFailure}
+          </Alert>
+        )}
+        {inspection !== undefined && (
+          <>
+            {inspection.secrets.length === 0 ? (
+              <p className="text-sm text-(color:--muted-foreground)">
+                Ce fichier ne contient aucun Secret.
+              </p>
+            ) : (
+              <Inspection
+                inspection={inspection}
+                choices={choices}
+                onChoose={(name, choice) =>
+                  setChoices({ ...choices, [name]: choice })
+                }
+              />
+            )}
+            <div className="flex gap-2">
+              <Button
+                working={resource.working('restore')}
+                onClick={submitRestore}
+              >
+                Restaurer
+              </Button>
+              <Button variant="ghost" onClick={reset}>
+                Annuler
+              </Button>
+            </div>
+          </>
+        )}
+      </ResourceScope>
       {restored !== undefined && (
         <Alert variant="success" role="status">
           {restored.written.length} Secret

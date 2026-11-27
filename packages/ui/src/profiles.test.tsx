@@ -10,6 +10,7 @@ import {
   within,
 } from '@testing-library/react';
 import { Router } from 'wouter';
+import { INSTANT_CLOCK } from '../test/clock.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { App } from './app.tsx';
 
@@ -36,7 +37,7 @@ async function open(extra: Record<string, unknown>) {
   gateway = await startGateway(servers, undefined, { config: extra });
   render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} />
+      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   fireEvent.change(screen.getByLabelText('Jeton'), {
@@ -78,7 +79,7 @@ test('the Profiles are listed with their servers, and all cannot be created', as
 
 test('a new Profile is created empty, then a server is checked into it', async () => {
   const started = await open({ profiles: {} });
-  fireEvent.change(screen.getByLabelText('Nouveau Profil'), {
+  fireEvent.change(await screen.findByLabelText('Nouveau Profil'), {
     target: { value: 'coolify' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Créer le Profil' }));

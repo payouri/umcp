@@ -14,6 +14,7 @@ import {
 import { createClient, prewarmRoute } from '@umcp/contracts';
 import type { FakeProgram, RunOptions, RunResult } from '@umcp/platform';
 import { Router } from 'wouter';
+import { INSTANT_CLOCK } from '../test/clock.ts';
 import {
   pingProgram,
   startGateway,
@@ -52,7 +53,7 @@ async function open(
   gateway = await startGateway(config, programs);
   const view = render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} />
+      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   return { ...view, gateway };
@@ -260,7 +261,7 @@ test('the check button offers the update, and accepting it writes the new defaul
   gateway = started;
   render(
     <Router base="/ui">
-      <App fetch={started.fetch} />
+      <App fetch={started.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   await screen.findByText('Aucune mise à jour proposée.');
@@ -333,6 +334,7 @@ test('an unseen Runtime error shows in the banner and on the row, and opening th
   await screen.findByText('1 erreur d’exécution non vue', undefined, {
     timeout: 5000,
   });
+  await waitFor(() => expect(row('fs')).toBeDefined());
   expect(row('fs').getByText(/dernière erreur/)).toBeDefined();
 
   fireEvent.click(row('fs').getByRole('link', { name: 'fs' }));
@@ -454,7 +456,7 @@ test('Retirer lists the Profiles it touches, warns of an empty one, and removes 
   cleanup();
   render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} />
+      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
 
@@ -501,3 +503,60 @@ test('cancelling the confirmation removes nothing', async () => {
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(gateway.requests.some((r) => r.startsWith('DELETE'))).toBe(false);
 });
+
+test('the Gateway banner shows after two failed polls in a row, on every page, in place of the Problems, and goes at the next good poll', async () => {
+  localStorage.setItem('umcp.token', TOKEN);
+  gateway = await startGateway(servers);
+  const real = gateway.fetch;
+  let failing = false;
+  let failed = 0;
+  const wrapped = Object.assign(
+    (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (failing && String(input).endsWith('/api/state')) {
+        failed += 1;
+        return Promise.reject(new TypeError('network down'));
+      }
+      return real(input, init);
+    },
+    { preconnect: () => {} },
+  );
+  render(
+    <Router base="/ui">
+      <App fetch={wrapped} clock={INSTANT_CLOCK} />
+    </Router>,
+  );
+  await screen.findByRole('heading', { name: 'Serveurs' });
+  const banner = () => screen.queryByText(/Gateway injoignable/);
+  const problems = () => screen.queryByRole('button', { name: /1 problème/ });
+  await waitFor(() => expect(problems()).not.toBeNull());
+  const timeout = { timeout: STATE_POLL_MS * 3 };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  failing = true;
+  await waitFor(() => expect(failed).toBe(1), timeout);
+  await settle();
+  expect(banner()).toBeNull();
+  failing = false;
+  const statePolls = () =>
+    gateway?.requests.filter((line) => line === 'GET /api/state').length ?? 0;
+  const seen = statePolls();
+  await waitFor(() => expect(statePolls()).toBeGreaterThan(seen), timeout);
+  await settle();
+  expect(banner()).toBeNull();
+
+  failing = true;
+  const before = failed;
+  await waitFor(() => expect(failed).toBe(before + 2), timeout);
+  await waitFor(() => expect(banner()).not.toBeNull());
+  expect(problems()).toBeNull();
+  expect(screen.queryByText(/Le Gateway ne répond pas/)).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: 'Secrets' }));
+  expect(banner()).not.toBeNull();
+  expect(problems()).toBeNull();
+
+  failing = false;
+  const polled = statePolls();
+  await waitFor(() => expect(statePolls()).toBeGreaterThan(polled), timeout);
+  await waitFor(() => expect(banner()).toBeNull());
+  expect(problems()).not.toBeNull();
+}, 20_000);

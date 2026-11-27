@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { Problem, StateServer } from '@umcp/contracts';
+import { INSTANT_CLOCK } from '../test/clock.ts';
+import { ActionsProvider } from './action.tsx';
 import { ServerRow } from './server-list.tsx';
 
 afterEach(cleanup);
@@ -22,15 +24,16 @@ const problem: Problem = {
 
 function renderRow(name: string, problems: readonly Problem[]) {
   render(
-    <ul>
-      <ServerRow
-        name={name}
-        server={server}
-        problems={problems}
-        pending={false}
-        onAction={() => {}}
-      />
-    </ul>,
+    <ActionsProvider clock={INSTANT_CLOCK}>
+      <ul>
+        <ServerRow
+          name={name}
+          server={server}
+          problems={problems}
+          perform={async () => {}}
+        />
+      </ul>
+    </ActionsProvider>,
   );
 }
 

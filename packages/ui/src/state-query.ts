@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   queryOptions,
   useMutation,
   useQueryClient,
@@ -19,6 +20,8 @@ import {
   stopServerRoute,
   type Update,
 } from '@umcp/contracts';
+import { useCallback } from 'react';
+import { type Clock, useClock } from './action.tsx';
 
 export const STATE_KEY = ['state'] as const;
 
@@ -61,28 +64,109 @@ async function perform(client: Client, { name, kind }: ServerAction) {
   }
 }
 
-/** An action on one server, then a fresh `/api/state` whatever came of it. */
+/** How long a write waits for the Config to reload before it lets go. */
+const RELOAD_WAIT_MS = 10_000;
+
+/** The write was made, but `/api/state` did not show it before the wait ran out. */
+export class ConfigNotReloaded extends Error {
+  constructor() {
+    super('The Config did not reload in time.');
+  }
+}
+
+export const CONFIG_NOT_RELOADED_TEXT =
+  "L'écriture est faite, mais la Config ne s'est pas rechargée à temps.";
+
+/**
+ * Resolves once `/api/state` shows what the write put in the Config, and
+ * rejects with `ConfigNotReloaded` when the wait runs out first. The Gateway
+ * reloads the Config after the write answers, so the first read still brings
+ * the old value: the poll brings the new one.
+ */
+export function stateShows(
+  queryClient: QueryClient,
+  clock: Clock,
+  reached: (state: State | undefined) => boolean,
+): Promise<void> {
+  const shown = () => reached(queryClient.getQueryData<State>(STATE_KEY));
+  return new Promise((resolve, reject) => {
+    if (shown()) {
+      resolve();
+      return;
+    }
+    const finish = (seen: boolean) => {
+      unsubscribe();
+      clock.clearTimeout(giveUp);
+      if (seen) resolve();
+      else reject(new ConfigNotReloaded());
+    };
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      if (shown()) finish(true);
+    });
+    const giveUp = clock.setTimeout(() => finish(false), RELOAD_WAIT_MS);
+  });
+}
+
+/**
+ * An action on one server, then a fresh `/api/state` whatever came of it. A
+ * toggle goes on until the state shows the new value, so the Switch never
+ * falls back on the old one before it flips. Each call is its own mutation:
+ * two servers can act at once.
+ */
 export function useServerAction(client: Client) {
   const queryClient = useQueryClient();
-  return useMutation({
+  const clock = useClock();
+  const { mutateAsync } = useMutation({
     mutationFn: (action: ServerAction) => perform(client, action),
     onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
   });
+  return useCallback(
+    async (action: ServerAction) => {
+      await mutateAsync(action);
+      const { name, kind } = action;
+      if (kind === 'enable' || kind === 'disable') {
+        // An `invalid` entry never shows as `disabled`: the write is in the
+        // Config all the same, and the entry's Problem says why it cannot run.
+        await stateShows(queryClient, clock, (state) => {
+          const server = state?.servers[name];
+          return (
+            server === undefined ||
+            server.state === 'invalid' ||
+            (server.state === 'disabled') === (kind === 'disable')
+          );
+        });
+      }
+    },
+    [mutateAsync, queryClient, clock],
+  );
 }
 
-/** The registries are asked now, then a fresh `/api/state` brings the proposals. */
+/**
+ * The registries are asked now, then a fresh `/api/state` brings the proposals.
+ * The call settles once that state is read.
+ */
 export function useCheckVersions(client: Client) {
   const queryClient = useQueryClient();
-  return useMutation({
+  const { mutateAsync } = useMutation({
     mutationFn: () => client.call(checkVersionsRoute),
     onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
   });
+  return useCallback(async () => {
+    await mutateAsync();
+  }, [mutateAsync]);
 }
 
-/** Accepts the version an update offers: every entry that follows it moves. */
+/**
+ * Accepts the version an update offers: every entry that follows it moves.
+ * Each call is its own mutation, so two updates can be accepted at once. The
+ * proposals come from the Config, which reloads after the write answers: the
+ * call goes on until `/api/state` stops offering the old version, so the row
+ * never comes back with the same proposal.
+ */
 export function useAcceptVersion(client: Client) {
   const queryClient = useQueryClient();
-  return useMutation({
+  const clock = useClock();
+  const { mutateAsync } = useMutation({
     mutationFn: ({ registry, package: name, latest }: Update) =>
       client.call(acceptVersionRoute, {
         params: { registry, package: name },
@@ -90,6 +174,23 @@ export function useAcceptVersion(client: Client) {
       }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
   });
+  return useCallback(
+    async (update: Update) => {
+      await mutateAsync(update);
+      await stateShows(
+        queryClient,
+        clock,
+        (state) =>
+          !(state?.updates ?? []).some(
+            ({ registry, package: name, current }) =>
+              registry === update.registry &&
+              name === update.package &&
+              current === update.current,
+          ),
+      );
+    },
+    [mutateAsync, queryClient, clock],
+  );
 }
 
 /**
@@ -118,7 +219,7 @@ export function profilesQueryOptions(client: Client) {
 }
 
 /** Removes an entry, with the ETag it is read with: a change made since refuses the write. */
-export function useRemoveServer(client: Client, onRemoved: () => void) {
+export function useRemoveServer(client: Client) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (name: string) => {
@@ -132,21 +233,6 @@ export function useRemoveServer(client: Client, onRemoved: () => void) {
         headers: etag === null ? {} : { 'if-match': etag },
       });
     },
-    // The gateway reloads the Config after the DELETE answers, so a refetch now
-    // would bring the entry back: on success the poll takes over.
-    onSuccess: async (_data, name) => {
-      // Before the cache edit: dropping the entry unmounts the detail page, and
-      // a callback passed to `mutate` would then never run.
-      onRemoved();
-      await queryClient.cancelQueries({ queryKey: STATE_KEY });
-      queryClient.setQueryData<State>(STATE_KEY, (state) => {
-        if (state === undefined || !(name in state.servers)) {
-          return state;
-        }
-        const { [name]: _removed, ...servers } = state.servers;
-        return { ...state, servers };
-      });
-    },
     onSettled: (_data, error) =>
       Promise.all([
         error === null
@@ -154,5 +240,25 @@ export function useRemoveServer(client: Client, onRemoved: () => void) {
           : queryClient.invalidateQueries({ queryKey: STATE_KEY }),
         queryClient.invalidateQueries({ queryKey: PROFILES_KEY }),
       ]),
+  });
+}
+
+/**
+ * Drops a removed entry from the cached state. The Gateway reloads the Config
+ * after the DELETE answers, so a refetch now would bring the entry back: the
+ * poll takes over from here. Called once the removal has been shown, because
+ * dropping the entry unmounts the detail page.
+ */
+export async function dropServerFromState(
+  queryClient: QueryClient,
+  name: string,
+) {
+  await queryClient.cancelQueries({ queryKey: STATE_KEY });
+  queryClient.setQueryData<State>(STATE_KEY, (state) => {
+    if (state === undefined || !(name in state.servers)) {
+      return state;
+    }
+    const { [name]: _removed, ...servers } = state.servers;
+    return { ...state, servers };
   });
 }

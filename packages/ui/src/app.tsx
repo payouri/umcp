@@ -7,6 +7,7 @@ import {
 import { ApiError, createClient } from '@umcp/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Route, Switch } from 'wouter';
+import { ActionsProvider, type Clock, DEFAULT_CLOCK } from './action.tsx';
 import { AddPage } from './add-page.tsx';
 import { BackupPage } from './backup-page.tsx';
 import { Dashboard } from './dashboard.tsx';
@@ -18,7 +19,13 @@ import { TokensPage } from './tokens-page.tsx';
 
 const REFUSED = 'Le Gateway a refusé le Jeton. Collez-en un autre.';
 
-export function App({ fetch: doFetch }: { fetch?: typeof fetch }) {
+export function App({
+  fetch: doFetch,
+  clock = DEFAULT_CLOCK,
+}: {
+  fetch?: typeof fetch;
+  clock?: Clock;
+}) {
   const [token, setToken] = useState(readToken);
   const [notice, setNotice] = useState<string>();
   const onError = useRef<(error: unknown) => void>(() => {});
@@ -72,33 +79,36 @@ export function App({ fetch: doFetch }: { fetch?: typeof fetch }) {
   );
 
   const signOut = () => logout();
+  const refused = () => logout(REFUSED);
 
   return (
     <QueryClientProvider client={queryClient}>
-      {client === undefined ? (
-        login
-      ) : (
-        <>
-          <OrphanOffer client={client} />
-          <Switch>
-            <Route path="/add">
-              <AddPage client={client} />
-            </Route>
-            <Route path="/secrets">
-              <SecretsPage client={client} onLogout={signOut} />
-            </Route>
-            <Route path="/backup">
-              <BackupPage client={client} onLogout={signOut} />
-            </Route>
-            <Route path="/tokens">
-              <TokensPage client={client} onLogout={signOut} />
-            </Route>
-            <Route>
-              <Dashboard client={client} onLogout={signOut} />
-            </Route>
-          </Switch>
-        </>
-      )}
+      <ActionsProvider clock={clock}>
+        {client === undefined ? (
+          login
+        ) : (
+          <>
+            <OrphanOffer client={client} />
+            <Switch>
+              <Route path="/add">
+                <AddPage client={client} onRefused={refused} />
+              </Route>
+              <Route path="/secrets">
+                <SecretsPage client={client} onLogout={signOut} />
+              </Route>
+              <Route path="/backup">
+                <BackupPage client={client} onLogout={signOut} />
+              </Route>
+              <Route path="/tokens">
+                <TokensPage client={client} onLogout={signOut} />
+              </Route>
+              <Route>
+                <Dashboard client={client} onLogout={signOut} />
+              </Route>
+            </Switch>
+          </>
+        )}
+      </ActionsProvider>
     </QueryClientProvider>
   );
 }

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Client } from '@umcp/contracts';
 import { useEffect, useRef, useState } from 'react';
+import { ResourceScope, useResource } from './action.tsx';
 import {
   SECRETS_KEY,
   secretsQueryOptions,
@@ -8,6 +9,7 @@ import {
 } from './admin-queries.ts';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { secretResource } from './resource-keys.ts';
 import { stateQueryOptions } from './state-query.ts';
 
 /**
@@ -20,7 +22,6 @@ export function OrphanOffer({ client }: { client: Client }) {
   const queryClient = useQueryClient();
   const loadedAt = useQuery(stateQueryOptions(client)).data?.config.loaded_at;
   const secrets = useQuery(secretsQueryOptions(client)).data;
-  const remove = useDeleteSecret(client);
   const used = useRef(new Set<string>());
   const seenLoadedAt = useRef(loadedAt);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
@@ -46,36 +47,68 @@ export function OrphanOffer({ client }: { client: Client }) {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 pt-4">
       {offered.map(({ name }) => (
-        <Alert
+        <OrphanItem
           key={name}
-          variant="warning"
-          role="status"
-          className="flex flex-wrap items-center gap-3"
-        >
-          <span>
-            Plus aucune entrée n'utilise le Secret <strong>{name}</strong>. Le
-            supprimer ?
-          </span>
-          <span className="ml-auto flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setKept(new Set(kept).add(name))}
-            >
-              Le garder
-            </Button>
-            <Button
-              size="sm"
-              variant="destructive"
-              aria-label={`Supprimer le Secret ${name}`}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(name)}
-            >
-              Supprimer
-            </Button>
-          </span>
-        </Alert>
+          client={client}
+          name={name}
+          onKeep={() => setKept(new Set(kept).add(name))}
+        />
       ))}
     </div>
+  );
+}
+
+/** One offer is its own resource: the Secret it deletes, and what the offer shows of it. */
+function OrphanItem({
+  client,
+  name,
+  onKeep,
+}: {
+  client: Client;
+  name: string;
+  onKeep: () => void;
+}) {
+  const remove = useDeleteSecret(client);
+  const resource = useResource(secretResource(name));
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <ResourceScope resource={resource}>
+      <Alert
+        variant="warning"
+        role="status"
+        className="flex flex-wrap items-center gap-3"
+      >
+        <span>
+          Plus aucune entrée n'utilise le Secret <strong>{name}</strong>. Le
+          supprimer ?
+        </span>
+        <span className="ml-auto flex gap-2">
+          <Button size="sm" variant="outline" onClick={onKeep}>
+            Le garder
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            working={resource.working('delete')}
+            aria-label={`Supprimer le Secret ${name}`}
+            onClick={() => {
+              setFailed(false);
+              void resource.run(() => remove.mutateAsync(name), {
+                label: 'delete',
+                onError: () => setFailed(true),
+              });
+            }}
+          >
+            Supprimer
+          </Button>
+        </span>
+        {failed && (
+          <Alert variant="destructive" role="alert" className="basis-full">
+            Impossible de supprimer {name}.
+          </Alert>
+        )}
+      </Alert>
+    </ResourceScope>
   );
 }

@@ -17,6 +17,7 @@ import {
   putSecretRoute,
 } from '@umcp/contracts';
 import { Router } from 'wouter';
+import { INSTANT_CLOCK } from '../test/clock.ts';
 import {
   startGateway,
   type TestGateway,
@@ -64,7 +65,7 @@ async function openOn(screenName: 'Secrets' | 'Jetons') {
   localStorage.setItem('umcp.token', TOKEN);
   render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} />
+      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   fireEvent.click(await screen.findByRole('link', { name: screenName }));
@@ -387,7 +388,7 @@ test('the global Problems banner shows on the Secrets screen, and a Secret Probl
   history.replaceState(null, '', '/ui/tokens');
   render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} />
+      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   fireEvent.click(await screen.findByRole('button', { name: /problème/ }));

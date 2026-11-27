@@ -1,8 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type Client } from '@umcp/contracts';
+import { useState } from 'react';
+import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
-import { profilesQueryOptions, useRemoveServer } from './state-query.ts';
+import { Spinner } from './components/ui/spinner.tsx';
+import { serverResource } from './resource-keys.ts';
+import {
+  dropServerFromState,
+  profilesQueryOptions,
+  useRemoveServer,
+} from './state-query.ts';
 
 /** The Profiles that list `name`, and among them those it would leave empty. */
 export function profilesTouched(
@@ -33,65 +41,89 @@ export function RemoveServer({
   onRemoved: () => void;
 }) {
   const profiles = useQuery(profilesQueryOptions(client));
-  const remove = useRemoveServer(client, onRemoved);
+  const load = useInitialLoad(profiles.isPending);
+  const remove = useRemoveServer(client);
+  const queryClient = useQueryClient();
+  const resource = useResource(serverResource(name));
+  const [failure, setFailure] = useState<{ conflict: boolean }>();
   const { touched, emptied } = profilesTouched(
     profiles.data?.profiles ?? [],
     name,
   );
 
+  const confirm = () => {
+    setFailure(undefined);
+    void resource.run(() => remove.mutateAsync(name), {
+      label: 'remove',
+      // Once the indicator is done: navigate first, the cache edit then drops
+      // the row from a page that is already leaving.
+      onSuccess: () => {
+        onRemoved();
+        void dropServerFromState(queryClient, name);
+      },
+      onError: (error) =>
+        setFailure({
+          conflict: error instanceof ApiError && error.status === 412,
+        }),
+    });
+  };
+
   return (
-    <Alert
-      variant="warning"
-      role="alertdialog"
-      aria-label={`Retirer ${name}`}
-      className="flex flex-col gap-3"
-    >
-      <p className="font-medium">Retirer {name} de la Config ?</p>
-      {profiles.isPending && <p>Chargement des Profils…</p>}
-      {profiles.isError && (
-        <p role="alert">Impossible de lire les Profils : retrait refusé.</p>
-      )}
-      {profiles.data !== undefined &&
-        (touched.length === 0 ? (
-          <p>Aucun Profil ne liste ce serveur.</p>
-        ) : (
-          <p>
-            {touched.length > 1 ? 'Profils touchés' : 'Profil touché'} :{' '}
-            {list(touched)}. Le serveur en sera retiré.
+    <ResourceScope resource={resource}>
+      <Alert
+        variant="warning"
+        role="alertdialog"
+        aria-label={`Retirer ${name}`}
+        className="flex flex-col gap-3"
+      >
+        <p className="font-medium">Retirer {name} de la Config ?</p>
+        {load.spinner && (
+          <div className="flex justify-center">
+            <Spinner className="size-5" />
+          </div>
+        )}
+        {!load.busy && profiles.isError && (
+          <p role="alert">Impossible de lire les Profils : retrait refusé.</p>
+        )}
+        {!load.busy &&
+          profiles.data !== undefined &&
+          (touched.length === 0 ? (
+            <p>Aucun Profil ne liste ce serveur.</p>
+          ) : (
+            <p>
+              {touched.length > 1 ? 'Profils touchés' : 'Profil touché'} :{' '}
+              {list(touched)}. Le serveur en sera retiré.
+            </p>
+          ))}
+        {!load.busy && emptied.length > 0 && (
+          <p className="font-medium">
+            {emptied.length > 1
+              ? `Les Profils ${list(emptied)} deviendront vides.`
+              : `Le Profil ${list(emptied)} deviendra vide.`}
           </p>
-        ))}
-      {emptied.length > 0 && (
-        <p className="font-medium">
-          {emptied.length > 1
-            ? `Les Profils ${list(emptied)} deviendront vides.`
-            : `Le Profil ${list(emptied)} deviendra vide.`}
-        </p>
-      )}
-      {remove.isError && (
-        <p role="alert">
-          {remove.error instanceof ApiError && remove.error.status === 412
-            ? `L'entrée ${name} a changé depuis que la page l'a lue. Réessayez.`
-            : `Impossible de retirer ${name}.`}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={profiles.data === undefined || remove.isPending}
-          onClick={() => remove.mutate(name)}
-        >
-          Confirmer le retrait
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={remove.isPending}
-          onClick={onCancel}
-        >
-          Annuler
-        </Button>
-      </div>
-    </Alert>
+        )}
+        {failure !== undefined && (
+          <Alert variant="destructive" role="alert">
+            {failure.conflict
+              ? `L'entrée ${name} a changé depuis que la page l'a lue. Réessayez.`
+              : `Impossible de retirer ${name}.`}
+          </Alert>
+        )}
+        <div className="flex gap-2">
+          <Button
+            variant="destructive"
+            size="sm"
+            working={resource.working('remove')}
+            disabled={profiles.data === undefined}
+            onClick={confirm}
+          >
+            Confirmer le retrait
+          </Button>
+          <Button variant="outline" size="sm" onClick={onCancel}>
+            Annuler
+          </Button>
+        </div>
+      </Alert>
+    </ResourceScope>
   );
 }

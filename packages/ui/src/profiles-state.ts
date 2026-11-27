@@ -11,7 +11,9 @@ import {
   putDefaultProfileRoute,
   putProfileRoute,
 } from '@umcp/contracts';
-import { STATE_KEY, STATE_POLL_MS } from './state-query.ts';
+import { useCallback } from 'react';
+import { useClock } from './action.tsx';
+import { STATE_KEY, STATE_POLL_MS, stateShows } from './state-query.ts';
 
 export const PROFILES_KEY = ['profiles'] as const;
 
@@ -60,10 +62,13 @@ async function perform(client: Client, action: ProfileAction) {
 /**
  * One write on the Profiles, then fresh Profiles and state whatever came of
  * it: a refused write (412 when the list moved on) shows the list as it is.
+ * The Default Profile lives in `/api/state`, so its write goes on until the
+ * state shows it: the controls never fall back on the old value.
  */
 export function useProfileAction(client: Client) {
   const queryClient = useQueryClient();
-  return useMutation({
+  const clock = useClock();
+  const { mutateAsync } = useMutation({
     mutationFn: (action: ProfileAction) => perform(client, action),
     onSettled: () =>
       Promise.all([
@@ -71,4 +76,17 @@ export function useProfileAction(client: Client) {
         queryClient.invalidateQueries({ queryKey: STATE_KEY }),
       ]),
   });
+  return useCallback(
+    async (action: ProfileAction) => {
+      await mutateAsync(action);
+      if (action.kind === 'default') {
+        const { name, enabled } = action;
+        await stateShows(queryClient, clock, (state) => {
+          const current = state?.default_profile;
+          return current?.name === name && current.enabled === enabled;
+        });
+      }
+    },
+    [mutateAsync, queryClient, clock],
+  );
 }

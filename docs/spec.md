@@ -1039,6 +1039,35 @@ Préchauffer et Arrêter tout n'ont pas de bouton.
   - les définitions de routes de `contracts` satisfont `RouteConfig` sans faire entrer `@hono/zod-openapi` dans le bundle du front ;
   - l'import HTML d'un autre paquet (`@umcp/ui/index.html`) marche sous `linker = "isolated"`, en dev comme dans le binaire.
 
+#### Retours d'action
+
+Une action de l'UI suit un seul cycle, porté par la brique `packages/ui/src/action.tsx` (un contexte et `useResource`), posée sur TanStack Query.
+
+- **Horloge.** `App` reçoit, à côté de son `fetch`, un délai (300 ms par défaut), une durée minimale (400 ms) et un ordonnanceur (`setTimeout`, `clearTimeout`). La brique les lit par un contexte, et ces valeurs n'existent qu'à cet endroit. Les tests d'écran passent une horloge à 0 ms.
+- **Clé de ressource.** Chaque action se rattache à une clé. Tous les contrôles qui agissent sur la même ressource se bloquent ensemble. Le reste de l'écran reste utilisable, et deux ressources peuvent agir en même temps. L'action nomme le contrôle qui l'a lancée (`label`) : la brique le garde avec l'état de la ressource, et `working(label)` désigne ce contrôle tant que l'action tourne. Quand l'action d'une autre ressource doit aussi la bloquer (la vérification des mises à jour pour chaque « Accepter », par exemple), la ressource la nomme dans `blockedBy` : elle se lit bloquée, ou en cours, tant que l'une d'elles l'est, et ses contrôles restent sous un seul `ResourceScope`.
+
+Carte des ressources, c'est-à-dire les contrôles qui se bloquent ensemble. Un nouvel écran s'aligne sur cette table :
+
+| Ressource | Contrôles bloqués ensemble |
+|---|---|
+| Un serveur | son Switch, Relancer, Arrêter, l'édition de son Entrée (Enregistrer, Déplacer dans le Coffre, champs) et son retrait |
+| Les Profils | toute la section, création, membres, suppression, Profil par défaut et Switch « Actif » compris |
+| Un Secret | ses boutons, son formulaire de remplacement et son dialogue de suppression |
+| Un Jeton | sa révocation et son dialogue de confirmation |
+| Les réglages globaux | OpenAPI, délai de repos et niveau de journal |
+| Les mises à jour | « Vérifier » bloque tous les « Accepter » ; chaque « Accepter » ne bloque que sa ligne |
+
+- **Cycle.** Au départ, la ressource est bloquée : les clics sont ignorés et les contrôles portent `aria-disabled`, sans changement visuel. Après le délai, ils prennent `data-pending` (style désactivé, spinner `Loader2` sur le bouton qui travaille). L'action se termine quand les requêtes qu'elle invalide ont été relues. Si l'indicateur s'est affiché, il reste au moins la durée minimale. Le résultat (toast, erreur, fermeture) et le déblocage sont publiés ensemble. Une erreur suit le même cycle qu'un succès.
+- **Premier chargement.** Un écran qui charge pose `aria-busy="true"` dès le départ, affiche un spinner centré après le délai, et ne montre aucun contenu tant que les données ou l'indicateur sont là. Pas de squelette.
+- **Fond.** Les rafraîchissements en arrière-plan n'affichent rien. Aucune mise à jour optimiste.
+- **Boutons.** Le spinner remplace l'icône, ou se centre sur le libellé rendu invisible. Ni le libellé ni la largeur ne changent. Il porte le libellé « En cours » pour les lecteurs d'écran.
+- **Switch, cases à cocher, listes.** Ils n'ont pas de spinner : un indicateur à côté d'eux décalerait la page. Le blocage est le même (`aria-disabled`, jamais `disabled`, changements ignorés, et une liste ne s'ouvre pas). Après le délai, tous les contrôles de la ressource prennent le style désactivé, mais seul celui qui a lancé l'action (`working`) porte l'indicateur, comme le bouton qui travaille. Un Switch et une case pulsent en opacité (`pending-pulse`, qui remplace l'opacité fixe), une liste montre une barre indéterminée dans le bas de sa bordure (`pending-bar`), posée en absolu dans un `span` toujours présent : rien ne bouge autour. Chaque contrôle porte un `role="status"` « En cours » en `sr-only`. Avec `prefers-reduced-motion`, la pulsation devient une opacité fixe plus basse (30 %) et la barre un trait plein. Variantes écartées au prototype : spinner dans le pouce ou à la place de la coche, emplacement réservé à droite, halo pulsant, barre sous le Switch.
+- **Succès.** Un succès visible à l'écran se passe de message. Une confirmation qu'on ne verrait pas autrement passe par un toast `sonner` (le Toaster est dans la coquille). Un résultat à lire reste affiché dans la page.
+- **Erreurs.** Une erreur s'affiche à côté de ce qui a échoué et y reste jusqu'à la tentative suivante ou jusqu'à ce qu'on la ferme. Une erreur qu'on ferme passe par `DismissibleAlert`, dont le bouton nomme ce qui a échoué. Celles qui concernent tout le Gateway passent par le bandeau.
+- **Accessibilité.** Les erreurs locales sont des `Alert` avec `role="alert"`, donc annoncées dès leur apparition. La région live du Toaster annonce les toasts. Le spinner porte le libellé « En cours », et les Switch, cases et listes portent un `role="status"` en `sr-only`.
+- **Formulaires et dialogues.** Pendant l'envoi, les champs, « Annuler », Échap et le clic sur le fond sont bloqués.
+- **Tests de timing.** Ils passent par `App`, avec un `fetch` qui retient les réponses et un ordonnanceur factice, sans faux timers globaux.
+
 ## 12. Serveur maison et Module fs
 
 ### 12.1 Structure d'un Module
