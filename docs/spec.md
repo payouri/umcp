@@ -894,7 +894,9 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
   | Dev (`bun` sur les sources) et tests | fichier de clé local |
   | V1.1, launchd | Keychain via `Bun.secrets` |
   | V1.1, Docker | secret monté dans le conteneur |
+  | V1.7, service `systemd --user` sans TPM2 | le même credential, scellé par la clé d'hôte `/var/lib/systemd/credential.secret` |
 
+- **Sans TPM2** : `umcp install` laisse `systemd-creds` en mode `auto`, qui prend le TPM2 quand il y en a un et la clé d'hôte sinon. Une copie du dossier personnel ne suffit toujours pas pour lire les Secrets. Une image du disque entier suffit, puisqu'elle contient la clé d'hôte. Réinstaller l'OS perd la clé.
 - Le trousseau de l'OS (KWallet) n'est pas utilisé : il dépend du déverrouillage à la connexion, ce qui exclut un démarrage au boot.
 - **Perte de la clé** (TPM réinitialisé, carte mère changée) : il faut ressaisir ou restaurer tous les Secrets. La sauvegarde (10.6) est le filet.
 - **À vérifier au V0** : le chargement par `LoadCredentialEncrypted=`, dans une unit `--user`, d'un credential `--user` scellé par TPM2, sur le poste (systemd 261).
@@ -1411,7 +1413,30 @@ Un repo public pour partager le projet, après le scrubbing des données sensibl
 
 ### 15.9 V1.7 : portabilité
 
-Portabilité du Gateway, via Docker ou une alternative. Le Dockerfile et le compose de la V1.1 en sont un point de départ. Le contenu détaillé et la recette restent à écrire.
+**Contenu**
+
+| Cible | Voie | Clé maître |
+| --- | --- | --- |
+| macOS Apple Silicon | binaire `umcp-darwin-arm64` et plist de la V1.1 | Keychain |
+| Linux arm64 avec systemd | binaire `umcp-linux-arm64`, unit comme en x64 | `systemd-creds` |
+| Linux avec systemd, sans TPM2 | binaire natif, sans code de plus | `systemd-creds`, scellé par la clé d'hôte (10.1) |
+| Linux sans systemd | image `yourikane/umcp` (amd64 et arm64) et compose de la V1.1 | secret monté |
+
+- Sur macOS, l'image tourne sous Docker Desktop, mais ce n'est pas une cible supportée : la RAM et l'isolation y sont celles de la VM. Sur un Linux sans systemd, `umcp serve` au premier plan marche aussi, avec le fichier de clé de `$XDG_DATA_HOME`, sans superviseur ni support.
+- La publication se déclenche sur une release GitHub publiée. `bun run check` et l'e2e tournent sur `ubuntu-latest`, `ubuntu-24.04-arm` et `macos-latest`. Au vert seulement, les trois binaires sont attachés à la release avec `SHA256SUMS`, chacun construit sur le runner de sa cible, et l'image est poussée. Un échec laisse la release vide.
+- L'image porte deux tags immuables, le SHA complet du commit et `vX.Y.Z`, sans `latest`. Le workflow refuse de pousser un tag qui existe déjà, et le repo Docker Hub a le réglage « immutable tags ». Le digest figure dans les notes de version.
+- Il n'y a ni attestation de provenance, ni signature Developer ID, ni notarisation Apple, ni script d'installation. La doc télécharge par `curl`, qui ne pose pas l'attribut de quarantaine de macOS.
+- La publication attend la V1.6 : un artefact d'un repo privé ne se télécharge pas sans authentification.
+
+**Recette**
+
+Sur macOS Apple Silicon, Linux arm64, un Linux avec systemd sans TPM2 et un Linux sans systemd (par l'image) :
+
+- Le Gateway s'installe depuis l'artefact publié, en suivant seulement la doc.
+- Une Session Claude Code se connecte et appelle un tool d'un Serveur agrégé lancé par `npx`, et deux Sessions ne lancent qu'un process du serveur.
+- Les Secrets restent lisibles après un redémarrage de la machine.
+- Le Gateway est relancé après un `kill -9`.
+- `/health` indique le mode d'isolation et, quand la cible le permet, la RAM.
 
 ## 16. Mesure de la RAM (livrable 7)
 
