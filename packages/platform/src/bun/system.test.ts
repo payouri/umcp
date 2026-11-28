@@ -67,6 +67,27 @@ describe('commands behind the Bun platform', () => {
     await platform().systemd.disableNow('umcp.service');
   });
 
+  test('launchd bootout returns once launchd no longer knows the agent', async () => {
+    const prints = join(dir, 'prints');
+    await fake(
+      'launchctl',
+      `if [ "$1" = print ]; then
+  n=$(cat "${prints}" 2>/dev/null || echo 0); echo $((n + 1)) > "${prints}"
+  [ "$n" -lt 2 ] && exit 0
+  echo "Could not find service" >&2; exit 113
+fi
+exit 0`,
+    );
+    const uid = process.getuid?.() ?? 0;
+    await platform().launchd.bootout('dev.universal-mcp.umcp');
+    expect(await log()).toEqual([
+      `launchctl bootout gui/${uid}/dev.universal-mcp.umcp`,
+      `launchctl print gui/${uid}/dev.universal-mcp.umcp`,
+      `launchctl print gui/${uid}/dev.universal-mcp.umcp`,
+      `launchctl print gui/${uid}/dev.universal-mcp.umcp`,
+    ]);
+  });
+
   test('seals and unseals the master key through systemd-creds', async () => {
     await fake(
       'systemd-creds',

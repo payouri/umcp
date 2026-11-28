@@ -104,7 +104,10 @@ describe('GET /api/profiles', () => {
     };
     expect(body.profiles.map((p) => p.name)).toEqual(['work', 'solo']);
     const one = await call(harness, 'GET', '/api/profiles/work');
-    expect(await one.json()).toEqual({ servers: ['echo', 'other'] });
+    expect(await one.json()).toEqual({
+      servers: ['echo', 'other'],
+      hide: [],
+    });
     expect(one.headers.get('etag')).toBe(`"${body.profiles[0]?.etag}"`);
   });
 
@@ -181,6 +184,76 @@ describe('PUT /api/profiles/:name', () => {
     expect(await readFile(file(harness), 'utf8')).toContain('// who sees what');
   });
 
+  test('writes a mask in the object form, and back to the list form once it is empty', async () => {
+    harness = await start();
+    const put = async (body: unknown) =>
+      call(harness as Harness, 'PUT', '/api/profiles/work', {
+        body,
+        ifMatch: await etagOf(harness as Harness, 'work'),
+      });
+    const masked = await put({
+      servers: ['echo', 'other'],
+      hide: ['echo_fail'],
+    });
+    expect(masked.status).toBe(200);
+    expect(await masked.json()).toEqual({
+      servers: ['echo', 'other'],
+      hide: ['echo_fail'],
+    });
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: { servers: ['echo', 'other'], hide: ['echo_fail'] },
+    });
+    const read = await call(harness, 'GET', '/api/profiles/work');
+    expect(await read.json()).toEqual({
+      servers: ['echo', 'other'],
+      hide: ['echo_fail'],
+    });
+    expect((await put({ servers: ['echo', 'other'] })).status).toBe(200);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: ['echo', 'other'],
+    });
+  });
+
+  test('writes instructions, reads them back, and drops them when absent', async () => {
+    harness = await start();
+    const put = async (body: unknown) =>
+      call(harness as Harness, 'PUT', '/api/profiles/work', {
+        body,
+        ifMatch: await etagOf(harness as Harness, 'work'),
+      });
+    const before = await etagOf(harness, 'work');
+    const written = await put({
+      servers: ['echo'],
+      instructions: 'x'.repeat(4096),
+    });
+    expect(written.status).toBe(200);
+    expect(await written.json()).toEqual({
+      servers: ['echo'],
+      hide: [],
+      instructions: 'x'.repeat(4096),
+    });
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: { servers: ['echo'], instructions: 'x'.repeat(4096) },
+    });
+    expect(await etagOf(harness, 'work')).not.toBe(before);
+    const read = await call(harness, 'GET', '/api/profiles/work');
+    expect(((await read.json()) as { instructions: string }).instructions).toBe(
+      'x'.repeat(4096),
+    );
+    expect((await put({ servers: ['echo'] })).status).toBe(200);
+    expect((await onDisk(harness)).profiles).toMatchObject({ work: ['echo'] });
+  });
+
+  test('the mask is part of the ETag', async () => {
+    harness = await start();
+    const before = await etagOf(harness, 'work');
+    await call(harness, 'PUT', '/api/profiles/work', {
+      body: { servers: ['echo', 'other'], hide: ['echo_fail'] },
+      ifMatch: before,
+    });
+    expect(await etagOf(harness, 'work')).not.toBe(before);
+  });
+
   test('428 without If-Match, 412 on a stale one', async () => {
     harness = await start();
     const body = { servers: ['echo'] };
@@ -210,7 +283,20 @@ describe('PUT /api/profiles/:name', () => {
 
   test.each([
     ['a duplicate', { servers: ['echo', 'echo'] }],
-    ['an instructions field', { servers: ['echo'], instructions: 'x' }],
+    [
+      'a duplicate in the mask',
+      { servers: ['echo'], hide: ['echo_fail', 'echo_fail'] },
+    ],
+    ['an empty name in the mask', { servers: ['echo'], hide: [''] }],
+    [
+      'instructions over 4096 characters',
+      { servers: ['echo'], instructions: 'x'.repeat(4097) },
+    ],
+    [
+      'instructions that are not a string',
+      { servers: ['echo'], instructions: 3 },
+    ],
+    ['an unknown field', { servers: ['echo'], whatever: 'x' }],
   ])('422 for %s', async (_label, body) => {
     harness = await start();
     const response = await call(harness, 'PUT', '/api/profiles/work', {
@@ -427,6 +513,22 @@ describe('list_changed', () => {
     await waitFor(() =>
       seen.some((names) => names.some((n) => n.startsWith('echo_'))),
     );
+  });
+
+  test('a changed mask tells the Sessions of that Profile, and only them', async () => {
+    harness = await start();
+    const work = await watching(harness, '/mcp/work');
+    const solo = await watching(harness, '/mcp/solo');
+    const mark = await markConfig(harness);
+    await call(harness, 'PUT', '/api/profiles/work', {
+      body: { servers: ['echo', 'other'], hide: ['echo_fail'] },
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    await untilReloaded(harness, mark);
+    await waitFor(() => work.seen.length > 0);
+    expect(work.seen.at(-1)).not.toContain('echo_fail');
+    expect(work.seen.at(-1)).toContain('echo_echo');
+    expect(solo.seen).toEqual([]);
   });
 
   test('the default Profile switch tells the Sessions on /mcp', async () => {

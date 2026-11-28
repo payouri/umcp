@@ -74,6 +74,22 @@ describe('ConfigSchema', () => {
     ]);
   });
 
+  test('accepts a Profile as a list, or as an object with a mask', () => {
+    const accepted = (profile: unknown) =>
+      ConfigSchema.safeParse({ profiles: { p: profile } }).success;
+    expect(accepted(['a'])).toBe(true);
+    expect(accepted({ servers: ['a'] })).toBe(true);
+    expect(accepted({ servers: ['a'], hide: ['a_drop'] })).toBe(true);
+    expect(accepted({ hide: ['a_drop'] })).toBe(false);
+    expect(accepted({ servers: ['a'], hide: 'a_drop' })).toBe(false);
+  });
+
+  test('the JSON Schema offers both forms of a Profile, mask documented', () => {
+    const json = JSON.stringify(configJsonSchema());
+    expect(json).toContain('"hide"');
+    expect(json).toContain('mongo-write_drop-collection');
+  });
+
   test('refuses a Profile named all', () => {
     expect(ConfigSchema.safeParse({ profiles: { all: [] } }).success).toBe(
       false,

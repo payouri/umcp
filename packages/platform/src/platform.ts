@@ -97,8 +97,8 @@ export type UiIndex = object;
 
 export interface ServeOptions {
   port: number;
-  /** Always loopback: the Gateway has no address option. */
-  hostname: '127.0.0.1';
+  /** Loopback unless `umcp serve --host` says otherwise. */
+  hostname: string;
   fetch: (request: Request) => Response | Promise<Response>;
   /** Served on `/ui` and `/ui/*`, ahead of `fetch`, with no guard: public code. */
   ui?: UiIndex;
@@ -127,6 +127,17 @@ export interface Systemd {
   enableLinger(): Promise<void>;
 }
 
+/** The `launchd` user domain (`gui/<uid>`), as `umcp install` and `umcp uninstall` drive it on macOS. */
+export interface Launchd {
+  /** `launchctl bootstrap`: loads the agent from its plist and, with `RunAtLoad`, starts it. */
+  bootstrap(plistPath: string): Promise<void>;
+  /** `launchctl bootout`: stops and unloads the agent, and resolves once launchd no longer knows it. Does nothing for a label launchd does not know. */
+  bootout(label: string): Promise<void>;
+}
+
+/** The operating systems the Gateway runs on. */
+export type HostOs = 'linux' | 'darwin';
+
 export interface ClaudeMcpHttpEntry {
   name: string;
   url: string;
@@ -145,6 +156,8 @@ export interface ClaudeCli {
 }
 
 export interface Platform {
+  /** The system the Gateway runs on: it picks systemd or launchd for the service. */
+  readonly os: HostOs;
   /** Detected once, when the platform is made. */
   readonly isolation: Isolation;
   /** Rejects with an `EADDRINUSE` error when the port is taken. */
@@ -171,6 +184,15 @@ export interface Platform {
    */
   masterKey(): Promise<Uint8Array>;
   readonly systemd: Systemd;
+  readonly launchd: Launchd;
+  /**
+   * The master key of the Keychain item `universal-mcp/universal-mcp-key`, made
+   * there on first use (`Bun.secrets`). What `umcp install` reads on macOS; the
+   * service reads it through `masterKey`, once the plist points it there.
+   */
+  keychainMasterKey(): Promise<Uint8Array>;
+  /** Removes the Keychain item. Does nothing when there is none. */
+  deleteKeychainMasterKey(): Promise<void>;
   readonly claude: ClaudeCli;
   /**
    * Seals the master key into `path` with `systemd-creds --user encrypt`, under

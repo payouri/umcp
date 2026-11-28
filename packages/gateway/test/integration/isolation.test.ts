@@ -34,6 +34,16 @@ test('/health tells the isolation the platform detected', async () => {
   expect(body.memory.servers_mib).toBe(0);
 });
 
+test('without /proc (macOS) /health stays valid and leaves the RAM out', async () => {
+  harness = await startHarness({ echo: entry }, undefined, { platform: {} });
+  const client = await harness.connect();
+  await client.callTool({ name: 'echo_twice', arguments: { text: 'a' } });
+  const body = await health();
+  expect(body.isolation).toBe('process-group');
+  expect(body.memory).toEqual({});
+  expect(body.servers.echo?.state).toBe('running');
+});
+
 test('in process-group mode no memory of servers is claimed', async () => {
   harness = await startHarness({ echo: entry });
   const client = await harness.connect();

@@ -186,7 +186,8 @@ test('the example Config is loaded whole and leaves the Gateway at rest', async 
   expect(health.servers.echo?.state).toBe('sleeping');
 }, 30_000);
 
-test(
+// The PSS comes from /proc, which macOS does not have.
+test.skipIf(process.platform !== 'linux')(
   `the MainPID stays under ${CEILING_MIB} Mio of PSS from start to back at rest, through five clients`,
   async () => {
     await sleep(SETTLE_MS);

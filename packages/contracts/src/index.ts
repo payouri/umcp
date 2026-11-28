@@ -55,6 +55,7 @@ export {
   createProfileRoute,
   deleteProfileRoute,
   getProfileRoute,
+  INSTRUCTIONS_LIMIT,
   listProfilesRoute,
   ProfileBodySchema,
   ProfileNameParamSchema,
@@ -196,6 +197,8 @@ export {
   type LogLevel,
   LogLevelSchema,
   MEMORY_MAX_PATTERN,
+  type Profile,
+  ProfileObjectSchema,
   ProfileSchema,
   REGISTRIES,
   RESERVED_PROFILE_NAME,
@@ -216,6 +219,12 @@ export {
   secretUseFaults,
   usesSecretSyntax,
 } from './config/secrets.ts';
+export {
+  exposedName,
+  instructionsBlock,
+  joinInstructionBlocks,
+  MAX_EXPOSED_NAME_LENGTH,
+} from './exposed-name.ts';
 export { type NpmPackageJson, NpmPackageJsonSchema } from './npm.ts';
 export {
   type Problem,

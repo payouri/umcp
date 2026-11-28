@@ -19,19 +19,31 @@ const MEMBERS = z.array(z.string().min(1)).meta({
     'The names of the entries the Profile exposes. The order does not matter, and a name listed twice is refused.',
 });
 
-/**
- * The body of a Profile write. Strict: `instructions` is reserved for V1.1
- * (spec section 7.4), and any other unknown field is a mistake too.
- */
-const unknownField = (issue: { code: string; keys?: string[] }) => {
-  if (issue.code !== 'unrecognized_keys') return undefined;
-  return issue.keys?.includes('instructions')
-    ? 'the field instructions is reserved: a Profile has no instructions of its own in V1'
-    : `unknown field ${issue.keys?.join(', ')}`;
-};
+const HIDDEN = z.array(z.string().min(1)).meta({
+  description:
+    'The exposed names (entry prefix included) of the tools the Profile hides. A name listed twice is refused.',
+});
+
+/** What Claude Code loads of a server's `instructions` (spec section 7.4). */
+export const INSTRUCTIONS_LIMIT = 4096;
+
+const INSTRUCTIONS = z.string().max(INSTRUCTIONS_LIMIT).meta({
+  description:
+    'The `instructions` of the Profile, which replace all the text the Gateway assembles from the Snapshots. 4096 characters at most.',
+});
+
+/** The body of a Profile write. Strict: an unknown field is a mistake. */
+const unknownField = (issue: { code: string; keys?: string[] }) =>
+  issue.code === 'unrecognized_keys'
+    ? `unknown field ${issue.keys?.join(', ')}`
+    : undefined;
 
 export const ProfileBodySchema = z.strictObject(
-  { servers: MEMBERS },
+  {
+    servers: MEMBERS,
+    hide: HIDDEN.default([]),
+    instructions: INSTRUCTIONS.optional(),
+  },
   { error: unknownField },
 );
 
@@ -46,9 +58,15 @@ export const ProfileNameSchema = z
       'The Profile name: lowercase letters, digits and `-`, 32 characters at most, never `all`.',
   });
 
+/** A Profile is created with its servers only: `hide` and `instructions` come with a PUT. */
 export const CreateProfileSchema = z.strictObject(
   { name: ProfileNameSchema, servers: MEMBERS },
-  { error: unknownField },
+  {
+    error: (issue) =>
+      issue.code === 'unrecognized_keys' && issue.keys?.includes('instructions')
+        ? 'unknown field instructions: a Profile gets them by PUT /api/profiles/:name'
+        : unknownField(issue),
+  },
 );
 
 export const ProfileNameParamSchema = z.object({
@@ -59,7 +77,11 @@ export const ProfileNameParamSchema = z.object({
 });
 
 /** A Profile as the file holds it. */
-export const StoredProfileSchema = z.object({ servers: z.array(z.string()) });
+export const StoredProfileSchema = z.object({
+  servers: z.array(z.string()),
+  hide: z.array(z.string()),
+  instructions: z.string().optional(),
+});
 export type StoredProfile = z.infer<typeof StoredProfileSchema>;
 
 export const ProfilesListSchema = z.object({
@@ -67,6 +89,8 @@ export const ProfilesListSchema = z.object({
     z.object({
       name: z.string(),
       servers: z.array(z.string()),
+      hide: z.array(z.string()),
+      instructions: z.string().optional(),
       etag: z.string().meta({
         description: 'The ETag a write to this Profile must send as If-Match.',
       }),

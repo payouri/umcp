@@ -4,6 +4,7 @@ import type { Platform, Timer } from '@umcp/platform';
 import type { ServerSpec } from '../config/parse.ts';
 import { InstallError, type ManagedRuntimes } from '../launch/managed.ts';
 import { planLaunch } from '../launch/plan.ts';
+import { type Preflight, UnlaunchableError } from '../launch/preflight.ts';
 import type { Logger } from '../log/logger.ts';
 import type { Masker } from '../log/masker.ts';
 import {
@@ -190,6 +191,12 @@ export interface AggregatedServerDeps {
    * launched as written.
    */
   managed?: ManagedRuntimes;
+  /**
+   * What the host must provide before a command is spawned. An
+   * `UnlaunchableError` from it fails the server at once, with no retry.
+   * Without it, every entry is launched as written.
+   */
+  preflight?: Preflight;
   store: SnapshotStore;
   /** Where the `notifications/message` of level `error` or worse are kept. */
   errors?: RuntimeErrorLog;
@@ -345,7 +352,7 @@ export async function createAggregatedServer(
   };
 
   /** Counts a crash, and picks the backoff or the failure that follows. */
-  function registerCrash(crash: CrashInfo, streak: number) {
+  function registerCrash(crash: CrashInfo, streak: number, error?: unknown) {
     consecutive = streak + 1;
     lastCrash = {
       at: Date.now(),
@@ -354,7 +361,12 @@ export async function createAggregatedServer(
       signal: crash.signal,
       stderrTail: crash.stderrTail,
     };
-    if (consecutive >= MAX_CONSECUTIVE_CRASHES) {
+    if (error instanceof UnlaunchableError) {
+      // Retrying cannot help: the cause is outside the server.
+      failure = crash.message;
+      retryAt = undefined;
+      log.error('server.failed', { server: spec.name, cause: crash.cause });
+    } else if (consecutive >= MAX_CONSECUTIVE_CRASHES) {
       failure = `${consecutive} crashes in a row, the last one because ${describe(crash)}`;
       retryAt = undefined;
       log.error('server.failed', {
@@ -464,6 +476,10 @@ export async function createAggregatedServer(
           let early: CrashInfo | undefined;
           let running: RunningServer;
           try {
+            // No check to make leaves no await, like a launcher with no
+            // managed runtime below.
+            const check = deps.preflight?.(plan.command);
+            if (check !== undefined) await check;
             // Installing what the entry needs is part of the start: a failure
             // there is a failure to start (spec section 8.7). A launcher that
             // needs no managed runtime starts at once, with no await in between.
@@ -510,6 +526,7 @@ export async function createAggregatedServer(
                         : [],
                   },
               crashesNow(),
+              error,
             );
             throw error;
           }

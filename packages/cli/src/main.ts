@@ -1,6 +1,7 @@
 import { install } from './commands/install.ts';
 import { modules } from './commands/modules.ts';
 import { serve } from './commands/serve.ts';
+import { token } from './commands/token.ts';
 import { uninstall } from './commands/uninstall.ts';
 import { HELP } from './help.ts';
 import { CommandError, UsageError } from './usage.ts';
@@ -10,6 +11,7 @@ const commands: Record<string, (args: string[]) => Promise<number>> = {
   modules,
   install,
   uninstall,
+  token,
 };
 
 /** Routes argv (without the runtime and script) to a subcommand, returns the exit code. */

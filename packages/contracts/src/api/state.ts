@@ -27,6 +27,8 @@ export const StateSnapshotSchema = z.object({
   tools: z.array(
     z.object({ name: z.string(), description: z.string().optional() }),
   ),
+  /** The server's own `instructions`, as the Snapshot holds them. */
+  instructions: z.string().optional(),
 });
 
 export const StateServerSchema = HealthServerSchema.extend({

@@ -18,10 +18,10 @@ import {
 } from './edit.ts';
 import { EntryExistsError, InvalidEntryError } from './entries.ts';
 import { type ConfigFile, checkIfMatch, EntryNotFoundError } from './file.ts';
+import type { ProfileValue } from './profile-value.ts';
 
 /** A Profile as the file holds it, with the ETag a write must send back. */
-export interface StoredProfile {
-  servers: string[];
+export interface StoredProfile extends ProfileValue {
   etag: string;
 }
 
@@ -32,7 +32,7 @@ export interface ProfilesAdmin {
   add(name: string, servers: string[]): Promise<StoredProfile>;
   replace(
     name: string,
-    servers: string[],
+    profile: ProfileValue,
     ifMatch: string | undefined,
   ): Promise<StoredProfile>;
   remove(name: string, ifMatch: string | undefined): Promise<void>;
@@ -43,9 +43,9 @@ export interface ProfilesAdmin {
   patchSettings(change: Settings): Promise<Settings>;
 }
 
-const stored = (servers: string[]): StoredProfile => ({
-  servers,
-  etag: profileFingerprint(servers),
+const stored = (profile: ProfileValue): StoredProfile => ({
+  ...profile,
+  etag: profileFingerprint(profile),
 });
 
 /** The faults of a Profile name: bad pattern, or the reserved `all`. */
@@ -60,13 +60,16 @@ function nameFaults(name: string): ValidationError['errors'] {
 }
 
 /** A name listed twice is refused: the API never writes what a hand edit would have deduplicated. */
-function memberFaults(servers: readonly string[]): ValidationError['errors'] {
+function memberFaults(
+  names: readonly string[],
+  field: 'servers' | 'hide',
+): ValidationError['errors'] {
   const seen = new Set<string>();
   const faults: ValidationError['errors'] = [];
-  servers.forEach((name, index) => {
+  names.forEach((name, index) => {
     if (seen.has(name)) {
       faults.push({
-        path: `servers.${index}`,
+        path: `${field}.${index}`,
         message: `${name} is listed twice`,
       });
     }
@@ -99,12 +102,12 @@ const refuse = (faults: ValidationError['errors']): void => {
 export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
   const { serial, read, commit } = deps.file;
 
-  const existing = (text: string, name: string): string[] => {
-    const servers = readProfile(text, name);
-    if (servers === undefined) {
+  const existing = (text: string, name: string): ProfileValue => {
+    const profile = readProfile(text, name);
+    if (profile === undefined) {
       throw new EntryNotFoundError(`No Profile named ${name}`);
     }
-    return servers;
+    return profile;
   };
 
   const written = (text: string, op: string, profile: string) =>
@@ -112,9 +115,9 @@ export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
 
   return {
     list: async () =>
-      Object.entries(readProfiles(await read())).map(([name, servers]) => ({
+      Object.entries(readProfiles(await read())).map(([name, profile]) => ({
         name,
-        ...stored(servers),
+        ...stored(profile),
       })),
 
     get: async (name) => stored(existing(await read(), name)),
@@ -122,15 +125,16 @@ export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
     add: (name, servers) =>
       serial(async () => {
         const text = await read();
-        refuse([...nameFaults(name), ...memberFaults(servers)]);
+        refuse([...nameFaults(name), ...memberFaults(servers, 'servers')]);
         if (readProfile(text, name) !== undefined) {
           throw new EntryExistsError(`A Profile is already named ${name}`);
         }
-        await written(writeProfile(text, name, servers), 'add', name);
-        return stored(servers);
+        const profile = { servers, hide: [] };
+        await written(writeProfile(text, name, profile), 'add', name);
+        return stored(profile);
       }),
 
-    replace: (name, servers, ifMatch) =>
+    replace: (name, profile, ifMatch) =>
       serial(async () => {
         const text = await read();
         refuse(nameFaults(name));
@@ -139,9 +143,12 @@ export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
           profileFingerprint(existing(text, name)),
           'Profile',
         );
-        refuse(memberFaults(servers));
-        await written(writeProfile(text, name, servers), 'replace', name);
-        return stored(servers);
+        refuse([
+          ...memberFaults(profile.servers, 'servers'),
+          ...memberFaults(profile.hide, 'hide'),
+        ]);
+        await written(writeProfile(text, name, profile), 'replace', name);
+        return stored(profile);
       }),
 
     remove: (name, ifMatch) =>

@@ -11,7 +11,7 @@ export interface RuntimeRelease {
   version: string;
   /** The npm that ships with this node. */
   npm?: string;
-  /** By target: `linux-x64`, `linux-arm64`. */
+  /** By target: `linux-x64`, `linux-arm64`, `darwin-arm64`. */
   archives: Readonly<Record<string, RuntimeArchive>>;
 }
 
@@ -29,12 +29,14 @@ export const RUNTIMES: RuntimeTable = table;
 export const runtimeDirName = (name: RuntimeName, table: RuntimeTable) =>
   `${name}-${table[name].version}`;
 
-/** `linux-x64` and the like, or `undefined` where no runtime is built. */
+/** `linux-x64`, `darwin-arm64` and the like, or `undefined` where no runtime is built. */
 export function runtimeTarget(
   platform: string = process.platform,
   arch: string = process.arch,
 ): string | undefined {
-  if (platform !== 'linux') return undefined;
-  if (arch === 'x64' || arch === 'arm64') return `linux-${arch}`;
+  if (platform === 'linux' && (arch === 'x64' || arch === 'arm64')) {
+    return `linux-${arch}`;
+  }
+  if (platform === 'darwin' && arch === 'arm64') return 'darwin-arm64';
   return undefined;
 }

@@ -40,6 +40,88 @@ const toolNames = async (path: string) => {
   ].sort((a, b) => a.localeCompare(b));
 };
 
+const exposed = async (path: string) => {
+  const session = await harness?.connect(undefined, path);
+  const { tools } = (await session?.listTools()) ?? { tools: [] };
+  return tools.map((tool) => tool.name);
+};
+
+describe('tool masks', () => {
+  const masked = {
+    profiles: {
+      safe: { servers: ['echo', 'other'], hide: ['echo_fail', 'other_pid'] },
+      plain: ['echo'],
+    },
+  };
+  const start = (config: Record<string, unknown> = masked) =>
+    startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      { config },
+    );
+
+  test('a hidden tool is absent from the Profile tools/list, the others stay', async () => {
+    harness = await start();
+    const names = await exposed('/mcp/safe');
+    expect(names).not.toContain('echo_fail');
+    expect(names).not.toContain('other_pid');
+    expect(names).toContain('echo_echo');
+    expect(names).toContain('other_fail');
+    expect(await exposed('/mcp/plain')).toContain('echo_fail');
+  });
+
+  test('a call to a hidden tool fails as a call to an unknown tool', async () => {
+    harness = await start();
+    const session = await harness.connect(undefined, '/mcp/safe');
+    const outcome = (name: string) =>
+      session
+        .callTool({ name, arguments: {} })
+        .then(() => 'answered')
+        .catch((error: unknown) => String(error));
+    const hidden = await outcome('echo_fail');
+    const unknown = await outcome('echo_ghost');
+    expect(unknown).toContain('Unknown tool');
+    expect(hidden.replace('echo_fail', '')).toBe(
+      unknown.replace('echo_ghost', ''),
+    );
+  });
+
+  test('/mcp/all ignores the mask', async () => {
+    harness = await start();
+    expect(await exposed('/mcp/all')).toContain('echo_fail');
+  });
+
+  test('/mcp applies the mask of the default Profile when it is active', async () => {
+    harness = await start({
+      ...masked,
+      defaultProfile: { name: 'safe', enabled: true },
+    });
+    expect(await exposed('/mcp')).not.toContain('echo_fail');
+    await harness.close();
+    harness = await start({
+      ...masked,
+      defaultProfile: { name: 'safe', enabled: false },
+    });
+    expect(await exposed('/mcp')).toContain('echo_fail');
+  });
+
+  test('a mask no Snapshot knows raises a Problem on the Profile and keeps it served', async () => {
+    harness = await start({
+      profiles: {
+        safe: { servers: ['echo'], hide: ['echo_fail', 'echo_ghost'] },
+      },
+    });
+    const problem = harness.gateway
+      .problems()
+      .find(({ code }) => code === 'profile_unknown_tool');
+    expect(problem?.carrier).toEqual({ kind: 'profile', name: 'safe' });
+    expect(problem?.message).toContain('echo_ghost');
+    expect(problem?.message).not.toContain('echo_fail');
+    expect(await exposed('/mcp/safe')).not.toContain('echo_fail');
+    expect(await exposed('/mcp/safe')).toContain('echo_echo');
+  });
+});
+
 describe('Profiles', () => {
   test('/mcp/<profile> serves its servers only, /mcp/all serves everything', async () => {
     harness = await startHarness(
@@ -222,6 +304,57 @@ describe('Profiles', () => {
     expect(solo.getInstructions()).toBe(
       '## other (tools préfixés other_)\nOther says ho.',
     );
+  });
+
+  test('the instructions of a Profile replace the assembled text, and the other views keep it', async () => {
+    harness = await startHarness(
+      { echo, other },
+      {
+        'echo-server': instructed('Echo says hi.'),
+        'other-server': instructed('Other says ho.'),
+      },
+      {
+        config: {
+          profiles: {
+            own: { servers: ['echo'], instructions: 'Only this.' },
+            plain: ['echo'],
+          },
+        },
+      },
+    );
+    const own = await harness.connect(undefined, '/mcp/own');
+    expect(own.getInstructions()).toBe('Only this.');
+    const plain = await harness.connect(undefined, '/mcp/plain');
+    expect(plain.getInstructions()).toBe(
+      '## echo (tools préfixés echo_)\nEcho says hi.',
+    );
+  });
+
+  test('hand-written instructions over 4096 characters are cut, with a Problem', async () => {
+    harness = await startHarness(
+      { echo },
+      { 'echo-server': instructed('Echo says hi.') },
+      {
+        config: {
+          profiles: {
+            own: { servers: ['echo'], instructions: 'z'.repeat(5000) },
+          },
+        },
+      },
+    );
+    const session = await harness.connect(undefined, '/mcp/own');
+    const text = session.getInstructions() ?? '';
+    expect(text.length).toBe(4096);
+    expect(text).toContain('coupées');
+    expect(
+      harness.gateway
+        .problems()
+        .some(
+          (problem) =>
+            problem.code === 'instructions_truncated' &&
+            problem.carrier.name === 'own',
+        ),
+    ).toBe(true);
   });
 
   test('instructions over 4096 characters are cut by whole blocks, with a Problem', async () => {

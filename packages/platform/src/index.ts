@@ -2,6 +2,7 @@ export {
   type BunPlatformOptions,
   createBunPlatform,
 } from './bun/index.ts';
+export { KEY_SOURCE_VARIABLE } from './bun/master-key.ts';
 export {
   createFakePlatform,
   FAKE_MASTER_KEY,
@@ -16,8 +17,10 @@ export type {
   ClaudeMcpHttpEntry,
   DownloadOptions,
   ExitStatus,
+  HostOs,
   HttpServer,
   Isolation,
+  Launchd,
   Platform,
   RunOptions,
   RunResult,

@@ -30,9 +30,25 @@ export function profilesQueryOptions(client: Client) {
   });
 }
 
+/** The fields a write changes; the others keep the Profile's current value. */
+export type ProfileChange = Partial<
+  Pick<
+    Extract<ProfileAction, { kind: 'write' }>,
+    'servers' | 'hide' | 'instructions'
+  >
+>;
+
 export type ProfileAction =
   | { kind: 'create'; name: string }
-  | { kind: 'members'; name: string; servers: string[]; etag: string }
+  | {
+      /** A whole Profile write: what is left out (instructions) is removed. */
+      kind: 'write';
+      name: string;
+      servers: string[];
+      hide: string[];
+      instructions?: string;
+      etag: string;
+    }
   | { kind: 'delete'; name: string; etag: string }
   | { kind: 'default'; name: string; enabled: boolean };
 
@@ -41,10 +57,16 @@ async function perform(client: Client, action: ProfileAction) {
     await client.call(createProfileRoute, {
       body: { name: action.name, servers: [] },
     });
-  } else if (action.kind === 'members') {
+  } else if (action.kind === 'write') {
     await client.call(putProfileRoute, {
       params: { name: action.name },
-      body: { servers: action.servers },
+      body: {
+        servers: action.servers,
+        hide: action.hide,
+        ...(action.instructions !== undefined && {
+          instructions: action.instructions,
+        }),
+      },
       headers: { 'if-match': `"${action.etag}"` },
     });
   } else if (action.kind === 'delete') {

@@ -58,10 +58,32 @@ describe('serve', () => {
   });
 });
 
+describe('serve --host', () => {
+  test('listens on the address it was given', async () => {
+    const platform = createFakePlatform();
+    let stop: (reason: string) => void = () => {};
+    const stopRequested = new Promise<string>((resolve) => {
+      stop = resolve;
+    });
+    const stdout = spyOn(process.stdout, 'write').mockImplementation(
+      () => true,
+    );
+    const done = serve(['--host', '0.0.0.0'], { platform, env, stopRequested });
+    for (let i = 0; i < 100 && platform.served === undefined; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(platform.served?.hostname).toBe('0.0.0.0');
+    stop('SIGTERM');
+    expect(await done).toBe(0);
+    stdout.mockRestore();
+  });
+});
+
 describe('parseServeArgs', () => {
   test('defaults', () => {
     expect(parseServeArgs([])).toEqual({
       port: 7337,
+      host: '127.0.0.1',
       logFormat: 'json',
       logPayloads: false,
     });
@@ -76,7 +98,17 @@ describe('parseServeArgs', () => {
         'pretty',
         '--log-payloads',
       ]),
-    ).toEqual({ port: 9000, logFormat: 'pretty', logPayloads: true });
+    ).toEqual({
+      port: 9000,
+      host: '127.0.0.1',
+      logFormat: 'pretty',
+      logPayloads: true,
+    });
+  });
+
+  test('reads --host, and refuses what is no IP address', () => {
+    expect(parseServeArgs(['--host', '0.0.0.0']).host).toBe('0.0.0.0');
+    expect(() => parseServeArgs(['--host', 'example.com'])).toThrow(UsageError);
   });
 
   test('--log-payloads takes no value', () => {

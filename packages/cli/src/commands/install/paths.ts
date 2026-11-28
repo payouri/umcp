@@ -5,6 +5,8 @@ export function installPaths(home: string) {
   return {
     binary: join(home, '.local', 'bin', 'umcp'),
     unit: join(home, '.config', 'systemd', 'user', UNIT_NAME),
+    plist: join(home, 'Library', 'LaunchAgents', `${AGENT_LABEL}.plist`),
+    log: join(home, 'Library', 'Logs', 'universal-mcp.log'),
     sealedKey: join(
       home,
       '.config',
@@ -22,6 +24,9 @@ export function installPaths(home: string) {
 }
 
 export const UNIT_NAME = 'umcp.service';
+
+/** The label of the LaunchAgent on macOS, and the name of its plist. */
+export const AGENT_LABEL = 'dev.universal-mcp.umcp';
 
 /** The Jeton `install` makes for Claude Code, and the variable Claude Code expands. */
 export const TOKEN_NAME = 'claude-code';

@@ -152,3 +152,64 @@ test('a Problem carried by a Profile in the banner leads to that Profile', async
     expect(document.activeElement?.id).toBe('profile-workspace'),
   );
 });
+
+test('a tool switched off in a Profile is written to its hide list', async () => {
+  const started = await open({ profiles: { workspace: ['echo'] } });
+  const row = await profileRow('workspace');
+  fireEvent.click(await row.findByRole('switch', { name: /echo_ping/ }));
+  await waitFor(() =>
+    expect(started.requests).toContain('PUT /api/profiles/workspace'),
+  );
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).toContain(
+      '"echo_ping"',
+    ),
+  );
+}, 15_000);
+
+test('a hidden name no switch shows can still be taken out of the mask', async () => {
+  const started = await open({
+    profiles: { workspace: { servers: ['echo'], hide: ['echo_gone'] } },
+  });
+  const row = await profileRow('workspace');
+  fireEvent.click(
+    await row.findByRole('button', { name: 'Retirer echo_gone du masque' }),
+  );
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).not.toContain(
+      'echo_gone',
+    ),
+  );
+}, 15_000);
+
+test('a server without a Snapshot says so instead of an empty list', async () => {
+  await open({ profiles: { workspace: ['off'] } });
+  const row = await profileRow('workspace');
+  expect(await row.findByText(/Pas encore d'Instantané/)).toBeDefined();
+});
+
+test('instructions are written, and the assembled text comes back in one click', async () => {
+  const started = await open({ profiles: { workspace: ['echo'] } });
+  const row = await profileRow('workspace');
+  fireEvent.change(row.getByLabelText('Instructions du Profil'), {
+    target: { value: 'Consigne test' },
+  });
+  expect(row.getByText('13 / 4096 caractères')).toBeDefined();
+  fireEvent.click(
+    row.getByRole('button', { name: 'Enregistrer les instructions' }),
+  );
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).toContain(
+      '"instructions": "Consigne test"',
+    ),
+  );
+
+  fireEvent.click(
+    await row.findByRole('button', { name: 'Revenir au texte assemblé' }),
+  );
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).not.toContain(
+      'instructions',
+    ),
+  );
+}, 15_000);

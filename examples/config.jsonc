@@ -6,7 +6,15 @@
 
   "profiles": {
     "dev": ["mongo", "mongo-write", "heroku"],
-    "observability": ["coolify", "grafana"]
+    "observability": ["coolify", "grafana"],
+
+    // Un Profil en objet peut masquer des tools (noms exposés, préfixe compris).
+    // Il disparaît de tools/list et un appel est refusé comme celui d'un tool inconnu.
+    // /mcp/all ignore les masques.
+    "mongo-prudent": {
+      "servers": ["mongo", "mongo-write"],
+      "hide": ["mongo-write_create"]
+    }
   },
 
   // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.

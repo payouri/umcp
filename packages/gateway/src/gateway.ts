@@ -16,6 +16,7 @@ import { createVersionsAdmin } from './config/versions.ts';
 import { type ConfigWatcher, watchConfig } from './config/watch.ts';
 import { createApp } from './http/app.ts';
 import { createManagedRuntimes } from './launch/managed.ts';
+import { dockerSocketPreflight } from './launch/preflight.ts';
 import { createUpdateChecker, followers } from './launch/versions.ts';
 import { createLogger, type LogFormat, type Logger } from './log/logger.ts';
 import { createMasker, MIN_RELIABLE_SECRET_LENGTH } from './log/masker.ts';
@@ -23,6 +24,7 @@ import {
   assembleInstructions,
   profileProblems,
   resolveView,
+  viewHidden,
   viewNames,
   viewServers,
 } from './mcp/profiles.ts';
@@ -64,6 +66,9 @@ export const DRAIN_CAP_MS = 10_000;
 
 /** The level of a Config that sets none: a setting removed from the file goes back to it. */
 const DEFAULT_LOG_LEVEL = 'info';
+
+const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every((name) => b.has(name));
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -315,6 +320,11 @@ export function createGateway(deps: GatewayDeps): Gateway {
     followers: (registry, name) => followers(store.config, registry, name),
   });
   const childEnv = baseEnv(deps.env);
+  const dockerSocket = deps.env.UMCP_DOCKER_SOCKET;
+  const preflight =
+    dockerSocket === undefined
+      ? undefined
+      : dockerSocketPreflight(dockerSocket);
   const managed = createManagedRuntimes({
     platform: deps.platform,
     root: dataDir(deps.env),
@@ -337,7 +347,11 @@ export function createGateway(deps: GatewayDeps): Gateway {
       config: store.config,
       runtime: runtime(),
       toolIssues: table.issues,
-      profileProblems: profileProblems(store.config, instructionsOf),
+      profileProblems: profileProblems(
+        store.config,
+        instructionsOf,
+        new Set(table.routes.keys()),
+      ),
       // `memoryMax` lives in a sub-cgroup: a process group has none.
       memoryMaxApplied: deps.platform.isolation === 'cgroup',
       shortSecrets: (vault?.list() ?? [])
@@ -393,6 +407,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
             name: tool,
             ...(description !== undefined && { description }),
           })),
+          ...(server.instructions !== undefined && {
+            instructions: server.instructions,
+          }),
         };
       },
     },
@@ -489,6 +506,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       env: childEnv,
       self: deps.self,
       managed,
+      preflight,
       store: snapshots,
       errors: errorLogOf(spec.name),
       onChange: () => {
@@ -500,7 +518,12 @@ export function createGateway(deps: GatewayDeps): Gateway {
 
   const makeRelay = (view: string): Relay =>
     createRelay(
-      () => restrictTable(table, viewServers(store.config, view)),
+      () =>
+        restrictTable(
+          table,
+          viewServers(store.config, view),
+          viewHidden(store.config, view),
+        ),
       log,
       {
         profile: view,
@@ -587,15 +610,19 @@ export function createGateway(deps: GatewayDeps): Gateway {
     for (const [view, relay] of relaysByView ?? []) {
       const was = viewServers(before, view);
       const now = viewServers(after, view);
-      const reshaped =
-        was.size !== now.size || [...now].some((name) => !was.has(name));
+      const reshaped = !sameNames(was, now);
       const touchedHere = [...touched].some(
         (name) => was.has(name) || now.has(name),
+      );
+      const maskMoved = !sameNames(
+        viewHidden(before, view),
+        viewHidden(after, view),
       );
       const defaultMoved =
         defaultBefore !== defaultAfter &&
         (view === defaultBefore || view === defaultAfter);
-      if (reshaped || touchedHere || defaultMoved) relay.notifyToolsChanged();
+      if (reshaped || touchedHere || maskMoved || defaultMoved)
+        relay.notifyToolsChanged();
     }
 
     log.info('config.reloaded', {

@@ -48,7 +48,12 @@ test('/health reports the process-group fallback and no server memory', async ()
   const client = createClient({ baseUrl: binary.origin, token: binary.token });
   const health = await client.call(healthRoute);
   expect(health.isolation).toBe('process-group');
-  expect(health.memory.gateway_pss_mib).toBeGreaterThan(0);
+  // /proc gives the PSS on Linux; macOS has none, and /health leaves it out.
+  if (process.platform === 'linux') {
+    expect(health.memory.gateway_pss_mib).toBeGreaterThan(0);
+  } else {
+    expect(health.memory.gateway_pss_mib).toBeUndefined();
+  }
   expect(health.memory.servers_mib).toBeUndefined();
   expect(health.servers.echo?.memory_mib).toBeUndefined();
 });

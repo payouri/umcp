@@ -1,8 +1,12 @@
 import {
   type DefaultProfile,
+  exposedName,
+  instructionsBlock,
+  joinInstructionBlocks,
   type Problem,
   ProfileNameSchema,
   type ServerState,
+  type StateServer,
 } from '@umcp/contracts';
 
 /** The Profile of every server: it is in the default selector, never in the list. */
@@ -64,4 +68,71 @@ export function defaultProfileOptions(
     options.push(current);
   }
   return options;
+}
+
+/** One tool of a server's Snapshot, under the name a Session sees it. */
+export interface ToolEntry {
+  tool: string;
+  exposed: string;
+}
+
+/** The tools of one member of a Profile; undefined while it has no Snapshot. */
+export interface MemberTools {
+  server: string;
+  tools: ToolEntry[] | undefined;
+}
+
+/** The tools of each member, in the order of the Config. */
+export function memberTools(
+  members: readonly string[],
+  servers: Record<string, StateServer>,
+): MemberTools[] {
+  return Object.keys(servers)
+    .filter((server) => members.includes(server))
+    .map((server) => {
+      const snapshot = servers[server]?.snapshot;
+      return {
+        server,
+        tools: snapshot?.tools.map(({ name }) => ({
+          tool: name,
+          exposed: exposedName(server, name),
+        })),
+      };
+    });
+}
+
+/**
+ * The `hide` entries no switch shows: a tool the Snapshots do not list (a
+ * typo, a renamed tool) or a tool of a server that is no longer a member.
+ * Without them listed, the UI could not take them out of the mask.
+ */
+export function unlistedHidden(
+  hide: readonly string[],
+  tools: readonly MemberTools[],
+): string[] {
+  const listed = new Set(
+    tools.flatMap(({ tools: entries }) =>
+      (entries ?? []).map(({ exposed }) => exposed),
+    ),
+  );
+  return hide.filter((entry) => !listed.has(entry));
+}
+
+/**
+ * The text a Profile without its own `instructions` gets from the Gateway:
+ * one block per member that has some, in the order of the Config, as the
+ * Gateway assembles it, cut at the same limit (spec section 7.4). Undefined when none has any.
+ */
+export function assembledInstructions(
+  members: readonly string[],
+  servers: Record<string, StateServer>,
+): string | undefined {
+  const blocks = Object.entries(servers).flatMap(([server, state]) => {
+    if (!members.includes(server) || state.state === 'disabled') return [];
+    const text = state.snapshot?.instructions;
+    return text === undefined || text === ''
+      ? []
+      : [instructionsBlock(server, text)];
+  });
+  return joinInstructionBlocks(blocks).text;
 }

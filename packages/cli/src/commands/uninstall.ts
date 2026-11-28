@@ -4,7 +4,8 @@ import { createInterface } from 'node:readline/promises';
 import { configDir, dataDir, stateDir } from '@umcp/gateway';
 import { createBunPlatform, type Platform } from '@umcp/platform';
 import { parseCommandArgs, UsageError } from '../usage.ts';
-import { installPaths, UNIT_NAME } from './install/paths.ts';
+import { installPaths } from './install/paths.ts';
+import { serviceManager } from './install/service-manager.ts';
 
 export interface UninstallOptions {
   purge: boolean;
@@ -58,6 +59,7 @@ export async function uninstall(
   const confirm = deps.confirm ?? askOnTerminal;
   const print = deps.print ?? ((text) => void process.stdout.write(text));
   const paths = installPaths(home);
+  const service = serviceManager(platform, paths);
   const erased = [
     configDir(env, home),
     dataDir(env, home),
@@ -73,14 +75,13 @@ export async function uninstall(
     }
   }
 
-  await platform.systemd.disableNow(UNIT_NAME);
-  await rm(paths.unit, { force: true });
-  await platform.systemd.daemonReload();
+  const removed = await service.remove();
   await rm(paths.binary, { force: true });
-  print(`Removed the service ${UNIT_NAME} and ${paths.binary}\n`);
+  print(`Removed the ${removed} and ${paths.binary}\n`);
 
   if (options.purge) {
     for (const path of erased) await rm(path, { recursive: true, force: true });
+    await service.purgeMasterKey();
     print('Erased the Config, the Coffre, the master key and the state\n');
   } else {
     print('Kept the Config, the Coffre, the master key and the state\n');

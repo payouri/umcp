@@ -1,7 +1,4 @@
-import { randomBytes } from 'node:crypto';
-import { access, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname } from 'node:path';
 import {
   configPath,
   ensureConfigFile,
@@ -12,18 +9,13 @@ import {
 import { createBunPlatform, type Platform } from '@umcp/platform';
 import { selfLauncher } from '../self.ts';
 import { CommandError, parseCommandArgs, UsageError } from '../usage.ts';
-import { copyFileAtomic, writeFileAtomic } from './install/files.ts';
-import {
-  installPaths,
-  TOKEN_NAME,
-  TOKEN_VARIABLE,
-  UNIT_NAME,
-} from './install/paths.ts';
+import { copyFileAtomic } from './install/files.ts';
+import { installPaths, TOKEN_NAME, TOKEN_VARIABLE } from './install/paths.ts';
+import { serviceManager } from './install/service-manager.ts';
 import {
   writeTokenToEnvironmentFile,
   writeTokenToSettings,
 } from './install/token-target.ts';
-import unit from './install/umcp.service' with { type: 'text' };
 import { DEFAULT_PORT } from './serve.ts';
 
 export type TokenTarget = 'settings' | 'environment.d' | 'stdout';
@@ -83,12 +75,6 @@ const MCP_URL = `http://127.0.0.1:${DEFAULT_PORT}/mcp`;
 // Single quotes in the printed command keep the shell from expanding the variable.
 const MCP_HEADER = `Authorization: Bearer \${${TOKEN_VARIABLE}}`;
 
-const exists = (path: string): Promise<boolean> =>
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
 function runningBinary(): string {
   if (selfLauncher().args.length > 0) {
     throw new CommandError(
@@ -96,20 +82,6 @@ function runningBinary(): string {
     );
   }
   return process.execPath;
-}
-
-/** Steps 3 and 4 need the master key outside the service: it is unsealed here. */
-async function ensureMasterKey(
-  platform: Platform,
-  sealedKey: string,
-  print: (text: string) => void,
-): Promise<Uint8Array> {
-  if (!(await exists(sealedKey))) {
-    await mkdir(dirname(sealedKey), { recursive: true, mode: 0o700 });
-    await platform.sealMasterKey(new Uint8Array(randomBytes(32)), sealedKey);
-    print(`Master key sealed in ${sealedKey}\n`);
-  }
-  return platform.unsealMasterKey(sealedKey);
 }
 
 async function placeToken(
@@ -158,11 +130,17 @@ export async function install(
   const print = deps.print ?? ((text) => void process.stdout.write(text));
   const binary = deps.binary ?? runningBinary();
   const paths = installPaths(home);
+  const service = serviceManager(platform, paths);
+  if (!service.readsEnvironmentD && options.tokenTo === 'environment.d') {
+    throw new UsageError(
+      '--token-to environment.d does not exist on macOS: use settings or stdout',
+    );
+  }
 
   await copyFileAtomic(binary, paths.binary);
-  await writeFileAtomic(paths.unit, unit, 0o644);
+  await service.write();
 
-  const key = await ensureMasterKey(platform, paths.sealedKey, print);
+  const key = await service.masterKey(print);
   let created: Awaited<ReturnType<typeof ensureToken>>;
   try {
     created = await ensureToken({
@@ -185,13 +163,7 @@ export async function install(
 
   if (!options.noClaude) await addClaudeEntry(platform, print);
 
-  await platform.systemd.daemonReload();
-  if (await platform.systemd.isActive(UNIT_NAME)) {
-    await platform.systemd.restart(UNIT_NAME);
-  } else {
-    await platform.systemd.enableNow(UNIT_NAME);
-  }
-  if (options.atBoot) await platform.systemd.enableLinger();
-  print(`Installed ${paths.binary}, service ${UNIT_NAME} is running\n`);
+  const running = await service.start(options.atBoot, print);
+  print(`Installed ${paths.binary}, ${running} is running\n`);
   return 0;
 }

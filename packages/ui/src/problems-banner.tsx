@@ -87,11 +87,23 @@ const DETAILED: Partial<
         `le Profil cite ${names}, qui n’est pas une entrée : il est servi avec les serveurs trouvés`,
     ],
   ],
+  profile_unknown_tool: [
+    [
+      /^the Profile hides (.*), which no Snapshot knows/,
+      ([, names = '']) =>
+        `le Profil masque ${names}, qu’aucun Instantané ne connaît comme tool : le masque s’applique si le tool apparaît`,
+    ],
+  ],
   instructions_truncated: [
     [
       /^the instructions pass (\d+) characters/,
       ([, limit = '']) =>
         `les instructions dépassent ${limit} caractères : les derniers serveurs sont coupés`,
+    ],
+    [
+      /^the instructions of the Profile pass (\d+) characters/,
+      ([, limit = '']) =>
+        `les instructions du Profil dépassent ${limit} caractères : elles sont coupées`,
     ],
   ],
   secret_plaintext: [

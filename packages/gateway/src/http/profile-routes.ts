@@ -9,7 +9,7 @@ import {
   putDefaultProfileRoute,
   putProfileRoute,
 } from '@umcp/contracts';
-import type { ProfilesAdmin } from '../config/profiles.ts';
+import type { ProfilesAdmin, StoredProfile } from '../config/profiles.ts';
 import type { GuardEnv } from './guard.ts';
 import { attempt } from './refusal.ts';
 
@@ -18,12 +18,15 @@ export function mountProfileRoutes(
   app: OpenAPIHono<GuardEnv>,
   admin: ProfilesAdmin,
 ): void {
-  const written = (
-    profile: { servers: string[]; etag: string },
-    status: 200 | 201,
-  ) =>
+  const written = (profile: StoredProfile, status: 200 | 201) =>
     Response.json(
-      { servers: profile.servers },
+      {
+        servers: profile.servers,
+        hide: profile.hide,
+        ...(profile.instructions !== undefined && {
+          instructions: profile.instructions,
+        }),
+      },
       { status, headers: { ETag: `"${profile.etag}"` } },
     );
 
@@ -49,7 +52,7 @@ export function mountProfileRoutes(
       written(
         await admin.replace(
           c.req.valid('param').name,
-          c.req.valid('json').servers,
+          c.req.valid('json'),
           c.req.valid('header')['if-match'],
         ),
         200,

@@ -12,7 +12,7 @@ import {
   isExactVersion,
   type LogLevel,
   type Problem,
-  ProfileSchema,
+  ProfileObjectSchema,
   REGISTRIES,
   RESERVED_PROFILE_NAME,
   SERVER_NAME_PATTERN,
@@ -32,6 +32,7 @@ import {
 } from 'jsonc-parser';
 import type { ZodError } from 'zod';
 import { planLaunch } from '../launch/plan.ts';
+import { type ProfileValue, toProfileValue } from './profile-value.ts';
 
 /** An enabled, valid entry, ready to launch exactly as written. */
 export interface ServerSpec {
@@ -73,7 +74,8 @@ export interface ParsedConfig {
   /** Every setting, the default standing in for a missing or invalid one. */
   settings: Required<Settings>;
   defaultProfile?: { name: string; enabled: boolean };
-  profiles: Record<string, string[]>;
+  /** Each valid Profile, whichever form the file wrote it in. */
+  profiles: Record<string, ProfileValue>;
   defaultVersions: Required<DefaultVersions>;
   entries: EntryOutcome[];
   servers: ServerSpec[];
@@ -265,7 +267,7 @@ export function parseConfig(text: string): ParseResult {
     }
   }
 
-  const profiles: Record<string, string[]> = {};
+  const profiles: Record<string, ProfileValue> = {};
   if (rawProfiles !== undefined) {
     if (!isObject(rawProfiles)) {
       warn(
@@ -284,16 +286,19 @@ export function parseConfig(text: string): ParseResult {
           );
           continue;
         }
-        const list = ProfileSchema.safeParse(value);
-        if (!list.success) {
+        const profile = toProfileValue(value);
+        if (profile === undefined) {
           warn(
             'profile_discarded',
             carrier,
-            'a Profile must be a list of entry names; the Profile is dropped',
+            'a Profile must be a list of entry names, or an object with servers, hide and instructions; the Profile is dropped',
           );
           continue;
         }
-        profiles[name] = [...new Set(list.data)];
+        if (isObject(value)) {
+          unknown(value, Object.keys(ProfileObjectSchema.shape), carrier, '');
+        }
+        profiles[name] = profile;
       }
     }
   }

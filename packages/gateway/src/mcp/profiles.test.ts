@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { INSTRUCTIONS_LIMIT } from '@umcp/contracts';
 import { parseConfig } from '../config/parse.ts';
 import {
   assembleInstructions,
-  INSTRUCTIONS_LIMIT,
   profileProblems,
   resolveView,
+  viewHidden,
   viewServers,
 } from './profiles.ts';
 
@@ -53,6 +54,35 @@ describe('viewServers', () => {
   });
 });
 
+describe('viewHidden', () => {
+  const parsed = config({
+    mcpServers: servers,
+    profiles: { p: { servers: ['a'], hide: ['a_drop'] }, plain: ['a'] },
+  });
+
+  test('a Profile hides its mask, a list Profile and `all` hide nothing', () => {
+    expect([...viewHidden(parsed, 'p')]).toEqual(['a_drop']);
+    expect([...viewHidden(parsed, 'plain')]).toEqual([]);
+    expect([...viewHidden(parsed, 'all')]).toEqual([]);
+  });
+
+  test('/mcp applies the mask of the default Profile only when it is active', () => {
+    const withDefault = (enabled: boolean) =>
+      config({
+        mcpServers: servers,
+        profiles: { p: { servers: ['a'], hide: ['a_drop'] } },
+        defaultProfile: { name: 'p', enabled },
+      });
+    const hiddenOnMcp = (enabled: boolean) => {
+      const raw = withDefault(enabled);
+      const view = resolveView(raw, undefined) ?? '';
+      return [...viewHidden(raw, view)];
+    };
+    expect(hiddenOnMcp(true)).toEqual(['a_drop']);
+    expect(hiddenOnMcp(false)).toEqual([]);
+  });
+});
+
 describe('assembleInstructions', () => {
   const parsed = config({ mcpServers: servers, profiles: { p: ['b', 'a'] } });
   const said: Record<string, string> = { a: 'Use A.', b: 'Use B.' };
@@ -95,13 +125,82 @@ describe('assembleInstructions', () => {
   });
 });
 
+describe('a Profile with instructions of its own', () => {
+  const own = (instructions: string) =>
+    config({
+      mcpServers: servers,
+      profiles: { p: { servers: ['a'], instructions } },
+    });
+
+  test('they replace the assembled text, as they are', () => {
+    expect(assembleInstructions(own('Use a_x.'), 'p', () => 'from a')).toEqual({
+      text: 'Use a_x.',
+      truncated: false,
+    });
+  });
+
+  test('another view keeps the assembled text', () => {
+    const text = assembleInstructions(own('Use a_x.'), 'all', () => 'from a');
+    expect(text.text).toContain('## a (tools préfixés a_)');
+  });
+
+  test('written by hand past the limit, they are cut with a line, and a Problem is raised', () => {
+    const parsed = own('y'.repeat(INSTRUCTIONS_LIMIT + 10));
+    const result = assembleInstructions(parsed, 'p', () => undefined);
+    expect(result.truncated).toBe(true);
+    expect(result.text?.length).toBe(INSTRUCTIONS_LIMIT);
+    expect(result.text).toContain('coupées');
+    const problems = profileProblems(parsed, () => undefined, new Set());
+    expect(problems.map((p) => [p.code, p.carrier])).toEqual([
+      ['instructions_truncated', { kind: 'profile', name: 'p' }],
+    ]);
+  });
+
+  test('an empty text is no text of its own: the assembled text is sent', () => {
+    const result = assembleInstructions(own(''), 'p', (name) =>
+      name === 'a' ? 'from a' : undefined,
+    );
+    expect(result).toEqual({
+      text: '## a (tools préfixés a_)\nfrom a',
+      truncated: false,
+    });
+  });
+
+  test('exactly at the limit is not cut', () => {
+    const result = assembleInstructions(
+      own('y'.repeat(INSTRUCTIONS_LIMIT)),
+      'p',
+      () => undefined,
+    );
+    expect(result.truncated).toBe(false);
+  });
+});
+
 describe('profileProblems', () => {
+  test('a mask no Snapshot knows is a warning, and the Profile stays', () => {
+    const parsed = config({
+      mcpServers: servers,
+      profiles: { p: { servers: ['a'], hide: ['a_drop', 'a_ghost'] } },
+    });
+    const problems = profileProblems(
+      parsed,
+      () => undefined,
+      new Set(['a_drop']),
+    );
+    expect(problems.map((p) => `${p.code}:${p.carrier.name}`)).toEqual([
+      'profile_unknown_tool:p',
+    ]);
+    expect(problems[0]?.message).toContain('a_ghost');
+    expect(problems[0]?.message).not.toContain('a_drop');
+    expect(Object.keys(parsed.profiles)).toEqual(['p']);
+  });
+
   test('a missing entry is a warning, a disabled one is not, an empty Profile is fine', () => {
     const parsed = config({
       mcpServers: servers,
       profiles: { broken: ['a', 'ghost'], off: ['c'], empty: [] },
     });
-    const problems = profileProblems(parsed, () => undefined);
+    const problems = profileProblems(parsed, () => undefined, new Set());
     expect(problems.map((p) => `${p.code}:${p.carrier.name}`)).toEqual([
       'profile_unknown_entry:broken',
     ]);
@@ -113,7 +212,7 @@ describe('profileProblems', () => {
       mcpServers: servers,
       profiles: { p: ['a', 'b'] },
     });
-    const problems = profileProblems(parsed, () => 'x'.repeat(3000));
+    const problems = profileProblems(parsed, () => 'x'.repeat(3000), new Set());
     expect(problems.map((p) => `${p.code}:${p.carrier.name}`)).toEqual([
       'instructions_truncated:all',
       'instructions_truncated:p',

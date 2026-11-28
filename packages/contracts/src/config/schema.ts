@@ -135,10 +135,27 @@ export const DefaultProfileSchema = z.object({
 });
 export type DefaultProfile = z.infer<typeof DefaultProfileSchema>;
 
-/** A Profile: the names of the aggregated servers it exposes. */
-export const ProfileSchema = z.array(z.string()).meta({
+const PROFILE_SERVERS = z.array(z.string()).meta({
   description: 'The entries this Profile exposes. The order does not matter.',
 });
+
+/** A Profile as an object: its servers, and the tools it hides from them. */
+export const ProfileObjectSchema = z.object({
+  servers: PROFILE_SERVERS,
+  hide: z.array(z.string()).optional().meta({
+    description:
+      'The exposed names (entry prefix included, as in `mongo-write_drop-collection`) of the tools this Profile hides. A hidden tool is absent from `tools/list` and refused like an unknown tool. `/mcp/all` ignores it.',
+    default: [],
+  }),
+  instructions: z.string().optional().meta({
+    description:
+      'The `instructions` of the Profile `initialize`, which replace all the text the Gateway assembles from the Snapshots. Past 4096 characters they are cut, with a Problem.',
+  }),
+});
+
+/** A Profile: a list of server names, or an object that also hides tools. */
+export const ProfileSchema = z.union([PROFILE_SERVERS, ProfileObjectSchema]);
+export type Profile = z.infer<typeof ProfileSchema>;
 
 /** Exact versions only: no range, no tag, no wildcard. */
 export const EXACT_VERSION_PATTERN = /^\d+(\.\d+)*[0-9A-Za-z.+_-]*$/;

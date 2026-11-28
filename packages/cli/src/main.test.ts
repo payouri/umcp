@@ -20,8 +20,8 @@ describe('run', () => {
     expect(out.text()).toBe(HELP);
   });
 
-  test('help names the four subcommands', () => {
-    for (const name of ['serve', 'modules', 'install', 'uninstall']) {
+  test('help names the five subcommands', () => {
+    for (const name of ['serve', 'modules', 'install', 'uninstall', 'token']) {
       expect(HELP).toContain(`umcp ${name}`);
     }
   });

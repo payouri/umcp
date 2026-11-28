@@ -5,6 +5,7 @@ import type {
   ClaudeMcpHttpEntry,
   DownloadOptions,
   ExitStatus,
+  HostOs,
   HttpServer,
   Isolation,
   Platform,
@@ -45,6 +46,8 @@ export interface FakeProcessIo {
 export type FakeProgram = (io: FakeProcessIo) => void | Promise<void>;
 
 export interface FakePlatformOptions {
+  /** The system the fake reports: `linux` by default. */
+  os?: HostOs;
   /** The mode the fake reports: `process-group` by default. */
   isolation?: Isolation;
   /** What `gatewayPssBytes` reports. */
@@ -83,6 +86,10 @@ export interface FakePlatform extends Platform {
   request(request: Request): Promise<Response>;
   /** Every `systemd --user` call, in order, as `daemon-reload` or `restart umcp.service`. */
   readonly systemdCalls: string[];
+  /** Every `launchd` call, in order, as `bootstrap <plist>` or `bootout <label>`. */
+  readonly launchdCalls: string[];
+  /** Whether the Keychain holds the master key now. */
+  keychainHasKey: boolean;
   /** Every MCP entry `claude` was asked to add, in order. */
   readonly claudeAdded: ClaudeMcpHttpEntry[];
   /** The units that are running now. */
@@ -159,8 +166,10 @@ export function createFakePlatform(
   const claudeEntries = new Set(settings.claudeEntries);
   const activeUnits = new Set(settings.activeUnits);
   const sealedPaths: string[] = [];
+  const launchdCalls: string[] = [];
 
   const platform: FakePlatform = {
+    os: settings.os ?? 'linux',
     isolation: settings.isolation ?? 'process-group',
     gatewayPssBytes: () => Promise.resolve(settings.gatewayPssBytes),
     spawned,
@@ -171,6 +180,8 @@ export function createFakePlatform(
     claudeAdded,
     activeUnits,
     sealedPaths,
+    launchdCalls,
+    keychainHasKey: false,
     busyPorts,
     async run(options) {
       runs.push(options);
@@ -191,6 +202,24 @@ export function createFakePlatform(
     },
     now: () => clock,
     masterKey: () => Promise.resolve(FAKE_MASTER_KEY.slice()),
+    keychainMasterKey() {
+      platform.keychainHasKey = true;
+      return Promise.resolve(FAKE_MASTER_KEY.slice());
+    },
+    deleteKeychainMasterKey() {
+      platform.keychainHasKey = false;
+      return Promise.resolve();
+    },
+    launchd: {
+      bootstrap(plistPath) {
+        launchdCalls.push(`bootstrap ${plistPath}`);
+        return Promise.resolve();
+      },
+      bootout(label) {
+        launchdCalls.push(`bootout ${label}`);
+        return Promise.resolve();
+      },
+    },
     systemd: {
       daemonReload() {
         systemdCalls.push('daemon-reload');

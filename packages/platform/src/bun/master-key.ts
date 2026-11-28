@@ -8,6 +8,9 @@ type Env = Readonly<Record<string, string | undefined>>;
 /** The credential name `LoadCredentialEncrypted=` gives the master key. */
 export const CREDENTIAL_NAME = 'universal-mcp-key';
 
+/** Names the file of a mounted secret (Docker): the key is read there, never created. */
+export const KEY_FILE_VARIABLE = 'UMCP_MASTER_KEY_FILE';
+
 export const KEY_BYTES = 32;
 
 /** The key file of dev and tests, beside the Vault. */
@@ -29,8 +32,15 @@ export function decode(text: string, source: string): Uint8Array {
   return new Uint8Array(key);
 }
 
+/** Set by the launchd plist: the master key is in the Keychain, not a credential. */
+export const KEY_SOURCE_VARIABLE = 'UMCP_KEY_SOURCE';
+
 /**
- * The master key. `$CREDENTIALS_DIRECTORY` is set by systemd for a service
+ * The master key, from the first source the environment names: the Keychain
+ * when `$UMCP_KEY_SOURCE` is `keychain` (read through `keychain`, which
+ * `keychain.ts` supplies: it imports this file, so this one cannot import it),
+ * then `$UMCP_MASTER_KEY_FILE` names the file of a secret mounted in
+ * a container. `$CREDENTIALS_DIRECTORY` is set by systemd for a service
  * that declares the credential: the key is read there, never created. With no
  * such directory, a key file under `$XDG_DATA_HOME` is read, and created with
  * mode 0600 on first use.
@@ -38,7 +48,20 @@ export function decode(text: string, source: string): Uint8Array {
 export async function readMasterKey(
   env: Env,
   home: string = homedir(),
+  keychain?: () => Promise<Uint8Array>,
 ): Promise<Uint8Array> {
+  if (env[KEY_SOURCE_VARIABLE] === 'keychain') {
+    if (keychain === undefined) {
+      throw new Error(
+        `${KEY_SOURCE_VARIABLE}=keychain needs a Keychain reader`,
+      );
+    }
+    return keychain();
+  }
+  if (env[KEY_FILE_VARIABLE]) {
+    const path = env[KEY_FILE_VARIABLE];
+    return decode(await readFile(path, 'utf8'), path);
+  }
   if (env.CREDENTIALS_DIRECTORY) {
     const path = join(env.CREDENTIALS_DIRECTORY, CREDENTIAL_NAME);
     return decode(await readFile(path, 'utf8'), path);

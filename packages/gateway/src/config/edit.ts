@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { applyEdits, type JSONPath, modify, parse } from 'jsonc-parser';
+import { type ProfileValue, toProfileValue } from './profile-value.ts';
 
 const FORMATTING = { insertSpaces: true, tabSize: 2, eol: '\n' } as const;
 
@@ -95,65 +96,102 @@ export function setDisabled(
   );
 }
 
-/** Removes the entry, and its name from every Profile that lists it, in the same text. */
+/**
+ * Removes the entry, and its name from every Profile that lists it, in the same
+ * text. The masks on the entry's tools go with it: `<entry>_` is unambiguous,
+ * entry names hold no `_`.
+ */
 export function removeEntry(text: string, name: string): string {
   let edited = set(text, ['mcpServers', name], undefined);
-  const root: unknown = parse(edited, [], { allowTrailingComma: true });
-  const profiles = isObject(root) ? root.profiles : undefined;
-  if (!isObject(profiles)) return edited;
-  for (const [profile, members] of Object.entries(profiles)) {
-    if (!Array.isArray(members)) continue;
-    // Removing one array element with `modify` can leave broken text: the array is written whole.
-    if (members.includes(name)) {
-      edited = set(
-        edited,
-        ['profiles', profile],
-        members.filter((member) => member !== name),
-      );
+  for (const [profile, value] of Object.entries(readProfiles(edited))) {
+    const hide = value.hide.filter((tool) => !tool.startsWith(`${name}_`));
+    if (value.servers.includes(name) || hide.length !== value.hide.length) {
+      edited = writeProfile(edited, profile, {
+        ...value,
+        servers: value.servers.filter((member) => member !== name),
+        hide,
+      });
     }
   }
   return edited;
 }
 
-/** The members of a Profile as the file holds them. Undefined when absent or not a list of names. */
-export function readProfile(text: string, name: string): string[] | undefined {
+const storedProfile = (text: string, name: string): unknown => {
   const root: unknown = parse(text, [], { allowTrailingComma: true });
   const profiles = isObject(root) ? root.profiles : undefined;
-  const members = isObject(profiles) ? profiles[name] : undefined;
-  return Array.isArray(members) &&
-    members.every((member) => typeof member === 'string')
-    ? members
-    : undefined;
+  return isObject(profiles) ? profiles[name] : undefined;
+};
+
+/**
+ * A Profile as the file holds it, in either form, read as the running Config
+ * reads it. Undefined when absent or in neither shape.
+ */
+export function readProfile(
+  text: string,
+  name: string,
+): ProfileValue | undefined {
+  return toProfileValue(storedProfile(text, name));
 }
 
-/** Every Profile of the file that is a list of names, by name. */
-export function readProfiles(text: string): Record<string, string[]> {
+/** Every Profile of the file in a readable shape, by name. */
+export function readProfiles(text: string): Record<string, ProfileValue> {
   const root: unknown = parse(text, [], { allowTrailingComma: true });
   const profiles = isObject(root) ? root.profiles : undefined;
   if (!isObject(profiles)) return {};
   return Object.fromEntries(
     Object.keys(profiles).flatMap((name) => {
-      const members = readProfile(text, name);
-      return members === undefined ? [] : [[name, members]];
+      const value = readProfile(text, name);
+      return value === undefined ? [] : [[name, value]];
     }),
   );
 }
 
 /**
- * The ETag of a Profile: the order of its members does not count (spec
- * section 7.1), so it is not part of the fingerprint.
+ * The ETag of a Profile: the order of its servers and of its masks does not
+ * count (spec section 7.1), so it is not part of the fingerprint.
  */
-export function profileFingerprint(members: readonly string[]): string {
-  return fingerprint([...members].sort());
+export function profileFingerprint({
+  servers,
+  hide,
+  instructions,
+}: ProfileValue): string {
+  return fingerprint({
+    servers: [...servers].sort(),
+    hide: [...hide].sort(),
+    ...(instructions !== undefined && { instructions }),
+  });
 }
 
-/** Writes the Profile `name`. The list is written whole: an array is a leaf. */
+const PROFILE_KEYS: readonly string[] = ['servers', 'hide', 'instructions'];
+
+/**
+ * Writes the Profile `name`, in the list form while it hides nothing and has
+ * no instructions. A Profile the file holds as an object is edited field by
+ * field, so its comments stay; it keeps the object form while it holds keys
+ * the Gateway does not know, which a list would lose.
+ */
 export function writeProfile(
   text: string,
   name: string,
-  members: readonly string[],
+  { servers, hide, instructions }: ProfileValue,
 ): string {
-  return set(text, ['profiles', name], members);
+  const asObject = {
+    servers,
+    ...(hide.length > 0 && { hide }),
+    ...(instructions !== undefined && { instructions }),
+  };
+  const asList = hide.length === 0 && instructions === undefined;
+  const before = storedProfile(text, name);
+  if (
+    isObject(before) &&
+    (!asList || Object.keys(before).some((key) => !PROFILE_KEYS.includes(key)))
+  ) {
+    const known = Object.fromEntries(
+      Object.entries(before).filter(([key]) => PROFILE_KEYS.includes(key)),
+    );
+    return editLeaves(text, ['profiles', name], known, asObject);
+  }
+  return set(text, ['profiles', name], asList ? servers : asObject);
 }
 
 export function removeProfile(text: string, name: string): string {

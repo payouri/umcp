@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ApiError,
   type Client,
+  INSTRUCTIONS_LIMIT,
   type Problem,
   type State,
   type StateServer,
@@ -17,16 +18,21 @@ import { Label } from './components/ui/label.tsx';
 import { Select } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
+import { Textarea } from './components/ui/textarea.tsx';
 import { problemText } from './problems-banner.tsx';
 import {
+  assembledInstructions,
   defaultProfileOptions,
   memberNote,
+  memberTools,
   profileNameError,
   profileProblems,
   toggleMember,
+  unlistedHidden,
 } from './profiles-model.ts';
 import {
   type ProfileAction,
+  type ProfileChange,
   profilesQueryOptions,
   useProfileAction,
 } from './profiles-state.ts';
@@ -61,11 +67,97 @@ function ProfileProblem({ problem }: { problem: Problem }) {
   );
 }
 
-/** One Profile: its Problems, its deletion, and its composition as checkboxes. */
+/** The instructions editor: a fresh one per saved text, so it never keeps a stale draft. */
+function InstructionsEditor({
+  id,
+  instructions,
+  assembled,
+  working,
+  onSave,
+  onReset,
+}: {
+  id: string;
+  instructions: string | undefined;
+  assembled: string | undefined;
+  working: (key: string) => boolean;
+  onSave: (text: string | undefined) => void;
+  onReset: () => void;
+}) {
+  const saved = instructions ?? '';
+  const [draft, setDraft] = useState(saved);
+  const counterId = useId();
+  const over = draft.length > INSTRUCTIONS_LIMIT;
+  const dirty = draft !== saved;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>Instructions du Profil</Label>
+      <Textarea
+        id={id}
+        value={draft}
+        rows={6}
+        aria-invalid={over}
+        aria-describedby={counterId}
+        placeholder="Vide : Claude Code reçoit le texte assemblé des Serveurs."
+        onChange={(event) => setDraft(event.currentTarget.value)}
+      />
+      <p
+        id={counterId}
+        className={
+          over
+            ? 'text-sm text-(color:--destructive)'
+            : 'text-sm text-(color:--muted-foreground)'
+        }
+      >
+        {draft.length} / {INSTRUCTIONS_LIMIT} caractères
+      </p>
+      {draft === '' && (
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="text-(color:--muted-foreground)">
+            Texte assemblé, reçu tant que le champ est vide :
+          </span>
+          {assembled === undefined ? (
+            <p className="text-(color:--muted-foreground)">
+              Aucun Serveur du Profil ne donne d'instructions.
+            </p>
+          ) : (
+            <pre className="max-h-64 overflow-auto rounded-md bg-(color:--muted) p-3 font-mono text-xs break-words whitespace-pre-wrap">
+              {assembled}
+            </pre>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          disabled={!dirty || over}
+          working={working('instructions')}
+          onClick={() => onSave(draft === '' ? undefined : draft)}
+        >
+          Enregistrer les instructions
+        </Button>
+        {instructions !== undefined && (
+          <Button
+            variant="outline"
+            size="sm"
+            working={working('instructions-reset')}
+            onClick={onReset}
+          >
+            Revenir au texte assemblé
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One Profile: its Problems, its tools to hide, its instructions, its deletion and its composition. */
 function ProfileRow({
   name,
   etag,
   members,
+  hide,
+  instructions,
   servers,
   problems,
   working,
@@ -74,18 +166,43 @@ function ProfileRow({
   name: string;
   etag: string;
   members: string[];
+  hide: string[];
+  instructions: string | undefined;
   servers: Record<string, StateServer>;
   problems: Problem[];
   working: (key: string) => boolean;
   onAction: (key: string, action: ProfileAction) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const instructionsId = useId();
   // A member the Config no longer holds stays listed, so it can be unchecked.
   const names = [
     ...Object.keys(servers),
     ...members.filter((member) => servers[member] === undefined),
   ];
   const deleteKey = `delete:${name}`;
+  const tools = memberTools(members, servers);
+  const unlisted = unlistedHidden(hide, tools);
+  const assembled = assembledInstructions(members, servers);
+
+  // Every write sends the whole Profile: the Config keeps no field the UI omits.
+  const write = (key: string, change: ProfileChange) =>
+    onAction(key, {
+      kind: 'write',
+      name,
+      etag,
+      servers: members,
+      hide,
+      instructions,
+      ...change,
+    });
+
+  const toggleTool = (exposed: string, visible: boolean) =>
+    write(`hide:${name}:${exposed}`, {
+      hide: visible
+        ? hide.filter((entry) => entry !== exposed)
+        : [...hide, exposed],
+    });
 
   return (
     <li
@@ -158,10 +275,7 @@ function ProfileRow({
                 checked={members.includes(server)}
                 working={working(key)}
                 onChange={(event) =>
-                  onAction(key, {
-                    kind: 'members',
-                    name,
-                    etag,
+                  write(key, {
                     servers: toggleMember(
                       members,
                       server,
@@ -185,6 +299,92 @@ function ProfileRow({
           );
         })}
       </fieldset>
+
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-2 text-sm text-(color:--muted-foreground)">
+          Tools du Profil
+        </legend>
+        {tools.length === 0 && (
+          <p className="text-sm text-(color:--muted-foreground)">
+            Aucun serveur dans le Profil.
+          </p>
+        )}
+        {tools.map(({ server, tools: entries }) => (
+          <div key={server} className="flex flex-col gap-1">
+            <h4 className="text-sm font-medium break-all">{server}</h4>
+            {entries === undefined ? (
+              <p className="text-sm text-(color:--muted-foreground)">
+                Pas encore d'Instantané : la Découverte n'a pas abouti.
+              </p>
+            ) : entries.length === 0 ? (
+              <p className="text-sm text-(color:--muted-foreground)">
+                Aucun tool dans l'Instantané.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {entries.map(({ tool, exposed }) => (
+                  <li key={exposed}>
+                    <Label className="flex items-center gap-2 font-normal">
+                      <Switch
+                        checked={!hide.includes(exposed)}
+                        working={working(`hide:${name}:${exposed}`)}
+                        onCheckedChange={(visible) =>
+                          toggleTool(exposed, visible)
+                        }
+                      />
+                      <span className="font-mono text-xs break-all">
+                        {exposed}
+                      </span>
+                      {exposed !== tool && (
+                        <span className="text-xs text-(color:--muted-foreground)">
+                          {tool}
+                        </span>
+                      )}
+                      <span className="text-xs text-(color:--muted-foreground)">
+                        {hide.includes(exposed) ? 'masqué' : 'visible'}
+                      </span>
+                    </Label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+        {unlisted.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <h4 className="text-sm font-medium">Masqués sans tool listé</h4>
+            <p className="text-sm text-(color:--muted-foreground)">
+              Aucun Instantané d'un Serveur du Profil ne liste ces noms.
+            </p>
+            <ul className="flex flex-col gap-1">
+              {unlisted.map((exposed) => (
+                <li key={exposed} className="flex items-center gap-2">
+                  <span className="font-mono text-xs break-all">{exposed}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Retirer ${exposed} du masque`}
+                    working={working(`hide:${name}:${exposed}`)}
+                    onClick={() => toggleTool(exposed, true)}
+                  >
+                    Retirer du masque
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </fieldset>
+
+      <InstructionsEditor
+        key={instructions ?? ''}
+        id={instructionsId}
+        instructions={instructions}
+        assembled={assembled}
+        working={working}
+        onSave={(text) => write('instructions', { instructions: text })}
+        onReset={() => write('instructions-reset', { instructions: undefined })}
+      />
     </li>
   );
 }
@@ -372,6 +572,8 @@ export function ProfilesSection({
                 name={profile.name}
                 etag={profile.etag}
                 members={profile.servers}
+                hide={profile.hide}
+                instructions={profile.instructions}
                 servers={state.servers}
                 problems={profileProblems(state.problems, profile.name)}
                 working={resource.working}

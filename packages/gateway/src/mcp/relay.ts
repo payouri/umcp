@@ -12,6 +12,7 @@ import {
   Server,
   type Tool,
 } from '@modelcontextprotocol/server';
+import { exposedName, MAX_EXPOSED_NAME_LENGTH } from '@umcp/contracts';
 import type { Logger } from '../log/logger.ts';
 import type { Masker } from '../log/masker.ts';
 import { truncateBytes } from '../log/truncate.ts';
@@ -23,7 +24,6 @@ import {
   ServerCancelledError,
 } from '../servers/running-server.ts';
 import { GATEWAY_VERSION } from '../version.ts';
-import { exposedName, MAX_EXPOSED_NAME_LENGTH } from './exposed-name.ts';
 
 interface Route {
   server: AggregatedServer;
@@ -50,13 +50,19 @@ export interface ToolTable {
   readonly routes: ReadonlyMap<string, Route>;
 }
 
-/** The part of a table that the given servers provide. */
+/**
+ * The part of a table that the given servers provide, less the hidden tools.
+ * A hidden tool has no route: a call to it fails as a call to an unknown tool.
+ */
 export function restrictTable(
   table: ToolTable,
   servers: ReadonlySet<string>,
+  hidden: ReadonlySet<string> = new Set(),
 ): ToolTable {
   const routes = new Map(
-    [...table.routes].filter(([, route]) => servers.has(route.server.name)),
+    [...table.routes].filter(
+      ([name, route]) => servers.has(route.server.name) && !hidden.has(name),
+    ),
   );
   return {
     issues: table.issues,

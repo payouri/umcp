@@ -36,6 +36,10 @@ _Avoid_: stateless server
 Un ensemble nommé de Serveurs agrégés, dont une Session choisit de voir les tools.
 _Avoid_: tag, groupe
 
+**Masque**:
+La liste de Noms exposés qu'un Profil cache. Un tool masqué disparaît du `tools/list` du Profil et un appel à ce tool est refusé comme celui d'un tool inconnu. Le Profil `all` ignore les masques.
+_Avoid_: filtre, blocklist, deny
+
 **Profil par défaut**:
 Le Profil que voit une Session qui n'en choisit aucun. Tant qu'il n'est pas défini, ou qu'il est désactivé, cette Session voit tous les tools du Gateway.
 _Avoid_: profil implicite
@@ -65,7 +69,7 @@ Le lancement d'un Serveur agrégé dans le seul but de remplir ou de rafraîchir
 _Avoid_: sonde, probe, préchauffage (le préchauffage lance tous les Serveurs agrégés pour une mesure)
 
 **En échec**:
-L'état d'un Serveur agrégé que le Gateway a cessé de relancer après des crashs répétés, et qui attend une action humaine.
+L'état d'un Serveur agrégé que le Gateway a cessé de relancer après des crashs répétés, ou qu'il n'a pas relancé du tout parce que le lancement ne peut pas réussir de lui-même (le socket Docker n'est pas monté), et qui attend une action humaine.
 _Avoid_: mort, down, crashé (un serveur crashé sera relancé au prochain appel)
 
 **Problème**:

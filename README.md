@@ -6,7 +6,7 @@ Le vocabulaire (Gateway, Session, Serveur agrégé, Profil, Jeton, Coffre, Confi
 
 ## Prérequis
 
-- Linux x86-64. Le binaire est compilé pour `bun-linux-x64`, et l'installation passe par `systemd --user` et `systemd-creds`.
+- Linux x86-64 (`systemd --user` et `systemd-creds`), macOS arm64 (LaunchAgent launchd et Keychain) ou Docker. `bun run build` compile `bun-linux-x64` et `bun-darwin-arm64` : le binaire de la machine qui construit sort dans `dist/umcp`, l'autre dans `dist/umcp-<cible>`. [docs/branchement.md](docs/branchement.md) décrit l'installation sur Linux et sur macOS, [docs/docker.md](docs/docker.md) le conteneur.
 - Bun 1.4.4, la version de `packageManager`. Le preload `tools/check-bun-version.ts` refuse toute autre version, y compris le Bun 1.3.5 d'un paquet de distribution. Installez-le dans `~/.bun/bin` et mettez-le en tête du `PATH` :
 
 ```sh
@@ -52,7 +52,7 @@ Ces variables doivent être posées dans chaque shell qui lance le Gateway ou cr
 
 ### 2. Créer un Jeton
 
-Hors de `umcp install` et de `bun run dev`, aucune commande ne crée de Jeton. Créez-le avec le code du Gateway, depuis `packages/cli` (avec le linker isolé, c'est ce paquet qui résout `@umcp/gateway` et `@umcp/platform`) :
+Hors de `umcp install`, de `bun run dev` et de `umcp token <nom>`, aucune commande ne crée de Jeton. `umcp token <nom>` crée un Jeton hors ligne dans le Coffre, avec la clé que lit le Gateway, et l'affiche une fois : `bun packages/cli/src/main.ts token dev` suffit. Sinon, créez-le avec le code du Gateway, depuis `packages/cli` (avec le linker isolé, c'est ce paquet qui résout `@umcp/gateway` et `@umcp/platform`) :
 
 ```sh
 cd packages/cli && bun -e "
@@ -123,7 +123,7 @@ Hors du service, il se comporte comme lancé depuis les sources : il lit les dos
 dist/umcp install
 ```
 
-`install` copie le binaire dans `~/.local/bin/umcp`, écrit l'unit `systemd --user`, scelle la clé maître, crée le Jeton `claude-code`, puis ajoute l'entrée `umcp` à Claude Code. Il refuse de tourner depuis les sources. Relancer `install` après un nouveau build sert de mise à jour.
+Sur macOS, `install` écrit un LaunchAgent à la place de l'unit `systemd --user` (voir [docs/branchement.md](docs/branchement.md), section 7). Sur Linux, `install` copie le binaire dans `~/.local/bin/umcp`, écrit l'unit `systemd --user`, scelle la clé maître, crée le Jeton `claude-code`, puis ajoute l'entrée `umcp` à Claude Code. Il refuse de tourner depuis les sources. Relancer `install` après un nouveau build sert de mise à jour.
 
 [docs/branchement.md](docs/branchement.md) détaille l'installation, ses drapeaux, le choix d'un Profil par projet, l'exploitation du service (`systemctl --user`, `journalctl`) et la désinstallation.
 

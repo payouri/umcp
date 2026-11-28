@@ -73,6 +73,67 @@ Remplacez `<profil>` par le nom d'un Profil défini dans l'UI. Quelques points �
 - le header se répète à chaque projet ;
 - un Profil inconnu donne une erreur 404 qui liste les Profils existants. Claude Code ne rejoue pas la requête, il faut corriger l'URL.
 
+### Par un `.mcp.json` de projet
+
+Le même choix peut être commité avec le code. Un `.mcp.json` à la racine du projet :
+
+```json
+{
+  "mcpServers": {
+    "umcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:7337/mcp/<profil>",
+      "headers": {
+        "Authorization": "Bearer ${UMCP_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Ce que ce fichier impose à l'équipe :
+
+- le Profil est le même pour tous ceux qui clonent le projet. Chacun doit avoir le Profil `<profil>` dans sa Config, sinon il reçoit le 404 de la section 3 ;
+- Claude Code demande d'approuver l'entrée à la première session dans le projet. Chaque membre répond pour son poste, et le choix reste attaché à ce projet ;
+- chacun doit définir `UMCP_TOKEN` (voir 2). Le fichier ne contient que la référence au Jeton, jamais sa valeur.
+
+Combinaison avec l'entrée user : l'entrée du projet porte le même nom `umcp`, donc elle prend le pas sur l'entrée user dans ce projet. L'entrée user reste en place pour les autres projets. Si un membre refuse l'approbation, l'entrée du projet est désactivée ; vérifiez sur le poste ce que Claude Code expose alors, avant de compter sur l'entrée user comme repli.
+
+### Par une variable dans l'URL de l'entrée user
+
+Au lieu d'écrire un Profil dans l'entrée user, on le lit dans une variable `UMCP_PROFILE`. Retirez d'abord l'entrée que `install` a écrite, puis ajoutez la nouvelle :
+
+```sh
+claude mcp remove umcp --scope user
+claude mcp add --transport http --scope user umcp \
+  'http://127.0.0.1:7337/mcp/${UMCP_PROFILE:-}' \
+  --header 'Authorization: Bearer ${UMCP_TOKEN}'
+```
+
+Les guillemets simples empêchent le shell de développer `${UMCP_PROFILE:-}`. C'est Claude Code qui le fait au lancement, comme pour `UMCP_TOKEN`.
+
+Sans valeur, l'URL finit par `/mcp/`. Le Gateway route `/mcp/` vers le même gestionnaire que `/mcp` (`packages/gateway/src/http/app.ts`) : sans Profil dans le chemin, il sert le Profil par défaut s'il est défini et activé, sinon tous les Serveurs agrégés. Une variable vide ne casse donc rien, et `/mcp/` vaut `/mcp`. Une valeur fausse, en revanche, donne le 404 de la section 3.
+
+Dépendance à l'environnement : Claude Code lit la variable à son lancement, dans son environnement. Une variable exportée dans un terminal n'atteint que les Sessions lancées depuis ce terminal. Lancé depuis VS Code, Claude Code hérite de l'environnement de la session graphique, pas de votre shell. Pour que la valeur atteigne tous les lancements, mettez-la dans la clé `env` de `~/.claude/settings.json`, comme `UMCP_TOKEN` avec `--token-to settings` :
+
+```json
+{
+  "env": {
+    "UMCP_PROFILE": "<profil>"
+  }
+}
+```
+
+Coût : la variable vaut pour tous les projets du poste. Il n'y a donc qu'un Profil par poste, et changer de Profil pour un projet n'est pas possible sans changer la valeur pour tous les autres.
+
+### Comparer les trois mécanismes
+
+| Mécanisme | Ce qui est commité | Approbation | Coût par projet |
+|---|---|---|---|
+| Entrée `local` (section 3) | rien | aucune | une commande `claude mcp add` par projet, le header à répéter, l'avertissement « Conflicting scopes » en permanence |
+| `.mcp.json` de projet | le fichier, avec le Profil et la référence à `UMCP_TOKEN` | une fois par projet et par membre, à la première session | rien après le commit, mais chaque membre doit avoir `UMCP_TOKEN` et approuver |
+| Variable `UMCP_PROFILE` dans l'entrée user | rien | aucune | aucun, mais un seul Profil par poste, pour tous les projets |
+
 ## 4. Brancher un autre Agent
 
 Un Agent (Codex, un script CI, un autre poste) a son propre Jeton, pour que ses appels soient identifiés dans les logs et dans l'UI, et pour pouvoir le révoquer seul.
@@ -149,7 +210,27 @@ loginctl show-user "$USER" -p Linger
 
 `install --at-boot` fait la première commande. `uninstall` ne défait jamais le linger, parce que d'autres units peuvent en dépendre. Pour le désactiver, faites-le à la main avec `loginctl disable-linger`.
 
+## 7 bis. Sur macOS
+
+Le binaire macOS arm64 sort de `bun run build` dans `dist/umcp` sur un Mac, ou dans `dist/umcp-darwin-arm64` quand on construit ailleurs. `dist/umcp install` fait alors les mêmes étapes qu'au 1, avec le Keychain et launchd à la place de `systemd-creds` et de systemd :
+
+- la clé maître va dans le Keychain, dans l'item `universal-mcp/universal-mcp-key`, et non dans un credential scellé ;
+- le LaunchAgent s'écrit dans `~/Library/LaunchAgents/dev.universal-mcp.umcp.plist`, avec `RunAtLoad` et `KeepAlive`, et se charge par `launchctl bootstrap`. Il pose `UMCP_KEY_SOURCE=keychain`, pour que le service lise sa clé dans le Keychain ;
+- `--at-boot` et `--token-to environment.d` n'existent pas sur macOS ; `settings` et `stdout` restent disponibles.
+
+Les logs vont dans `~/Library/Logs/universal-mcp.log` (stdout et stderr) :
+
+```sh
+tail -f ~/Library/Logs/universal-mcp.log
+launchctl print gui/$(id -u)/dev.universal-mcp.umcp
+launchctl kickstart -k gui/$(id -u)/dev.universal-mcp.umcp
+```
+
+`print` donne l'état de l'agent, et `kickstart -k` le redémarre. Pour la mise à jour, recompilez puis relancez `install`, comme au 7. `umcp uninstall` décharge l'agent (`launchctl bootout`) et retire la plist et le binaire. `umcp uninstall --purge` supprime aussi l'item du Keychain : le Coffre devient illisible. Sans `/proc`, `/health` omet `memory.gateway_pss_mib`, et les Serveurs agrégés tournent dans un groupe de process (`"isolation": "process-group"`).
+
 ## 8. Docker
+
+Pour faire tourner le Gateway lui-même dans un conteneur, voir [docker.md](docker.md). Cette section concerne les entrées que le Gateway lance par `docker run`.
 
 Une entrée qui lance `docker run` tourne telle qu'écrite. Le Gateway ne la comprend pas en V1, et ne sait pas non plus lui appliquer ses limites.
 

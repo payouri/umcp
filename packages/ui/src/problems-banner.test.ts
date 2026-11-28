@@ -55,6 +55,19 @@ test('a failed Discovery and a Profile citing a missing entry read in French', (
   ).toContain('Profil cite ghost');
 });
 
+test('cut instructions of a Profile read in French, not as the Gateway wrote them', () => {
+  expect(
+    problemText(
+      problem(
+        'instructions_truncated',
+        'the instructions of the Profile pass 4096 characters: they are cut',
+      ),
+    ),
+  ).toBe(
+    'les instructions du Profil dépassent 4096 caractères : elles sont coupées',
+  );
+});
+
 test('secret_plaintext says Coffre, the domain term, and names the variable', () => {
   const text = problemText(
     problem(

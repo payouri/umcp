@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import {
   createGateway,
   type Gateway,
@@ -14,9 +15,12 @@ import { selfLauncher } from '../self.ts';
 import { parseCommandArgs, UsageError } from '../usage.ts';
 
 export const DEFAULT_PORT = 7337;
+export const DEFAULT_HOST = '127.0.0.1';
 
 export interface ServeOptions {
   port: number;
+  /** The address to listen on: loopback, unless a container has to be reached from its host. */
+  host: string;
   logFormat: LogFormat;
   logPayloads: boolean;
 }
@@ -26,6 +30,7 @@ export function parseServeArgs(args: string[]): ServeOptions {
     {
       options: {
         port: { type: 'string' },
+        host: { type: 'string' },
         'log-format': { type: 'string' },
         'log-payloads': { type: 'boolean' },
       },
@@ -40,6 +45,10 @@ export function parseServeArgs(args: string[]): ServeOptions {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new UsageError(`--port must be an integer from 1 to 65535`);
   }
+  const host = values.host ?? DEFAULT_HOST;
+  if (isIP(host) === 0) {
+    throw new UsageError('--host must be an IP address, such as 0.0.0.0');
+  }
   const requested = values['log-format'] ?? 'json';
   const logFormat = LOG_FORMATS.find((format) => format === requested);
   if (logFormat === undefined) {
@@ -47,7 +56,12 @@ export function parseServeArgs(args: string[]): ServeOptions {
       `--log-format must be ${LOG_FORMATS.map((f) => `"${f}"`).join(' or ')}`,
     );
   }
-  return { port, logFormat, logPayloads: values['log-payloads'] === true };
+  return {
+    port,
+    host,
+    logFormat,
+    logPayloads: values['log-payloads'] === true,
+  };
 }
 
 export interface ServeDeps {
@@ -96,7 +110,7 @@ export async function serve(
   try {
     http = await platform.serve({
       port: options.port,
-      hostname: '127.0.0.1',
+      hostname: options.host,
       fetch: gateway.fetch,
       ui,
     });

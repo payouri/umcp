@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import tailwind from 'bun-plugin-tailwind';
+import { hostTarget } from './build-host.ts';
 import {
   assertTailwindVersion,
   installedTailwindVersions,
@@ -33,28 +34,46 @@ async function loadSonnerWithoutStyleTag({ path }: { path: string }) {
 
 // `bun build --compile` on the CLI ignores the `[serve.static]` plugins of
 // bunfig.toml, so the Tailwind plugin only runs through the JS API.
-// biome-ignore lint/style/noRestrictedGlobals: Bun.build is the only way to apply the Tailwind plugin
-const result = await Bun.build({
-  entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
-  plugins: [
-    tailwind,
-    {
-      name: 'sonner-without-style-tag',
-      setup(build) {
-        build.onLoad(
-          { filter: /[\\/]sonner[\\/]dist[\\/]index\.mjs$/ },
-          loadSonnerWithoutStyleTag,
-        );
-      },
-    },
-  ],
-  // Without these the UI bundle ships React's development build.
-  minify: true,
-  define: { 'process.env.NODE_ENV': '"production"' },
-  compile: { target: 'bun-linux-x64', outfile: resolve(root, 'dist/umcp') },
-});
+// The binary of the machine that builds is `dist/umcp`: the e2e and the
+// service run it. The other target is cross-compiled from the same sources
+// into `dist/umcp-<target>`.
+const targets = ['linux-x64', 'darwin-arm64'] as const;
+type Target = (typeof targets)[number];
+const host: Target = hostTarget(process.platform, process.arch, targets);
 
-if (!result.success) {
-  for (const log of result.logs) process.stderr.write(`${String(log)}\n`);
-  process.exit(1);
+for (const target of targets) {
+  const result = await build(target);
+  if (!result.success) {
+    for (const log of result.logs) process.stderr.write(`${String(log)}\n`);
+    process.exit(1);
+  }
+}
+
+function build(target: Target) {
+  // biome-ignore lint/style/noRestrictedGlobals: Bun.build is the only way to apply the Tailwind plugin
+  return Bun.build({
+    entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
+    plugins: [
+      tailwind,
+      {
+        name: 'sonner-without-style-tag',
+        setup(build) {
+          build.onLoad(
+            { filter: /[\\/]sonner[\\/]dist[\\/]index\.mjs$/ },
+            loadSonnerWithoutStyleTag,
+          );
+        },
+      },
+    ],
+    // Without these the UI bundle ships React's development build.
+    minify: true,
+    define: { 'process.env.NODE_ENV': '"production"' },
+    compile: {
+      target: `bun-${target}`,
+      outfile: resolve(
+        root,
+        target === host ? 'dist/umcp' : `dist/umcp-${target}`,
+      ),
+    },
+  });
 }

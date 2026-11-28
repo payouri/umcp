@@ -1,13 +1,20 @@
 import { readFile } from 'node:fs/promises';
-import type { Isolation, Platform } from '../platform.ts';
+import type { HostOs, Isolation, Platform } from '../platform.ts';
 import { type CgroupOptions, detectCgroupParent } from './cgroup.ts';
 import { download } from './download.ts';
+import {
+  deleteKeychainKey,
+  ensureKeychainKey,
+  readKeychainKey,
+  type SecretStore,
+} from './keychain.ts';
 import { readMasterKey } from './master-key.ts';
 import { run } from './run.ts';
 import { serve } from './serve.ts';
 import { spawn } from './spawn.ts';
 import {
   createClaudeCli,
+  createLaunchd,
   createSystemd,
   sealMasterKey,
   unsealMasterKey,
@@ -23,6 +30,10 @@ export interface BunPlatformOptions {
    */
   env?: Readonly<Record<string, string | undefined>>;
   home?: string;
+  /** The Keychain, `Bun.secrets` by default. */
+  secrets?: SecretStore;
+  /** The operating system, the running one by default. */
+  os?: HostOs;
 }
 
 async function ownPssBytes(): Promise<number | undefined> {
@@ -40,7 +51,9 @@ export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
   const cgroupParent = detectCgroupParent(options.cgroup);
   const isolation: Isolation =
     cgroupParent === undefined ? 'process-group' : 'cgroup';
+  const secrets = () => options.secrets ?? Bun.secrets;
   return {
+    os: options.os ?? (process.platform === 'darwin' ? 'darwin' : 'linux'),
     isolation,
     serve,
     run,
@@ -52,8 +65,12 @@ export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
       const handle = setTimeout(callback, delayMs);
       return { cancel: () => clearTimeout(handle) };
     },
-    masterKey: () => readMasterKey(env, options.home),
+    masterKey: () =>
+      readMasterKey(env, options.home, () => readKeychainKey(secrets())),
+    keychainMasterKey: () => ensureKeychainKey(secrets()),
+    deleteKeychainMasterKey: () => deleteKeychainKey(secrets()),
     systemd: createSystemd(env),
+    launchd: createLaunchd(env),
     claude: createClaudeCli(env),
     sealMasterKey: (key, path) => sealMasterKey(env, key, path),
     unsealMasterKey: (path) => unsealMasterKey(env, path),

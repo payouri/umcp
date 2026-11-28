@@ -47,7 +47,7 @@ Les cinq critères du brief, tels que la carte les a reformulés. La recette de 
 
 ### 1.2 Périmètre de la V1
 
-- **Plateforme** : Linux avec `systemd --user`. launchd et Docker arrivent en V1.1 (section 14.8).
+- **Plateformes** : Linux avec `systemd --user`, macOS avec launchd, et le Gateway en conteneur Docker (section 14.8).
 - **Inclus** : le Gateway, son UI d'administration, le Serveur maison avec un Module pilote (`fs`), le service systemd, la doc de branchement.
 - **Le Gateway agrège des tools et des instructions, rien d'autre.** Il n'annonce aux Sessions ni resources ni prompts, donc pas de `resources.subscribe`. Aucun serveur du parc n'en dépend, et les ajouter plus tard ne casse aucune Config.
 
@@ -224,7 +224,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
 - **`cli` est la racine de composition.** `gateway` ne connaît que le type `Platform` et reçoit une instance par `createGateway({ platform, … })`. `cli` construit la vraie plateforme, importe `@umcp/ui/index.html` et passe le tout à `platform.serve`. Ni `gateway` ni `platform` ne dépendent de `ui`.
 - **Un seul `main`.** Les sous-commandes sont des fichiers de `commands/`. Une sous-commande future (`init`, `migrate`…) qui agit sur un Gateway lancé passe par l'API d'admin avec le client de `contracts` ; si elle agit hors ligne sur la Config, elle importe `gateway/config`. Les arguments se lisent avec `parseArgs` de `node:util`, sans framework CLI.
 - **`@umcp/contracts` porte tout ce qui traverse le fichier ou le réseau.** Les routes de l'API d'admin y sont des objets au format de `createRoute` (`@hono/zod-openapi`). `gateway` les implémente par `app.openapi(route, handler)`. L'UI, `e2e` et les sous-commandes d'admin appellent l'API par le client typé de `contracts`, qui valide chaque réponse. Le front ne compile pas contre le code du Gateway, et le client RPC `hc` de Hono n'est pas utilisé.
-- **Dev** : `bun packages/cli/src/main.ts serve --port …`. **Build** : `bun run build`, qui lance `tools/build.ts` : `Bun.build` avec `compile: { target: 'bun-linux-x64' }`, vers `dist/umcp`, et le plugin Tailwind.
+- **Dev** : `bun packages/cli/src/main.ts serve --port …`. **Build** : `bun run build`, qui lance `tools/build.ts` : `Bun.build` avec le plugin Tailwind, compilé pour `bun-linux-x64` et `bun-darwin-arm64`. Le binaire de la machine qui construit sort dans `dist/umcp`, l'autre dans `dist/umcp-<cible>` (section 14.8).
 
 ### 3.6 Tests
 
@@ -333,7 +333,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 
 ### 5.1 Écoute, routes et authentification
 
-- Le Gateway écoute sur **`127.0.0.1:7337`**, sans option d'adresse. Le port vient du drapeau `--port` (7337 par défaut). Les clients visent `127.0.0.1`, jamais `localhost`, pour ne pas tenter `::1`. Un port occupé fait sortir le binaire en erreur.
+- Le Gateway écoute sur **`127.0.0.1:7337`**, sauf si `--host <ip>` en décide autrement (réservé au conteneur, section 14.8). Le port vient du drapeau `--port` (7337 par défaut). Les clients visent `127.0.0.1`, jamais `localhost`, pour ne pas tenter `::1`. Un port occupé fait sortir le binaire en erreur.
 - Un seul port sert toutes les routes :
 
   | Route | Rôle |
@@ -385,7 +385,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 
 ### 5.4 `list_changed`
 
-- Le Gateway notifie `notifications/tools/list_changed` à toutes les Sessions dont le Profil expose un serveur touché (C8) : Instantané modifié, entrée ajoutée, retirée ou activée, Profil modifié, Profil par défaut changé.
+- Le Gateway notifie `notifications/tools/list_changed` à toutes les Sessions dont le Profil expose un serveur touché (C8) : Instantané modifié, entrée ajoutée, retirée ou activée, Profil modifié (serveurs ou masque), Profil par défaut changé.
 - La notification part sur le flux `subscriptions/listen` de la Session.
 - Le résultat côté Claude Code reste **au mieux**, pour trois limites connues : il n'écoute `list_changed` que si le serveur déclare `tools.listChanged: true` (anthropics/claude-code#66084) ; le schéma d'un tool déjà chargé reste figé (anthropics/claude-code#97369) ; l'écoute se perd après une coupure du flux `subscriptions/listen` ou un redémarrage du Gateway (anthropics/claude-code#102476).
 
@@ -431,7 +431,7 @@ Toutes les clés sont facultatives.
   - `openapi` : `false` par défaut (section 11.2) ;
   - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13).
 - **`defaultProfile`** : `{ name, enabled }`. L'objet garde le nom quand l'interrupteur est coupé. Clé absente : pas de Profil par défaut. Un `name` inconnu lève un Problème, et `/mcp` expose tout. `all` est accepté.
-- **`profiles`** : `{ <nom>: [<serveur>…] }` (section 7).
+- **`profiles`** : `{ <nom>: [<serveur>…] }`, ou `{ <nom>: { servers: [<serveur>…], hide: [<Nom exposé>…], instructions: "…" } }` quand le Profil masque des tools (section 7.1) ou porte ses propres instructions (section 7.4). Les deux formes sont valides. `hide` et `instructions` sont facultatifs, et l'API écrit la forme liste tant que le Profil ne masque rien et n'a pas d'instructions.
 - **`defaultVersions`** : les Versions par défaut, imbriquées par registre (`npm`, `pypi`), car un même nom peut exister sur les deux. Versions exactes seulement. Le Gateway y écrit à la première résolution de `latest`, et l'UI quand une mise à jour est acceptée (section 8.2).
 - **`mcpServers`** : les entrées (section 6.3).
 
@@ -463,9 +463,10 @@ Toutes les clés sont facultatives.
 - **Clé inconnue**, à tous les niveaux : ignorée, avec un Problème « clé inconnue ». Une Config d'une version plus récente ne rend donc pas un binaire plus ancien inutilisable.
 - **Le reste est écarté au plus petit niveau, avec un Problème** :
   - un réglage de `settings` invalide prend sa valeur par défaut ;
-  - un Profil invalide (nom hors règle, valeur qui n'est pas une liste) est écarté seul ;
-  - un doublon dans un Profil écrit à la main est dédoublonné (l'API, elle, répond 422) ;
-  - le champ `instructions` d'un Profil, réservé pour la V1.1, est ignoré avec un Problème s'il est écrit à la main, et refusé en 422 par l'API ;
+  - un Profil invalide (nom hors règle, valeur qui n'est ni une liste ni un objet `servers` / `hide` bien formé) est écarté seul ;
+  - un doublon dans `servers` ou `hide` écrit à la main est dédoublonné (l'API, elle, répond 422) ;
+  - une clé inconnue dans un Profil en objet est ignorée, avec un Problème « clé inconnue » ;
+  - le champ `instructions` d'un Profil écrit à la main qui n'est pas une chaîne écarte le Profil, comme un `hide` mal formé ; au-delà de 4 096 caractères il est tronqué, avec le Problème `instructions_truncated` (section 7.4). L'API, elle, répond 422 au-delà de 4 096 ;
   - un `defaultProfile` mal formé est traité comme absent ;
   - une version non exacte dans `defaultVersions` fait écarter sa ligne, et le paquet sera résolu de nouveau ;
   - une entrée invalide est écartée seule et passe à l'état `invalid` ; tout le reste s'applique.
@@ -518,7 +519,15 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
 
   "profiles": {
     "dev": ["mongo", "mongo-write", "heroku"],
-    "observability": ["coolify", "grafana"]
+    "observability": ["coolify", "grafana"],
+
+    // Un Profil en objet peut masquer des tools (noms exposés, préfixe compris).
+    // Il disparaît de tools/list et un appel est refusé comme celui d'un tool inconnu.
+    // /mcp/all ignore les masques.
+    "mongo-prudent": {
+      "servers": ["mongo", "mongo-write"],
+      "hide": ["mongo-write_create"]
+    }
   },
 
   // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
@@ -615,11 +624,26 @@ Notes sur l'exemple :
 
 ### 7.1 Composition
 
-- Un Profil est un **ensemble de noms de Serveurs agrégés**. Pas d'exclusion, pas de tags, pas de motifs au tool en V1. L'ordre n'y compte pas, et un nom en double est refusé par l'API (422).
+- Un Profil est un **ensemble de noms de Serveurs agrégés**, et peut masquer des tools (voir plus bas). Pas d'exclusion de serveur, pas de tags, pas de motifs. L'ordre n'y compte pas, et un nom en double est refusé par l'API (422), dans `servers` comme dans `hide`.
 - Un nouveau Serveur agrégé ne rejoint que `all`, et `/mcp` tant qu'aucun Profil par défaut n'est actif.
 - Chaque Module du Serveur maison est une entrée, donc s'ajoute à un Profil comme n'importe quel serveur.
-- Le Gateway ne masque aucun tool en V1, ni dans un Profil ni par une option de l'entrée. Pour couper un tool d'un serveur qui n'a pas d'option native, il reste la règle `deny` côté client. Un masque côté Gateway arrive en V1.1.
-- Profils livrés dans l'exemple : `dev` (`mongo`, `mongo-write`, `heroku`) et `observability` (`coolify`, `grafana`).
+- **Masque de tools.** Un Profil écrit en objet porte `hide`, la liste des Noms exposés (préfixe de l'entrée compris, `mongo-write_drop-collection`) qu'il cache :
+
+  ```jsonc
+  "profiles": {
+    "lecture": ["mongo", "heroku"],
+    "mongo-sur": { "servers": ["mongo", "mongo-write"], "hide": ["mongo-write_drop-collection"] }
+  }
+  ```
+
+  - Un tool masqué disparaît du `tools/list` du Profil. `tools/call` sur ce tool renvoie la même erreur qu'un tool inconnu : le masque retire la route de la table du Profil, il ne la refuse pas en plus.
+  - `/mcp/all` ignore tous les masques. `/mcp` applique celui du Profil par défaut quand il est actif.
+  - `PUT /api/profiles/:name` accepte `hide` (facultatif ; absent, le Profil ne masque plus rien, puisque le `PUT` remplace le Profil). L'`ETag` couvre le masque.
+  - `PUT /api/profiles/:name` accepte aussi `instructions` (section 7.4) ; absent, le Profil n'en a plus.
+  - Un nom masqué qu'aucun Instantané ne connaît lève un Problème sur le Profil (section 11.1), sans l'écarter : le masque s'applique dès que le tool apparaît. Retirer une entrée retire aussi les masques de ses tools.
+  - Changer un masque notifie `list_changed` aux Sessions du Profil (section 5.4).
+  - Pas de masque par option de l'entrée, ni de motif : un nom exact par ligne. Pour un serveur qui a une option native, elle reste plus sûre (le tool n'est jamais exposé au Gateway).
+- Profils livrés dans l'exemple : `dev` (`mongo`, `mongo-write`, `heroku`), `observability` (`coolify`, `grafana`) et `mongo-prudent` (`mongo`, `mongo-write`, avec un masque sur `mongo-write_create`).
 
 ### 7.2 Routes
 
@@ -637,7 +661,9 @@ Notes sur l'exemple :
 
 - Le Gateway assemble le champ `instructions` d'un Profil depuis les Instantanés de ses Serveurs agrégés, dans l'ordre des entrées de la Config. Chaque bloc commence par l'en-tête `## <entrée> (tools préfixés <entrée>_)`.
 - **Au-delà de 4 096 caractères** (ce que Claude Code charge), le Gateway lève un Problème sur le Profil et tronque lui-même : il laisse tomber les derniers blocs entiers et finit par une ligne qui signale la coupe.
-- En V1.1, un champ `instructions` du Profil, écrit par `PUT /api/profiles/:name`, remplacera tout le texte assemblé. En V1, ce nom est réservé (section 6.6).
+- Un Profil en objet peut porter son propre champ `instructions` (une chaîne), écrit par `PUT /api/profiles/:name`. Quand il est présent, l'`initialize` du Profil le renvoie tel quel : il remplace tout le texte assemblé. Sans lui, le texte assemblé reste. `/mcp/all` n'a pas de champ propre et garde toujours le texte assemblé.
+- **Au-delà de 4 096 caractères**, l'API répond 422. Écrit à la main, le champ est tronqué par le Gateway, qui finit par une ligne signalant la coupe et lève le même Problème `instructions_truncated` que pour le texte assemblé.
+- Le `POST /api/profiles` ne prend pas `instructions` : un Profil les reçoit par `PUT`. L'`ETag` les couvre.
 
 ### 7.5 Références cassées et Profil vide
 
@@ -659,7 +685,7 @@ Trois mécanismes, sans code propre dans le Gateway : chacun aboutit à une requ
   ```
 
   Rien n'est commité, aucune approbation n'est demandée, et l'entrée suit sous-dossiers et worktrees. Coûts : une commande par projet, l'avertissement « Conflicting scopes » permanent, et le header à répéter.
-- **V1.1, doc seulement** : un `.mcp.json` de projet (commité, imposé à l'équipe, approbation par projet), ou une variable dans l'URL de l'entrée user, `/mcp/${UMCP_PROFILE:-}` (elle dépend de l'environnement hérité par VS Code). C'est pour cette dernière que `/mcp/` vaut `/mcp`.
+- **V1.1, documenté dans `docs/branchement.md`** : un `.mcp.json` de projet (commité, imposé à l'équipe, approbation par projet), ou une variable dans l'URL de l'entrée user, `/mcp/${UMCP_PROFILE:-}` (elle dépend de l'environnement hérité par VS Code). C'est pour cette dernière que `/mcp/` vaut `/mcp`.
 
 ## 8. Lancement des Serveurs agrégés
 
@@ -932,6 +958,7 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
 | Clé inconnue | avertissement | Config ou entrée |
 | Réglage, Profil, ligne de `defaultVersions` ou `defaultProfile` écarté | avertissement | Config ou Profil |
 | Profil qui cite une entrée absente | avertissement | Profil |
+| Profil qui masque un tool qu'aucun Instantané ne connaît | avertissement | Profil |
 | `defaultProfile.name` inconnu | avertissement | Config |
 | Instructions d'un Profil tronquées (> 4 096 caractères) | avertissement | Profil |
 | Collision de Noms exposés | avertissement | entrée |
@@ -1241,7 +1268,15 @@ Les guillemets simples empêchent le shell d'expanser la variable. Un bearer con
 Pas de plist ni de Dockerfile dans ce spec, seulement les écarts à la V1 :
 
 - **launchd** : la clé maître vient du Keychain (`Bun.secrets`) ; l'isolation passe par le groupe de process (déjà le repli de la V1) ; `RunAtLoad` et `KeepAlive`.
+  - Réalisé : `tools/build.ts` produit aussi `dist/umcp-darwin-arm64`. `umcp install` écrit `~/Library/LaunchAgents/dev.universal-mcp.umcp.plist` et la charge par `launchctl bootstrap` ; `umcp uninstall` la décharge et la retire (`--purge` supprime aussi l'item du Keychain). La plist pose `UMCP_KEY_SOURCE=keychain` : le service lit la clé dans l'item `universal-mcp/universal-mcp-key` par `Platform.masterKey`, et `install` la crée par `Platform.keychainMasterKey`. Sans `/proc`, `/health` omet `memory.gateway_pss_mib`. `--at-boot` et `--token-to environment.d` n'existent pas sur macOS.
 - **Docker** : la clé vient d'un secret monté ; node et uv se téléchargent dans le conteneur ; les entrées lancées par `docker` exigent le socket docker monté, faute de quoi elles sont inutilisables.
+
+Le `Dockerfile` et le `compose.yaml` sont à la racine, et [docker.md](docker.md) les décrit. Quatre choix :
+
+- **Clé maître** : `UMCP_MASTER_KEY_FILE` désigne le fichier du secret monté. Le fournisseur le lit sans jamais le créer.
+- **Premier Jeton** : `umcp install` ne tourne pas dans le conteneur. `umcp token <nom>` crée un Jeton hors ligne dans le Coffre, avec la clé que lit le Gateway, et l'affiche une fois. Le compose le lance par `docker compose run --rm umcp token claude-code`, avant le premier `up`.
+- **Adresse** : dans le conteneur, `umcp serve --host 0.0.0.0` écoute sur toutes les interfaces. La garde `Host`/`Origin` ne change pas, et le compose publie le port sur le `127.0.0.1` de l'hôte seulement, sous le même numéro dedans et dehors.
+- **Socket** : quand `UMCP_DOCKER_SOCKET` est posé (l'image le pose), une entrée dont la commande est `docker` passe en échec dès son lancement si ce socket est absent, avec un Problème qui dit quoi monter.
 
 ## 15. Jalons (livrable 6)
 

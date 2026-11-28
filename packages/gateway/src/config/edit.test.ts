@@ -131,21 +131,109 @@ describe('removeEntry', () => {
 const doc = (text: string) => parse(text) as Record<string, unknown>;
 
 describe('Profile and top-level edits', () => {
-  test('readProfile and readProfiles read lists of names only', () => {
-    const text = '{ "profiles": { "a": ["x"], "bad": "x", "n": [1] } }';
-    expect(readProfile(text, 'a')).toEqual(['x']);
-    expect(readProfile(text, 'bad')).toBeUndefined();
-    expect(readProfile(text, 'n')).toBeUndefined();
-    expect(readProfiles(text)).toEqual({ a: ['x'] });
+  test('readProfile and readProfiles read both forms of a Profile', () => {
+    const text = `{ "profiles": {
+      "a": ["x"],
+      "o": { "servers": ["x"], "hide": ["x_drop"] },
+      "s": { "servers": ["x"] },
+      "bad": "x", "n": [1], "h": { "servers": ["x"], "hide": [1] }
+    } }`;
+    expect(readProfile(text, 'a')).toEqual({ servers: ['x'], hide: [] });
+    expect(readProfile(text, 'o')).toEqual({
+      servers: ['x'],
+      hide: ['x_drop'],
+    });
+    for (const name of ['bad', 'n', 'h']) {
+      expect(readProfile(text, name)).toBeUndefined();
+    }
+    expect(Object.keys(readProfiles(text))).toEqual(['a', 'o', 's']);
   });
 
-  test('the fingerprint of a Profile ignores the order', () => {
-    expect(profileFingerprint(['a', 'b'])).toBe(profileFingerprint(['b', 'a']));
-    expect(profileFingerprint(['a'])).not.toBe(profileFingerprint(['a', 'b']));
+  test('readProfile drops a name listed twice, as parseConfig does', () => {
+    const text = `{ "profiles": { "p": { "servers": ["a", "a", "b"], "hide": ["a_x", "a_x"] } } }`;
+    expect(readProfile(text, 'p')).toEqual({
+      servers: ['a', 'b'],
+      hide: ['a_x'],
+    });
+  });
+
+  test('the fingerprint of a Profile ignores the order, and counts the mask', () => {
+    const profile = (servers: string[], hide: string[] = []) => ({
+      servers,
+      hide,
+    });
+    expect(profileFingerprint(profile(['a', 'b'], ['x', 'y']))).toBe(
+      profileFingerprint(profile(['b', 'a'], ['y', 'x'])),
+    );
+    expect(profileFingerprint(profile(['a']))).not.toBe(
+      profileFingerprint(profile(['a', 'b'])),
+    );
+    expect(profileFingerprint(profile(['a']))).not.toBe(
+      profileFingerprint(profile(['a'], ['a_x'])),
+    );
+  });
+
+  test('writeProfile writes the list form until the Profile hides something', () => {
+    const plain = doc(writeProfile(FILE, 'work', { servers: ['a'], hide: [] }));
+    expect(plain.profiles).toMatchObject({ work: ['a'] });
+    const masked = doc(
+      writeProfile(FILE, 'work', { servers: ['a'], hide: ['a_x'] }),
+    );
+    expect(masked.profiles).toMatchObject({
+      work: { servers: ['a'], hide: ['a_x'] },
+    });
+  });
+
+  test('removeEntry drops the masks on the removed entry tools, in the object form too', () => {
+    const text = `{ "profiles": { "p": { "servers": ["a", "b"], "hide": ["a_x", "b_y"] } },
+      "mcpServers": { "a": { "command": "x" }, "b": { "command": "x" } } }`;
+    expect(doc(removeEntry(text, 'a')).profiles).toEqual({
+      p: { servers: ['b'], hide: ['b_y'] },
+    });
+    expect(doc(removeEntry(text, 'b')).profiles).toEqual({
+      p: { servers: ['a'], hide: ['a_x'] },
+    });
+  });
+
+  test('readProfile drops a hand-written duplicate, as parseConfig does', () => {
+    const text = `{ "profiles": {
+      "p": { "servers": ["a", "a"], "hide": ["a_x", "a_x", "a_y"] }
+    } }`;
+    expect(readProfile(text, 'p')).toEqual({
+      servers: ['a'],
+      hide: ['a_x', 'a_y'],
+    });
+  });
+
+  test('removeEntry keeps the unknown keys and comments of an object Profile', () => {
+    const text = `{ "profiles": { "p": { // review weekly
+      "servers": ["a", "b"], "hide": ["a_x"], "note": "x" } },
+      "mcpServers": { "a": { "command": "x" }, "b": { "command": "x" } } }`;
+    const next = removeEntry(text, 'a');
+    expect(next).toContain('// review weekly');
+    expect(doc(next).profiles).toEqual({ p: { servers: ['b'], note: 'x' } });
+  });
+
+  test('writeProfile edits an object Profile in place', () => {
+    const text = `{ "profiles": { "p": {
+      // the members
+      "servers": ["a"],
+      "hide": ["a_x"], // masked
+      "note": "x"
+    } } }`;
+    const next = writeProfile(text, 'p', {
+      servers: ['a'],
+      hide: ['a_y'],
+      instructions: 'hi',
+    });
+    expect(next).toContain('// the members');
+    expect(doc(next).profiles).toEqual({
+      p: { servers: ['a'], hide: ['a_y'], note: 'x', instructions: 'hi' },
+    });
   });
 
   test('writeProfile keeps the other comments, removeProfile drops one', () => {
-    const next = writeProfile(FILE, 'work', ['a']);
+    const next = writeProfile(FILE, 'work', { servers: ['a'], hide: [] });
     expect(next).toContain('// the profiles');
     expect(doc(next).profiles).toEqual({ work: ['a'], solo: ['b'] });
     expect(doc(removeProfile(next, 'solo')).profiles).toEqual({

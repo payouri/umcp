@@ -146,7 +146,7 @@ describe('profiles', () => {
     const config = parsed({
       profiles: { ok: ['a'], Bad_Name: ['a'], notalist: 'a', mixed: ['a', 1] },
     });
-    expect(config.profiles).toEqual({ ok: ['a'] });
+    expect(config.profiles).toEqual({ ok: { servers: ['a'], hide: [] } });
     expect(config.problems.map((p) => [p.code, p.carrier])).toEqual([
       ['profile_discarded', { kind: 'profile', name: 'Bad_Name' }],
       ['profile_discarded', { kind: 'profile', name: 'notalist' }],
@@ -156,13 +156,45 @@ describe('profiles', () => {
 
   test('a duplicate written by hand is removed', () => {
     expect(parsed({ profiles: { p: ['a', 'b', 'a'] } }).profiles).toEqual({
-      p: ['a', 'b'],
+      p: { servers: ['a', 'b'], hide: [] },
     });
+  });
+
+  test('the object form carries servers and a mask, deduplicated', () => {
+    const config = parsed({
+      profiles: {
+        p: { servers: ['a', 'a'], hide: ['a_x', 'a_x'] },
+        q: { servers: ['a'] },
+      },
+    });
+    expect(config.profiles).toEqual({
+      p: { servers: ['a'], hide: ['a_x'] },
+      q: { servers: ['a'], hide: [] },
+    });
+    expect(config.problems).toEqual([]);
+  });
+
+  test('an object Profile with a bad shape is dropped, an unknown key is ignored', () => {
+    const config = parsed({
+      profiles: {
+        nohide: { hide: ['a_x'] },
+        badhide: { servers: ['a'], hide: 'a_x' },
+        extra: { servers: ['a'], whatever: 'hi' },
+        badinstr: { servers: ['a'], instructions: 3 },
+      },
+    });
+    expect(Object.keys(config.profiles)).toEqual(['extra']);
+    expect(config.problems.map((p) => [p.code, p.carrier])).toEqual([
+      ['profile_discarded', { kind: 'profile', name: 'nohide' }],
+      ['profile_discarded', { kind: 'profile', name: 'badhide' }],
+      ['unknown_key', { kind: 'profile', name: 'extra' }],
+      ['profile_discarded', { kind: 'profile', name: 'badinstr' }],
+    ]);
   });
 
   test('an empty Profile is valid, with no Problem', () => {
     const config = parsed({ profiles: { p: [] } });
-    expect(config.profiles).toEqual({ p: [] });
+    expect(config.profiles).toEqual({ p: { servers: [], hide: [] } });
     expect(config.problems).toEqual([]);
   });
 });
