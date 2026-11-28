@@ -34,10 +34,26 @@ Bun doit être la 1.4.4, celle de `~/.bun/bin`. Avant tout, `export PATH="$HOME/
 Du plus étroit au plus large :
 
 1. Un fichier de test : `sh tools/test-home.sh bun test packages/gateway/src/paths.test.ts`. Le retour est immédiat pendant qu'on écrit le test. Les preloads de version et de `HOME` s'appliquent aussi.
-2. Un paquet : `bun run --filter @umcp/contracts test:unit`. Il lance les tests d'un seul paquet, avec son preload. Il attrape les erreurs de résolution d'imports sans attendre la suite complète.
-3. Lint : `bun run lint`. Biome, avec le format et les règles de Bun confiné, puis oxlint sur les règles typées.
-4. Typecheck : `bun run typecheck`. C'est le seul garde-fou des types (voir les pièges).
-5. Build : `bun run build`. Il produit `dist/umcp` par `tools/build.ts`. Il ne vérifie pas les types.
+2. Les tests touchés par le diff : `bun run --filter '*' test:unit --changed`. Bun n'a pas le `--findRelatedTests` de Jest, son équivalent est `--changed` : il lance les fichiers de test qui importent, même de loin, un fichier modifié dans l'arbre de travail. Une fois le travail commité, `--changed=main` compare à `main`. Les fichiers de `tools/` se lancent à part : `sh tools/test-home.sh bun test --changed ./tools`.
+3. Un paquet : `bun run --filter @umcp/contracts test:unit`. Il lance les tests d'un seul paquet, avec son preload. Il attrape les erreurs de résolution d'imports sans attendre la suite complète.
+4. Lint : `bun run lint`. Biome, avec le format et les règles de Bun confiné, puis oxlint sur les règles typées.
+5. Typecheck : `bun run typecheck`. C'est le seul garde-fou des types (voir les pièges).
+6. Build : `bun run build`. Il produit `dist/umcp` par `tools/build.ts`. Il ne vérifie pas les types.
+
+Pendant le dev, boucler sur les étapes 1 et 2. `bun run check` relance tout le lint, le typecheck et tous les tests unitaires : il sert à la fin de la tâche (section « Avant de dire fini »), pas après chaque modification.
+
+Pendant un rebase, chaque commit rejoué se teste contre son parent, et le rebase s'arrête sur le premier commit rouge :
+
+```
+git rebase --exec "env -u GIT_DIR bun run --filter '*' test:unit --changed=HEAD~1" main
+```
+
+Garder le `env -u GIT_DIR`. `git rebase --exec` pose `GIT_DIR`, et sous cette variable `--changed`, lancé depuis le dossier d'un paquet, ne retrouve plus le diff et lance tous les tests. Sur un conflit, une fois les fichiers résolus et ajoutés, `--changed` sans argument teste le commit en cours avant `git rebase --continue`.
+
+Deux limites de `--changed` :
+
+- Il ne suit pas les imports d'un paquet à l'autre. Modifier `packages/contracts/src/index.ts` relance les tests de `contracts`, aucun de ceux de `gateway` ou `ui` qui l'importent. Après un changement dans un paquet que d'autres importent (`contracts`, `platform`), lancer aussi en entier les paquets qui en dépendent (étape 3).
+- Il passe par le script `test:unit` de chaque paquet, jamais par un `bun test --changed` lancé à la racine. Le preload `./test/setup.ts` de `ui`, qui pose le DOM, n'est déclaré que dans ce script : sans lui, les tests de composants échouent tous.
 
 Les couches de test complètes sont `bun run test:unit`, `bun run test:integration` et `bun run test:e2e`. L'e2e reconstruit le binaire avant de tourner.
 
