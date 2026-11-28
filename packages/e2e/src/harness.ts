@@ -3,10 +3,19 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ClientOptions } from '@modelcontextprotocol/client';
 import { umcpBin } from './umcp-bin.ts';
 import { seedVault } from './vault-seed.ts';
 
 export const TOKEN = 'e2e-token';
+
+/**
+ * The only revision the Gateway serves to Sessions. A pin, not `auto`: a
+ * quiet fallback to `initialize` would hide a gap.
+ */
+export const SESSION_REVISION = {
+  versionNegotiation: { mode: { pin: '2026-07-28' } },
+} satisfies ClientOptions;
 
 const echoServerPath = join(import.meta.dir, '../fixtures/echo-server.ts');
 

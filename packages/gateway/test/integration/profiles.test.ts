@@ -9,6 +9,7 @@ import { createEchoServer } from '../fixtures/echo-server.ts';
 import {
   echoProgram,
   type Harness,
+  SESSION_REVISION,
   startHarness,
   TOKEN,
   URL_MCP,
@@ -146,12 +147,15 @@ describe('Profiles', () => {
     expect(body.profiles).toEqual(['solo', 'team']);
   });
 
-  test('an initialize on an unknown Profile fails once, with no replay', async () => {
+  test('the first request on an unknown Profile fails once, with no replay', async () => {
     harness = await startHarness({ echo }, undefined, {
       config: { profiles: { solo: ['echo'] } },
     });
     const requests: string[] = [];
-    const client = new Client({ name: 'probe', version: '1.0.0' });
+    const client = new Client(
+      { name: 'probe', version: '1.0.0' },
+      SESSION_REVISION,
+    );
     const gateway = harness.gateway;
     const outcome = await client
       .connect(

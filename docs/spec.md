@@ -354,9 +354,9 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 
 **Côté Sessions.**
 
-- Le Gateway sert les deux révisions du protocole : `2026-07-28`, sans état, que Claude Code négocie par défaut, et `2025-11-25`.
+- Le Gateway ne sert aux Sessions que la révision `2026-07-28`, sans état, que Claude Code négocie depuis 2.1.274. Un `initialize` `2025-11-25` reçoit HTTP 400 et l'erreur `-32022`, avec `data.supported: ["2026-07-28"]`, et le refus part au journal en `warn` (ADR 0005). Les Serveurs agrégés `2025-11-25` restent servis (C4, C6).
 - Il annonce la capability `tools`, avec `listChanged: true`, et des `instructions` (section 7.4). Rien d'autre : ni resources, ni prompts, ni `resources.subscribe`.
-- Une session HTTP `2025-11-25` ne fait jamais naître ni mourir un process (C10). Claude Code n'envoie pas de `DELETE` : le Gateway purge ces sessions sur inactivité. *Laissé à l'implémentation* : le délai de purge.
+- Une Session ne fait jamais naître ni mourir un process (C10).
 - Un redémarrage du Gateway ne coûte qu'un appel : Claude Code rouvre son flux `subscriptions/listen` en ~1 s (observé dans le spike).
 
 **Côté Serveurs agrégés.**
@@ -365,7 +365,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 - **Réémettre, ne jamais relayer brut** (C1) : chaque requête de Session repart par ce client, qui attribue ses propres ids, et la réponse revient par la pile d'appels de la requête d'origine.
 - **Remapper les `progressToken`** (C2) : le token de la Session n'est jamais transmis au serveur. Le Gateway utilise celui du client SDK et réécrit chaque notification vers la Session d'origine, avec le token d'origine.
 - **Traduire les annulations dans les deux sens** (C3) : d'une Session vers le serveur par l'`AbortSignal` du client ; d'un serveur vers la Session en traduisant l'id, sinon on ignore la notification.
-- **Serveur `2025-11-25`** : l'`initialize` déclare `capabilities: {}` (ni `roots`, ni `sampling`, ni `elicitation`), avec le `clientInfo` du Gateway (C4). Une requête serveur → client reçue quand même obtient une erreur JSON-RPC, sans rien relayer (C5). Ses `notifications/message` vont au journal du Gateway et aux Erreurs d'exécution, jamais aux Sessions (C7). Un `logging/setLevel` d'une Session n'est jamais transmis.
+- **Serveur `2025-11-25`** : l'`initialize` déclare `capabilities: {}` (ni `roots`, ni `sampling`, ni `elicitation`), avec le `clientInfo` du Gateway (C4). Une requête serveur → client reçue quand même obtient une erreur JSON-RPC, sans rien relayer (C5). Ses `notifications/message` vont au journal du Gateway et aux Erreurs d'exécution, jamais aux Sessions (C7).
 - **Serveur `2026-07-28`** : le Gateway le sonde par `server/discover`, retombe sur `initialize` sinon, et garde la révision dans l'Instantané (C6). Le `_meta` de chaque requête porte le `logLevel` de la Session.
   - *Précision du spec* : sans `logLevel` de la Session, le Gateway demande `error`. Un serveur `2026-07-28` n'émet de `notifications/message` que pour une requête qui porte ce champ ; sans lui, les erreurs des Modules (section 12.3) n'atteindraient jamais l'UI.
   - *Précision du spec* : en V1, le `_meta` ne transmet aucune capability client. La transmission de `elicitation` arrive avec son relais, en V1.2 (section 5.6). `roots` et `sampling` ne sont jamais transmis : un serveur qui en a besoin n'est pas partageable (C13).
@@ -386,8 +386,8 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 ### 5.4 `list_changed`
 
 - Le Gateway notifie `notifications/tools/list_changed` à toutes les Sessions dont le Profil expose un serveur touché (C8) : Instantané modifié, entrée ajoutée, retirée ou activée, Profil modifié, Profil par défaut changé.
-- En `2026-07-28`, la notification part sur le flux `subscriptions/listen` de la Session.
-- Le résultat côté Claude Code reste **au mieux**, pour trois limites connues : il n'écoute `list_changed` que si le serveur déclare `tools.listChanged: true` (anthropics/claude-code#66084) ; le schéma d'un tool déjà chargé reste figé (anthropics/claude-code#97369) ; l'écoute se perd après une coupure du flux GET ou un redémarrage du Gateway (anthropics/claude-code#102476).
+- La notification part sur le flux `subscriptions/listen` de la Session.
+- Le résultat côté Claude Code reste **au mieux**, pour trois limites connues : il n'écoute `list_changed` que si le serveur déclare `tools.listChanged: true` (anthropics/claude-code#66084) ; le schéma d'un tool déjà chargé reste figé (anthropics/claude-code#97369) ; l'écoute se perd après une coupure du flux `subscriptions/listen` ou un redémarrage du Gateway (anthropics/claude-code#102476).
 
 ### 5.5 Délai d'appel et battement de progression
 
@@ -626,7 +626,7 @@ Notes sur l'exemple :
 - `/mcp/<profil>` sert ce Profil. `/mcp/all` expose toujours tous les Serveurs agrégés ; le nom `all` est interdit aux Profils de l'utilisateur.
 - `/mcp` et `/mcp/` servent le Profil par défaut s'il est défini et actif, sinon tout.
 - **Profil inconnu : HTTP 404**, avec un message qui nomme le Profil demandé et liste les Profils existants. Pas de repli sur le défaut ni sur `all`, pas de connexion vide.
-- **À vérifier par le test d'intégration** : Claude Code lit un 404 comme « session inconnue », puis ré-initialise et rejoue l'appel. Sur un `initialize`, ce 404 doit produire un simple échec.
+- **À vérifier par le test d'intégration** : Claude Code lit un 404 comme « session inconnue », puis ré-initialise et rejoue l'appel. Sur la première requête de la Session, ce 404 doit produire un simple échec.
 
 ### 7.3 Profil par défaut
 

@@ -89,19 +89,59 @@ describe('relay of an aggregated stdio server', () => {
     });
   });
 
-  test.each([
-    ['2026-07-28', { versionNegotiation: { mode: 'auto' as const } }],
-    ['2025-11-25', undefined],
-  ])('serves the %s revision', async (revision, options) => {
+  test('serves the 2026-07-28 revision', async () => {
     harness = await startHarness({ echo });
-    const session = await harness.connect(options);
-    expect(session.getNegotiatedProtocolVersion()).toBe(revision);
+    const session = await harness.connect();
+    expect(session.getNegotiatedProtocolVersion()).toBe('2026-07-28');
     const result = await session.callTool({
       name: 'echo_echo',
-      arguments: { text: revision },
+      arguments: { text: 'hi' },
     });
-    expect(result.content).toEqual([{ type: 'text', text: revision }]);
+    expect(result.content).toEqual([{ type: 'text', text: 'hi' }]);
   });
+
+  test.each(['/mcp', '/mcp/solo'])(
+    'a 2025-11-25 initialize on %s is refused, and the journal says so',
+    async (path) => {
+      harness = await startHarness({ echo }, undefined, {
+        config: { profiles: { solo: ['echo'] } },
+      });
+      const response = await harness.gateway.fetch(
+        new Request(new URL(path, URL_MCP), {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${TOKEN}`,
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'initialize',
+            params: {
+              protocolVersion: '2025-11-25',
+              capabilities: {},
+              clientInfo: { name: 'old-client', version: '1.0.0' },
+            },
+          }),
+        }),
+      );
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as {
+        error?: { code: number; data?: { supported?: string[] } };
+      };
+      expect(body.error?.code).toBe(-32022);
+      expect(body.error?.data?.supported).toEqual(['2026-07-28']);
+      expect(
+        harness.logs.some(
+          (line) =>
+            line.event === 'mcp.error' &&
+            line.level === 'warn' &&
+            String(line.message).includes('2025-11-25'),
+        ),
+      ).toBe(true);
+    },
+  );
 
   test('two Sessions share one process and one client', async () => {
     harness = await startHarness({ echo });

@@ -11,6 +11,7 @@ import {
   echoMcpServers,
   hogMcpServers,
   type RunningBinary,
+  SESSION_REVISION,
   startBinary,
 } from '../src/harness.ts';
 import { umcpBin } from '../src/umcp-bin.ts';
@@ -47,7 +48,10 @@ afterAll(async () => {
 });
 
 async function session(origin: string, token: string): Promise<Client> {
-  const client = new Client({ name: 'e2e-cgroup', version: '1.0.0' });
+  const client = new Client(
+    { name: 'e2e-cgroup', version: '1.0.0' },
+    SESSION_REVISION,
+  );
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },

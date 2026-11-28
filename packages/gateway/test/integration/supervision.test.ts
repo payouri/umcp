@@ -586,7 +586,7 @@ describe('Gateway', () => {
 
   test('stopping cuts the listen streams at once and gives the calls 10 s', async () => {
     const h = await startHarness({ echo: { command: 'echo-server' } });
-    const session = await h.connect({ versionNegotiation: { mode: 'auto' } });
+    const session = await h.connect();
     const subscription = await session.listen({ toolsListChanged: true });
     const call = session.callTool({ name: 'echo_hang', arguments: {} }).then(
       () => 'ended',

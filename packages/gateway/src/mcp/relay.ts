@@ -332,7 +332,10 @@ export function createRelay(
     return server;
   };
 
+  // Sessions speak `2026-07-28` only (ADR 0005): a stateless `2025-11-25`
+  // Session would lose its cancellations. The refusal reaches `onerror`.
   const handler = createMcpHandler(factory, {
+    legacy: 'reject',
     onerror: (error) => log.warn('mcp.error', { message: error.message }),
   });
 

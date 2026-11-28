@@ -71,7 +71,6 @@ async function watching(h: Harness, path?: string) {
   const seen: string[][] = [];
   const session: Client = await h.connect(
     {
-      versionNegotiation: { mode: 'auto' },
       listChanged: {
         tools: {
           debounceMs: 0,

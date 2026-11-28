@@ -23,6 +23,14 @@ export const TOKEN = 'test-token';
 export const TOKEN_NAME = 'test';
 export const URL_MCP = `http://127.0.0.1:${PORT}/mcp`;
 
+/**
+ * The only revision the Gateway serves to Sessions. A pin, not `auto`: a
+ * quiet fallback to `initialize` would hide a gap.
+ */
+export const SESSION_REVISION = {
+  versionNegotiation: { mode: { pin: '2026-07-28' } },
+} satisfies ClientOptions;
+
 export interface HarnessOptions {
   /** The XDG directory of a previous harness: Snapshots survive a restart. */
   dir?: string;
@@ -46,7 +54,10 @@ export interface Harness {
   /** Parsed JSON lines the Gateway wrote on stdout. */
   logs: Array<Record<string, unknown>>;
   rawLines: string[];
-  /** A real MCP client, connected through the Gateway without any socket. */
+  /**
+   * A real MCP client, connected through the Gateway without any socket,
+   * always pinned to `2026-07-28`: `options` cannot replace the pin.
+   */
   connect(
     options?: ClientOptions,
     path?: string,
@@ -136,7 +147,7 @@ export async function startHarness(
     async connect(options, path = '/mcp', token = TOKEN) {
       const client = new Client(
         { name: 'test-session', version: '1.0.0' },
-        options,
+        { ...options, ...SESSION_REVISION },
       );
       await client.connect(
         new StreamableHTTPClientTransport(new URL(path, URL_MCP), {

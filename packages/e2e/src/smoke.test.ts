@@ -5,7 +5,12 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { ApiError, createClient, healthRoute } from '@umcp/contracts';
-import { echoMcpServers, type RunningBinary, startBinary } from './harness.ts';
+import {
+  echoMcpServers,
+  type RunningBinary,
+  SESSION_REVISION,
+  startBinary,
+} from './harness.ts';
 import { umcpBin } from './umcp-bin.ts';
 
 // Needs `bun run build` first (test:e2e does it), or UMCP_BIN.
@@ -56,7 +61,10 @@ test('/health demands the bearer', async () => {
 });
 
 test('an MCP session lists and calls a tool of the aggregated server', async () => {
-  const client = new Client({ name: 'e2e', version: '1.0.0' });
+  const client = new Client(
+    { name: 'e2e', version: '1.0.0' },
+    SESSION_REVISION,
+  );
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${binary.token}` } },
@@ -76,7 +84,10 @@ test('an MCP session lists and calls a tool of the aggregated server', async () 
 });
 
 test('the Gateway launches its own fs Module by relaunching the binary', async () => {
-  const client = new Client({ name: 'e2e', version: '1.0.0' });
+  const client = new Client(
+    { name: 'e2e', version: '1.0.0' },
+    SESSION_REVISION,
+  );
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${binary.token}` } },

@@ -36,8 +36,6 @@ async function until(condition: () => boolean) {
   expect(condition()).toBe(true);
 }
 
-const MODERN = { versionNegotiation: { mode: 'auto' as const } };
-
 describe('a 2025-11-25 server', () => {
   test('is initialized with no capability at all', async () => {
     const h = await start('legacy');
@@ -79,20 +77,9 @@ describe('a 2025-11-25 server', () => {
     expect(heard).toBe(0);
   });
 
-  test('logging/setLevel of a Session is never forwarded', async () => {
-    const h = await start('legacy');
-    const session = await h.connect();
-    await session.setLoggingLevel('debug').then(
-      () => undefined,
-      () => undefined,
-    );
-    await session.callTool({ name: 'relay_steps', arguments: {} });
-    expect(spy.setLevels).toEqual([]);
-  });
-
   test('is never sent a logLevel', async () => {
     const h = await start('legacy');
-    const session = await h.connect(MODERN);
+    const session = await h.connect();
     await session.callTool({
       name: 'relay_steps',
       arguments: {},
@@ -110,14 +97,14 @@ describe('a 2026-07-28 server', () => {
 
   test('is told no client capability', async () => {
     const h = await start('modern');
-    const session = await h.connect(MODERN);
+    const session = await h.connect();
     await session.callTool({ name: 'relay_steps', arguments: {} });
     expect(spy.capabilities).toEqual([{}]);
   });
 
   test('is asked for error logs when the Session says nothing', async () => {
     const h = await start('modern');
-    const session = await h.connect(MODERN);
+    const session = await h.connect();
     await session.callTool({ name: 'relay_speak', arguments: {} });
     expect(spy.logLevels).toEqual(['error']);
     await until(() => serverMessages(h).length === 1);
@@ -125,7 +112,7 @@ describe('a 2026-07-28 server', () => {
 
   test('gets the logLevel of the Session, in _meta', async () => {
     const h = await start('modern');
-    const session = await h.connect(MODERN);
+    const session = await h.connect();
     await session.callTool({
       name: 'relay_speak',
       arguments: {},
@@ -137,21 +124,9 @@ describe('a 2026-07-28 server', () => {
     expect(serverMessages(h)).toEqual([]);
   });
 
-  test('a 2025-11-25 Session reaches it too', async () => {
-    const h = await start('modern');
-    const session = await h.connect();
-    expect(session.getNegotiatedProtocolVersion()).toBe('2025-11-25');
-    const result = await session.callTool({
-      name: 'relay_steps',
-      arguments: {},
-    });
-    expect(result.content).toEqual([{ type: 'text', text: 'done' }]);
-    expect(spy.logLevels).toEqual(['error']);
-  });
-
   test('its progress and the Session token stay apart', async () => {
     const h = await start('modern');
-    const session = await h.connect(MODERN);
+    const session = await h.connect();
     const seen: number[] = [];
     await session.callTool(
       { name: 'relay_steps', arguments: {}, _meta: { progressToken: 'mine' } },
@@ -162,52 +137,46 @@ describe('a 2026-07-28 server', () => {
   });
 });
 
-describe.each([
-  ['2025-11-25', undefined],
-  ['2026-07-28', MODERN],
-] as const)(
-  'cancellation by the server, Session on %s',
-  (_revision, options) => {
-    test('a cancel naming a request of the Gateway reaches that Session, under its own id', async () => {
-      const h = await start('legacy');
-      const session = await h.connect(options);
-      const cancelled: Array<{ requestId?: unknown; reason?: unknown }> = [];
-      session.setNotificationHandler(
-        'notifications/cancelled',
-        (notification) => {
-          cancelled.push(notification.params);
-        },
+describe('cancellation by the server', () => {
+  test('a cancel naming a request of the Gateway reaches that Session, under its own id', async () => {
+    const h = await start('legacy');
+    const session = await h.connect();
+    const cancelled: Array<{ requestId?: unknown; reason?: unknown }> = [];
+    session.setNotificationHandler(
+      'notifications/cancelled',
+      (notification) => {
+        cancelled.push(notification.params);
+      },
+    );
+    const error = await session
+      .callTool({ name: 'relay_cancel_self', arguments: {} })
+      .then(
+        () => undefined,
+        (caught: unknown) => caught as Error,
       );
-      const error = await session
-        .callTool({ name: 'relay_cancel_self', arguments: {} })
-        .then(
-          () => undefined,
-          (caught: unknown) => caught as Error,
-        );
-      expect(error?.message).toMatch(/cancelled the call: the server gave up/);
-      await until(() => cancelled.length === 1);
-      expect(cancelled[0]?.reason).toBe('the server gave up');
-      expect(cancelled[0]?.requestId).toBeDefined();
-      expect(
-        h.logs.some(
-          (line) => line.event === 'tool.call' && line.outcome === 'cancelled',
-        ),
-      ).toBe(true);
-    });
+    expect(error?.message).toMatch(/cancelled the call: the server gave up/);
+    await until(() => cancelled.length === 1);
+    expect(cancelled[0]?.reason).toBe('the server gave up');
+    expect(cancelled[0]?.requestId).toBeDefined();
+    expect(
+      h.logs.some(
+        (line) => line.event === 'tool.call' && line.outcome === 'cancelled',
+      ),
+    ).toBe(true);
+  });
 
-    test('a cancel naming a request nobody sent is ignored', async () => {
-      const h = await start('legacy');
-      const session = await h.connect(options);
-      let heard = 0;
-      session.setNotificationHandler('notifications/cancelled', () => {
-        heard += 1;
-      });
-      const result = await session.callTool({
-        name: 'relay_cancel_stranger',
-        arguments: {},
-      });
-      expect(result.content).toEqual([{ type: 'text', text: 'still here' }]);
-      expect(heard).toBe(0);
+  test('a cancel naming a request nobody sent is ignored', async () => {
+    const h = await start('legacy');
+    const session = await h.connect();
+    let heard = 0;
+    session.setNotificationHandler('notifications/cancelled', () => {
+      heard += 1;
     });
-  },
-);
+    const result = await session.callTool({
+      name: 'relay_cancel_stranger',
+      arguments: {},
+    });
+    expect(result.content).toEqual([{ type: 'text', text: 'still here' }]);
+    expect(heard).toBe(0);
+  });
+});

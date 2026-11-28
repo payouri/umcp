@@ -8,7 +8,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { createBunPlatform, type HttpServer } from '@umcp/platform';
 import { createGateway, type Gateway } from '../../src/index.ts';
-import { seedToken } from './helpers.ts';
+import { SESSION_REVISION, seedToken } from './helpers.ts';
 
 // The whole chain on real sockets and a real child process.
 const fixture = join(import.meta.dir, '../fixtures/echo-server.ts');
@@ -73,7 +73,10 @@ async function boot(): Promise<{
 }
 
 const session = async (url: URL) => {
-  const client = new Client({ name: 'real-session', version: '1.0.0' });
+  const client = new Client(
+    { name: 'real-session', version: '1.0.0' },
+    SESSION_REVISION,
+  );
   await client.connect(
     new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } },

@@ -17,12 +17,6 @@ afterEach(async () => {
 let spy: RelayServerSpy = createRelaySpy();
 const program = relayProgram(() => spy, 'legacy');
 
-const MODERN = { versionNegotiation: { mode: 'auto' as const } };
-const REVISIONS = [
-  ['2025-11-25', undefined],
-  ['2026-07-28', MODERN],
-] as const;
-
 async function start(
   entry: Record<string, unknown> = {},
   relay: FakeProgram = program,
@@ -47,11 +41,11 @@ async function until(condition: () => boolean) {
   expect(condition()).toBe(true);
 }
 
-describe.each(REVISIONS)('progress relay, %s', (revision, options) => {
+describe('progress relay', () => {
   test('each progress comes back to its Session with the Session token', async () => {
     const connect = connectTo(await start());
-    const session = await connect(options);
-    expect(session.getNegotiatedProtocolVersion()).toBe(revision);
+    const session = await connect();
+    expect(session.getNegotiatedProtocolVersion()).toBe('2026-07-28');
 
     const seen: Array<Record<string, unknown>> = [];
     const result = await session.callTool(
@@ -68,7 +62,7 @@ describe.each(REVISIONS)('progress relay, %s', (revision, options) => {
 
   test('the Session token never reaches the server', async () => {
     const connect = connectTo(await start());
-    const session = await connect(options);
+    const session = await connect();
     // The SDK uses the request id as the token: make the Session's one stand out.
     await session.callTool(
       {
@@ -86,8 +80,8 @@ describe.each(REVISIONS)('progress relay, %s', (revision, options) => {
 
   test('two Sessions get only their own progress, under their own token', async () => {
     const connect = connectTo(await start());
-    const first = await connect(options);
-    const second = await connect(options);
+    const first = await connect();
+    const second = await connect();
     const firstSeen: number[] = [];
     const secondSeen: number[] = [];
     await Promise.all([
@@ -106,7 +100,7 @@ describe.each(REVISIONS)('progress relay, %s', (revision, options) => {
 
   test('a Session that sent no token gets no progress, and the call still works', async () => {
     const connect = connectTo(await start());
-    const session = await connect(options);
+    const session = await connect();
     const result = await session.callTool({
       name: 'relay_steps',
       arguments: {},
@@ -119,11 +113,7 @@ describe.each(REVISIONS)('progress relay, %s', (revision, options) => {
     // The Discovery launched the server once and let it sleep.
     const launched = h.platform.spawned.length;
     const connect = connectTo(h);
-    const sessions = await Promise.all([
-      connect(options),
-      connect(options),
-      connect(options),
-    ]);
+    const sessions = await Promise.all([connect(), connect(), connect()]);
     const calls = sessions.map((session) =>
       session.callTool({ name: 'relay_wait', arguments: {} }),
     );
@@ -332,7 +322,7 @@ describe('heartbeat', () => {
 describe('Session cancellation', () => {
   test('reaches the server through the abort signal', async () => {
     const connect = connectTo(await start());
-    const session = await connect(MODERN);
+    const session = await connect();
     const controller = new AbortController();
     const call = session
       .callTool(

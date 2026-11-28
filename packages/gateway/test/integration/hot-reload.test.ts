@@ -46,8 +46,6 @@ async function watching(h: Harness, path?: string, options = {}) {
   const names = (tools: Tool[]) => tools.map((tool) => tool.name).sort();
   const session: Client = await h.connect(
     {
-      // 2026-07-28: the Session listens on `subscriptions/listen`.
-      versionNegotiation: { mode: 'auto' },
       ...options,
       listChanged: {
         tools: {

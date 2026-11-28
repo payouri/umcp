@@ -45,6 +45,8 @@ claude mcp add --transport http --scope user umcp http://127.0.0.1:7337/mcp \
 
 Les guillemets simples comptent : ils empêchent le shell de développer `${UMCP_TOKEN}`. C'est Claude Code qui le fait, au lancement, à partir de son environnement. Le Jeton n'est donc jamais écrit en clair dans `~/.claude.json`.
 
+Le Gateway exige la révision `2026-07-28` du protocole MCP, donc Claude Code 2.1.274 ou plus récent. Un client plus ancien reçoit une erreur dès son `initialize` ([ADR 0005](adr/0005-les-sessions-parlent-2026-07-28.md)). Pour Codex, il faut activer sa feature `mcp_2026_07_28`.
+
 `UMCP_TOKEN` peut venir de trois endroits, selon `--token-to` :
 
 - **`settings`** (défaut) : la clé `env.UMCP_TOKEN` de `~/.claude/settings.json`. Les autres clés du fichier restent en place. Ça vaut pour tout lancement de Claude Code (VS Code, terminal, SSH), sans reconnexion.

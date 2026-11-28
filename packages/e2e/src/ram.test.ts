@@ -16,6 +16,7 @@ import {
 import {
   echoMcpServers,
   type RunningBinary,
+  SESSION_REVISION,
   serversWithEvent,
   startBinary,
 } from './harness.ts';
@@ -138,7 +139,10 @@ function expectAtRest(mib: number, when: string) {
 }
 
 async function connectClient(): Promise<Client> {
-  const client = new Client({ name: 'e2e-ram', version: '1.0.0' });
+  const client = new Client(
+    { name: 'e2e-ram', version: '1.0.0' },
+    SESSION_REVISION,
+  );
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
       requestInit: { headers: bearer() },
