@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import {
   createGateway,
+  createImageRegistry,
   type Gateway,
   LOG_FORMATS,
   type LogFormat,
@@ -95,6 +96,7 @@ export async function serve(
   try {
     gateway = createGateway({
       platform,
+      images: createImageRegistry(),
       port: options.port,
       env: deps.env ?? process.env,
       self: selfLauncher(),

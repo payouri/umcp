@@ -52,6 +52,8 @@ export interface FakePlatformOptions {
   isolation?: Isolation;
   /** What `gatewayPssBytes` reports. */
   gatewayPssBytes?: number;
+  /** What `cgroupMemoryOfPid` reports per pid: nothing by default. */
+  containerMemory?: Readonly<Record<string, number>>;
   /** What `run` does: succeeds with no output by default. */
   run?: (options: RunOptions) => RunResult | Promise<RunResult>;
   /** What `download` does: nothing, and so no file, by default. */
@@ -76,6 +78,8 @@ export interface FakePlatform extends Platform {
   readonly runs: RunOptions[];
   /** One entry per `download`, in order. */
   readonly downloads: DownloadOptions[];
+  /** What `cgroupMemoryOfPid` reports, by pid. Tests set it. */
+  readonly containerMemory: Record<string, number>;
   /** Number of fake processes that have not ended. */
   readonly running: number;
   /** Ports that `serve` refuses, as if another process held them. */
@@ -167,11 +171,19 @@ export function createFakePlatform(
   const activeUnits = new Set(settings.activeUnits);
   const sealedPaths: string[] = [];
   const launchdCalls: string[] = [];
+  const containerMemory: Record<string, number> = {
+    ...settings.containerMemory,
+  };
 
   const platform: FakePlatform = {
     os: settings.os ?? 'linux',
     isolation: settings.isolation ?? 'process-group',
     gatewayPssBytes: () => Promise.resolve(settings.gatewayPssBytes),
+    cgroupMemoryOfPid: (pid) =>
+      Promise.resolve(
+        Object.hasOwn(containerMemory, pid) ? containerMemory[pid] : undefined,
+      ),
+    containerMemory,
     spawned,
     stops,
     runs,

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { type Health, healthRoute } from '@umcp/contracts';
 import { createFakePlatform } from '@umcp/platform';
 import { createGateway } from '../../src/index.ts';
+import { unreachableImages } from '../fake-images.ts';
 import {
   echoProgram,
   PORT,
@@ -64,7 +65,13 @@ async function gatewayOver(text: string | undefined) {
     XDG_DATA_HOME: dir,
   };
   await seedToken(platform, env, TOKEN_NAME, TOKEN);
-  const gateway = createGateway({ platform, port: PORT, env, write: () => {} });
+  const gateway = createGateway({
+    platform,
+    images: unreachableImages,
+    port: PORT,
+    env,
+    write: () => {},
+  });
   const healthResponse = () =>
     gateway.fetch(
       new Request(`http://127.0.0.1:${PORT}/health`, {

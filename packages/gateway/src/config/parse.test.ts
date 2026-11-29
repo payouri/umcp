@@ -234,6 +234,7 @@ describe('defaultVersions', () => {
     expect(config.defaultVersions).toEqual({
       npm: { good: '3.2.2' },
       pypi: {},
+      docker: {},
     });
     expect(codes(config)).toEqual([
       'default_versions_discarded',

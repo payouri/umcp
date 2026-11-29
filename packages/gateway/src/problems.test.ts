@@ -61,6 +61,85 @@ describe('collectProblems', () => {
     expect(codes(input({ text }))).toEqual(['launched_with_wrapper:odd']);
   });
 
+  test('a written docker --name is always replaced and raises a warning', () => {
+    const text = JSON.stringify({
+      mcpServers: {
+        renamed: { command: 'docker', args: ['run', '--name', 'mine', 'img'] },
+        same: {
+          command: 'docker',
+          args: ['run', '--name=umcp-same', 'img'],
+        },
+        plain: { command: 'docker', args: ['run', 'img'] },
+      },
+    });
+    expect(codes(input({ text }))).toEqual([
+      'docker_name_replaced:renamed',
+      'docker_name_replaced:same',
+    ]);
+  });
+
+  test('a docker run with -t is an invalid entry', () => {
+    const text = JSON.stringify({
+      mcpServers: { tty: { command: 'docker', args: ['run', '-t', 'img'] } },
+    });
+    expect(codes(input({ text }))).toEqual(['entry_invalid:tty']);
+  });
+
+  test('a docker entry is no concern of memory_max_ignored: dockerd applies -m in both modes', () => {
+    const text = JSON.stringify({
+      mcpServers: {
+        d: { command: 'docker', args: ['run', 'img'], memoryMax: '256M' },
+        odd: {
+          command: 'docker',
+          args: ['run', '--weird', 'img'],
+          memoryMax: '256M',
+        },
+      },
+    });
+    expect(codes(input({ text }))).toEqual(['memory_max_ignored:odd']);
+  });
+
+  test('a written -m next to memoryMax raises a warning, a -m alone does not', () => {
+    const text = JSON.stringify({
+      mcpServers: {
+        both: {
+          command: 'docker',
+          args: ['run', '-m', '128m', 'img'],
+          memoryMax: '256M',
+        },
+        alone: { command: 'docker', args: ['run', '-m', '128m', 'img'] },
+      },
+    });
+    const problems = collectProblems(input({ text }));
+    expect(problems.map((p) => `${p.code}:${p.carrier.name}`)).toEqual([
+      'docker_memory_replaced:both',
+    ]);
+    expect(problems[0]?.message).toBe(
+      '-m 128m is ignored: memoryMax 256M is passed to docker as -m instead',
+    );
+  });
+
+  test('a written --memory-swap next to memoryMax is ignored with the -m, and the warning names it', () => {
+    const text = JSON.stringify({
+      mcpServers: {
+        both: {
+          command: 'docker',
+          args: ['run', '--memory-swap', '512m', '-m', '256m', 'img'],
+          memoryMax: '1G',
+        },
+        swap: {
+          command: 'docker',
+          args: ['run', '--memory-swap=2g', 'img'],
+          memoryMax: '1G',
+        },
+      },
+    });
+    expect(collectProblems(input({ text })).map((p) => p.message)).toEqual([
+      '-m 256m and --memory-swap 512m are ignored: memoryMax 1G is passed to docker as -m instead',
+      '--memory-swap 2g is ignored: memoryMax 1G is passed to docker as -m instead',
+    ]);
+  });
+
   test('memoryMax is not ignored once it can be applied', () => {
     expect(codes(input({ memoryMaxApplied: true }))).toEqual([
       'entry_invalid:Bad',

@@ -67,9 +67,17 @@ const ACTION_VERBS: Record<ServerAction['kind'], string> = {
 
 export const serverRowId = (name: string) => `server-${name}`;
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
-    <div className="flex flex-col items-end text-right">
+    <div className="flex flex-col items-end text-right" title={hint}>
       <dt className="text-xs text-(color:--muted-foreground)">{label}</dt>
       <dd className="text-sm tabular-nums">{value}</dd>
     </div>
@@ -172,7 +180,14 @@ export function ServerRow({
           </div>
           <dl className="grid grid-cols-4 gap-3 md:shrink-0 md:grid-cols-[minmax(4rem,auto)_minmax(3rem,auto)_minmax(6.5rem,auto)_minmax(3rem,auto)]">
             <Stat
-              label="RAM"
+              label={
+                server.memory_includes_page_cache ? 'RAM conteneur' : 'RAM'
+              }
+              hint={
+                server.memory_includes_page_cache
+                  ? 'Lue dans la cgroup du conteneur (memory.current) : elle compte le cache de pages, donc elle dépasse le PSS des autres serveurs.'
+                  : undefined
+              }
               value={
                 server.memory_mib === undefined
                   ? '—'

@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { createGateway, type Gateway, seedToken } from '@umcp/gateway';
+import {
+  createGateway,
+  type Gateway,
+  type ImageRegistry,
+  seedToken,
+} from '@umcp/gateway';
 import {
   createFakePlatform,
   type FakePlatform,
@@ -58,7 +63,16 @@ export async function startGateway(
     PATH: '/bin',
   };
   await seedToken(platform, env, TOKEN_NAME, TOKEN);
-  const gateway = createGateway({ platform, port: PORT, env, write: () => {} });
+  const images: ImageRegistry = {
+    resolve: () => Promise.reject(new Error('no registry in tests')),
+  };
+  const gateway = createGateway({
+    platform,
+    images,
+    port: PORT,
+    env,
+    write: () => {},
+  });
   await gateway.start();
   await gateway.settled();
 

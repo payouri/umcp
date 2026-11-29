@@ -101,7 +101,7 @@ export const EMPTY_PARSED: ParsedConfig = {
     logLevel: 'info',
   },
   profiles: {},
-  defaultVersions: { npm: {}, pypi: {} },
+  defaultVersions: { npm: {}, pypi: {}, docker: {} },
   entries: [],
   servers: [],
   problems: [],
@@ -335,7 +335,11 @@ export function parseConfig(text: string): ParseResult {
     }
   }
 
-  const defaultVersions: Required<DefaultVersions> = { npm: {}, pypi: {} };
+  const defaultVersions: Required<DefaultVersions> = {
+    npm: {},
+    pypi: {},
+    docker: {},
+  };
   if (raw.defaultVersions !== undefined) {
     if (!isObject(raw.defaultVersions)) {
       warn(

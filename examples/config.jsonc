@@ -20,7 +20,8 @@
   // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
   // La 3.4.0 lit MDB_MCP_CONNECTION_STRINGS. La 3.2.2 l'ignore et ne connaît qu'une connexion.
   "defaultVersions": {
-    "npm": { "mongodb-mcp-server": "3.4.0" }
+    "npm": { "mongodb-mcp-server": "3.4.0" },
+    "docker": { "mcp/fetch:latest": "sha256:1a7a0996a565a0b8ca5c41b42830d4e5f334d33f851596bbd9debb2beedb22d3" }
   },
 
   "mcpServers": {
@@ -71,11 +72,14 @@
       }
     },
 
-    // docker se lance tel qu'écrit : memoryMax ne l'atteint pas, d'où -m.
+    // docker : le Gateway passe memoryMax à docker en -m (dockerd applique la limite),
+    // et un -m écrit dans args serait ignoré. L'image est épinglée par digest, donc
+    // lancée telle quelle, sans suivre defaultVersions.docker.
     "grafana": {
       "command": "docker",
+      "memoryMax": "256M",
       "args": [
-        "run", "-i", "--rm", "-m", "256m",
+        "run", "-i", "--rm",
         "-e", "GRAFANA_URL", "-e", "GRAFANA_API_KEY",
         "mcp/grafana@sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014",
         "-t", "stdio"
@@ -84,6 +88,14 @@
         "GRAFANA_URL": "https://grafana.example.net",
         "GRAFANA_API_KEY": "${secret:grafana/GRAFANA_API_KEY}"
       }
+    },
+
+    // Image sans digest : elle suit la Version par défaut de mcp/fetch:latest, notée
+    // dans defaultVersions.docker. Le Gateway lance mcp/fetch@<digest> et ne
+    // change de digest que sur une mise à jour acceptée dans l'UI (8.2).
+    "fetch": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "mcp/fetch"]
     },
 
     // Serveur maison : le binaire du Gateway se relance lui-même, un Module par entrée.

@@ -238,11 +238,11 @@ Prérequis sur le poste :
 
 - Docker installé, et son daemon démarré ;
 - votre compte autorisé à lancer `docker` sans `sudo` (le service tourne sous votre compte, pas sous root) ;
-- la limite mémoire écrite dans les `args` de l'entrée, avec `-m`, et une image épinglée par tag ou par digest.
+- une image épinglée par tag ou par digest. La limite mémoire s'écrit dans `memoryMax` : le Gateway la passe à docker en `-m` et ignore un `-m` écrit dans les `args` (avec un Problème).
 
 Ce qui n'est pas géré par le Gateway :
 
-- le conteneur tourne sous dockerd, hors de la sous-cgroup du serveur. `memoryMax` ne le limite pas, et la RAM affichée dans `/health` ne le compte pas ;
+- le conteneur tourne sous dockerd, hors de la sous-cgroup du serveur. `cgroup.kill` ne l'atteint pas. La RAM affichée dans `/health` est celle de la cgroup du conteneur : elle compte le page cache, et dépasse donc le PSS des autres serveurs ;
 - le conteneur n'est donc pas tué avec le serveur ; vérifiez `docker ps` après un arrêt du Gateway ;
 - si l'entrée passe `-i`, le conteneur doit s'arrêter quand stdin se ferme. Ce comportement reste à vérifier sur le poste.
 

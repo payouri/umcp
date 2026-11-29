@@ -2,8 +2,16 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/client';
 import type { ServerState, Snapshot } from '@umcp/contracts';
 import type { Platform, Timer } from '@umcp/platform';
 import type { ServerSpec } from '../config/parse.ts';
-import { InstallError, type ManagedRuntimes } from '../launch/managed.ts';
-import { planLaunch } from '../launch/plan.ts';
+import {
+  type ContainerNames,
+  createContainerNames,
+} from '../launch/containers.ts';
+import {
+  InstallError,
+  type ManagedRuntimes,
+  type Prepared,
+} from '../launch/managed.ts';
+import { dockerRunArgs, parseImage, planLaunch } from '../launch/plan.ts';
 import { type Preflight, UnlaunchableError } from '../launch/preflight.ts';
 import type { Logger } from '../log/logger.ts';
 import type { Masker } from '../log/masker.ts';
@@ -80,6 +88,8 @@ export interface CallInFlight {
   tool: string;
   /** Platform clock. */
   startedAt: number;
+  /** The container this instance runs in, when the Gateway named it. */
+  container?: string;
 }
 
 /**
@@ -116,6 +126,12 @@ export interface AggregatedServer {
   readonly pid: number | undefined;
   /** What the running instance holds in memory, when it can be measured. */
   memoryBytes(): Promise<number | undefined>;
+  /**
+   * Whether `memoryBytes` reads the cgroup of a docker container: page cache
+   * included, so it differs from the PSS of the other servers. Read from the
+   * running instance, as it was launched.
+   */
+  readonly memoryIsContainer: boolean;
   /** Calls that are waiting for, or running on, the server. */
   readonly inFlight: number;
   /** The same calls, one by one. */
@@ -186,6 +202,12 @@ export interface AggregatedServerDeps {
   /** What `"command": "umcp"` runs. Without it, `umcp` is launched as written. */
   self?: Launcher;
   /**
+   * Names and labels the containers of `docker run` entries (spec section
+   * 8.8). The Gateway passes the one it shares between its servers; without
+   * it, the server names its own.
+   */
+  containers?: ContainerNames;
+  /**
    * Installs the packages and runtimes an entry needs before it starts, and
    * says what to spawn (spec section 8.4). Without it, every entry is
    * launched as written.
@@ -204,7 +226,7 @@ export interface AggregatedServerDeps {
   onChange(): void;
 }
 
-/** Whether the Gateway installs something for this command: npx, uvx or node, read or not. */
+/** Whether the Gateway installs something for this command: npx, uvx or node. */
 const usesManaged = (run: { command: string; args: readonly string[] }) => {
   const kind = planLaunch(run.command, run.args).kind;
   return (
@@ -221,12 +243,15 @@ interface Live {
   calls: number;
   /** Platform clock. */
   startedAt: number;
+  /** The container this instance runs in, when the Gateway named it. */
+  container?: string;
 }
 
 export async function createAggregatedServer(
   deps: AggregatedServerDeps,
 ): Promise<AggregatedServer> {
   const { platform, log, store } = deps;
+  const containers = deps.containers ?? createContainerNames('local');
   // A copy the running instance shares: `setOptions` reaches its next calls.
   const spec: ServerSpec = { ...deps.spec };
   const lookup: SecretLookup = (name) => deps.secrets?.(name);
@@ -439,15 +464,32 @@ export async function createAggregatedServer(
     if (!resolved.ok) throw missingError(resolved.missing);
     // A secret written in the Config is not in the Vault, and its server prints it all the same.
     deps.masker.learn(plaintextValues(spec.name, spec.env));
-    const command = resolveCommand(
+    const resolvedCommand = resolveCommand(
       spec,
       { ...deps.env, ...resolved.env },
       deps.self,
     );
+    // `docker run` gets `-i`, `--rm`, a name of its own and the Gateway's
+    // label (spec section 8.8). Each launch takes a new name: a replacement
+    // does not collide with an instance that still drains.
+    const dockerPlan = planLaunch(
+      resolvedCommand.command,
+      resolvedCommand.args,
+    );
+    const container =
+      dockerPlan.kind === 'docker' ? containers.next(spec.name) : undefined;
+    const command =
+      dockerPlan.kind === 'docker' && container !== undefined
+        ? {
+            ...resolvedCommand,
+            args: dockerRunArgs(dockerPlan, container, spec.memoryMax),
+          }
+        : resolvedCommand;
     const launchingWith = (run: { command: string; args: string[] }) => {
       const launching: LaunchSpec = {
         ...spec,
         ...run,
+        ...(container !== undefined && { container: container.name }),
         env: resolved.env,
         // Read on each call: `setOptions` reaches the running instance.
         get callTimeoutMs() {
@@ -456,7 +498,47 @@ export async function createAggregatedServer(
       };
       return launching;
     };
-    return { command, launchingWith };
+    return {
+      command,
+      docker:
+        dockerPlan.kind === 'docker' && container !== undefined
+          ? { plan: dockerPlan, container }
+          : undefined,
+      launchingWith,
+      container: container?.name,
+    };
+  }
+
+  /**
+   * What to spawn. A launcher that needs nothing from the managed runtimes
+   * comes back at once, not in a promise. A `docker run` is completed from its
+   * plan, with the digest its tag is pinned to (spec section 8.8).
+   */
+  function prepareLaunch(
+    plan: ReturnType<typeof resolveLaunch>,
+  ): Prepared | Promise<Prepared> {
+    const { command, docker } = plan;
+    const managed = deps.managed;
+    if (managed === undefined) return { ...command, pathPrefix: [] };
+    if (docker !== undefined) {
+      // An image pinned by digest starts at once.
+      if (parseImage(docker.plan.image).digest !== undefined) {
+        return { ...command, pathPrefix: [] };
+      }
+      return managed.pinImage(docker.plan.image).then((image) => ({
+        command: command.command,
+        args: dockerRunArgs(
+          docker.plan,
+          docker.container,
+          spec.memoryMax,
+          image,
+        ),
+        pathPrefix: [],
+      }));
+    }
+    return usesManaged(command)
+      ? managed.prepare(command.command, command.args)
+      : { ...command, pathPrefix: [] };
   }
 
   function launch(): Promise<Live> {
@@ -483,13 +565,9 @@ export async function createAggregatedServer(
             // Installing what the entry needs is part of the start: a failure
             // there is a failure to start (spec section 8.7). A launcher that
             // needs no managed runtime starts at once, with no await in between.
+            const preparing = prepareLaunch(plan);
             const prepared =
-              deps.managed !== undefined && usesManaged(plan.command)
-                ? await deps.managed.prepare(
-                    plan.command.command,
-                    plan.command.args,
-                  )
-                : { ...plan.command, pathPrefix: [] };
+              preparing instanceof Promise ? await preparing : preparing;
             running = await startRunningServer(
               plan.launchingWith(prepared),
               platform,
@@ -544,7 +622,12 @@ export async function createAggregatedServer(
             plan = resolveLaunch();
             continue;
           }
-          live = { server: running, calls: 0, startedAt: platform.now() };
+          live = {
+            server: running,
+            calls: 0,
+            startedAt: platform.now(),
+            ...(plan.container !== undefined && { container: plan.container }),
+          };
           current = live;
           retryAt = undefined;
           discoveryError = undefined;
@@ -687,8 +770,13 @@ export async function createAggregatedServer(
     get pid() {
       return current?.server.pid;
     },
-    memoryBytes: () =>
-      current?.server.memoryBytes() ?? Promise.resolve(undefined),
+    memoryBytes: () => {
+      if (current === undefined) return Promise.resolve(undefined);
+      return current.server.memoryBytes();
+    },
+    get memoryIsContainer() {
+      return current?.container !== undefined;
+    },
     get inFlight() {
       return inFlight;
     },

@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { createBunPlatform, type HttpServer } from '@umcp/platform';
 import { createGateway, type Gateway } from '../../src/index.ts';
+import { unreachableImages } from '../fake-images.ts';
 import { SESSION_REVISION, seedToken } from './helpers.ts';
 
 // The whole chain on real sockets and a real child process.
@@ -55,6 +56,7 @@ async function boot(): Promise<{
   await seedToken(platform, env, 'real', TOKEN);
   const gateway = createGateway({
     platform,
+    images: unreachableImages,
     port,
     env,
     write: (line) => lines.push(line),

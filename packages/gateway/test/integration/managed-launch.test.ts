@@ -153,7 +153,12 @@ describe('an npx entry through the Gateway', () => {
     expect(harness.platform.spawned[0]?.env.PATH).toBe(
       [nodeBin(dir), '/bin'].join(':'),
     );
-    expect(harness.platform.runs.map((run) => run.command)).toEqual(['tar']);
+    // The start sweeps its labelled containers first: not what this test is about.
+    expect(
+      harness.platform.runs
+        .map((run) => run.command)
+        .filter((command) => command !== 'docker'),
+    ).toEqual(['tar']);
     expect(problemOf(harness, 'launched_with_wrapper')).toMatchObject({
       severity: 'warning',
       carrier: { kind: 'entry', name: 'odd' },
@@ -182,7 +187,9 @@ describe('an npx entry through the Gateway', () => {
     const invalid = problemOf(harness, 'entry_invalid');
     expect(invalid?.carrier).toEqual({ kind: 'entry', name: 'ranged' });
     expect(invalid?.message).toContain('exact version');
-    expect(harness.platform.runs).toEqual([]);
+    expect(
+      harness.platform.runs.filter((run) => run.command !== 'docker'),
+    ).toEqual([]);
   });
 
   test('a failed install counts as a failure to start, with npm output as the end of stderr', async () => {
@@ -324,6 +331,7 @@ describe('the end of stderr of a failed install', () => {
               'npm ERR! token hunter2hunter2 rejected',
             ]),
           ),
+        pinImage: () => Promise.reject(new Error('unused')),
         fetchLatest: () => Promise.reject(new Error('unused')),
         sweep: () => Promise.resolve(),
       },
@@ -337,6 +345,66 @@ describe('the end of stderr of a failed install', () => {
     ]);
     expect(server.lastCrash?.stderrTail.join()).not.toContain('hunter2hunter2');
     expect(server.lastCrash?.cause).toBe('start');
+    await server.stop();
+  });
+});
+
+describe('a docker entry that follows a tag', () => {
+  test('runs at the digest of its tag, with the argv built once from the plan', async () => {
+    const digest = `sha256:${'c'.repeat(64)}`;
+    const platform = createFakePlatform({ docker: echoProgram });
+    const pinned: string[] = [];
+    const spec: ServerSpec = {
+      name: 'g',
+      command: 'docker',
+      args: ['run', '-m', '128m', '-e', 'A=1', 'mcp/grafana:1.2', 'stdio'],
+      env: {},
+      memoryMax: '256M',
+      startupTimeoutMs: 60_000,
+      callTimeoutMs: 60_000,
+      idleTimeoutMs: 'never',
+    };
+    const server = await createAggregatedServer({
+      spec,
+      platform,
+      log: createLogger({ write: () => {} }),
+      masker: createMasker(),
+      env: {},
+      managed: {
+        prepare: () =>
+          Promise.reject(new Error('a docker run is not prepared')),
+        pinImage: (image) => {
+          pinned.push(image);
+          return Promise.resolve(`mcp/grafana@${digest}`);
+        },
+        fetchLatest: () => Promise.reject(new Error('unused')),
+        sweep: () => Promise.resolve(),
+      },
+      store: {
+        read: () => Promise.resolve(undefined),
+        write: () => Promise.resolve(),
+        remove: () => Promise.resolve(),
+      },
+      onChange: () => {},
+    });
+    await server.discover();
+    expect(server.discoveryError).toBeUndefined();
+    expect(pinned).toEqual(['mcp/grafana:1.2']);
+    expect(platform.spawned[0]?.args).toEqual([
+      'run',
+      '-i',
+      '--rm',
+      '--name',
+      'umcp-local-g-1',
+      '--label',
+      'umcp.gateway=local',
+      '-m',
+      '256M',
+      '-e',
+      'A=1',
+      `mcp/grafana@${digest}`,
+      'stdio',
+    ]);
     await server.stop();
   });
 });

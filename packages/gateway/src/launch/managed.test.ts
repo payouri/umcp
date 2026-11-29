@@ -18,6 +18,7 @@ import {
 } from '@umcp/platform';
 import { EMPTY_PARSED, type ParsedConfig } from '../config/parse.ts';
 import { createLogger } from '../log/logger.ts';
+import type { ImageDigest } from './image-registry.ts';
 import { createManagedRuntimes, InstallError } from './managed.ts';
 import type { RuntimeTable } from './runtimes.ts';
 
@@ -107,14 +108,27 @@ interface Setup {
   /** What `uv tool install` leaves: runs for the spec `name==version`. */
   uvInstall?: (options: RunOptions) => Promise<RunResult | undefined>;
   pypiDefaults?: Record<string, string>;
+  /** `defaultVersions.docker`: `image:tag` to digest. */
+  dockerDefaults?: Record<string, string>;
+  /** What the registry answers for an `image:tag`, by key. */
+  digests?: Record<string, ImageDigest>;
+  /** The `image:tag` the local daemon holds, for `docker image inspect`. */
+  localImages?: string[];
 }
 
 function setup(options: Setup = {}) {
   const recorded: Array<[string, string, string]> = [];
+  const resolves: string[] = [];
   const platform: FakePlatform = createFakePlatform(
     {},
     {
       async run(run) {
+        if (run.command === 'docker') {
+          const held = options.localImages?.includes(run.args.at(-1) as string);
+          return held === true
+            ? { code: 0, output: `${DIGEST_A}\n` }
+            : { code: 1, output: 'Error: No such image' };
+        }
         if (run.command === 'tar')
           return options.tar?.() ?? { code: 0, output: '' };
         if (run.command.endsWith('/uv')) {
@@ -162,6 +176,7 @@ function setup(options: Setup = {}) {
     defaultVersions: () => ({
       npm: options.defaultVersions ?? {},
       pypi: options.pypiDefaults ?? {},
+      docker: options.dockerDefaults ?? {},
     }),
     recordDefault: (registry, name, version) => {
       if (options.recordFails === true) {
@@ -171,10 +186,19 @@ function setup(options: Setup = {}) {
       return Promise.resolve();
     },
     log: createLogger({ write: () => {} }),
+    images: {
+      resolve: (repository, tag) => {
+        resolves.push(`${repository}:${tag}`);
+        const found = options.digests?.[`${repository}:${tag}`];
+        return found === undefined
+          ? Promise.reject(new Error('404'))
+          : Promise.resolve(found);
+      },
+    },
     runtimes: TABLE,
     target: 'target' in options ? options.target : 'linux-x64',
   });
-  return { platform, managed, recorded };
+  return { platform, managed, recorded, resolves };
 }
 
 const installs = (platform: FakePlatform) =>
@@ -193,12 +217,88 @@ const leaving =
     await writeFile(join(binDir, bin), '');
   };
 
+const DIGEST_A = `sha256:${'a'.repeat(64)}`;
+const DIGEST_B = `sha256:${'b'.repeat(64)}`;
+
+describe('pinImage', () => {
+  test('runs a tag at the digest of the Config, with no registry call', async () => {
+    const { managed, resolves, recorded } = setup({
+      dockerDefaults: { 'mcp/grafana:latest': DIGEST_A },
+    });
+    expect(await managed.pinImage('mcp/grafana')).toBe(
+      `mcp/grafana@${DIGEST_A}`,
+    );
+    expect(resolves).toEqual([]);
+    expect(recorded).toEqual([]);
+  });
+
+  test('resolves a tag once, writes the digest, and keeps the tag out of the image', async () => {
+    const { managed, resolves, recorded } = setup({
+      digests: {
+        'ghcr.io/x/y:v2': { digest: DIGEST_B, publishedAt: undefined },
+      },
+    });
+    expect(await managed.pinImage('ghcr.io/x/y:v2')).toBe(
+      `ghcr.io/x/y@${DIGEST_B}`,
+    );
+    await managed.pinImage('ghcr.io/x/y:v2');
+    expect(resolves).toEqual(['ghcr.io/x/y:v2']);
+    expect(recorded).toEqual([['docker', 'ghcr.io/x/y:v2', DIGEST_B]]);
+  });
+
+  test('runs an image pinned by digest as written, and follows nothing', async () => {
+    const { managed, resolves, recorded } = setup();
+    const image = `mcp/grafana@${DIGEST_A}`;
+    expect(await managed.pinImage(image)).toBe(image);
+    expect(resolves).toEqual([]);
+    expect(recorded).toEqual([]);
+  });
+
+  test('fails to start when the first resolution cannot be made', async () => {
+    const { managed } = setup();
+    expect(String(await rejection(managed.pinImage('ghost/img')))).toContain(
+      'cannot resolve the digest of ghost/img:latest',
+    );
+  });
+
+  test('prepare hands a docker run back as written: its image is pinned by pinImage', async () => {
+    const { managed, resolves } = setup();
+    const args = ['run', '-i', 'mcp/grafana', 'stdio'];
+    expect(await managed.prepare('docker', args)).toEqual({
+      command: 'docker',
+      args,
+      pathPrefix: [],
+    });
+    expect(resolves).toEqual([]);
+  });
+
+  test('runs a tag only the local daemon holds as written, and writes nothing', async () => {
+    const { managed, platform, recorded } = setup({
+      localImages: ['my-mcp:dev'],
+    });
+    expect(await managed.pinImage('my-mcp:dev')).toBe('my-mcp:dev');
+    expect(platform.runs.map((r) => r.args)).toEqual([
+      ['image', 'inspect', '--format', '{{.Id}}', 'my-mcp:dev'],
+    ]);
+    expect(recorded).toEqual([]);
+  });
+
+  test('fetchLatest gives the digest and the date of the tag', async () => {
+    const found = { digest: DIGEST_B, publishedAt: '2026-11-01T10:00:00.000Z' };
+    const { managed } = setup({ digests: { 'mcp/grafana:latest': found } });
+    expect(await managed.fetchLatest('docker', 'mcp/grafana:latest')).toEqual({
+      version: DIGEST_B,
+      publishedAt: found.publishedAt,
+    });
+  });
+});
+
 describe('prepare', () => {
   test('hands back launchers it does not read, as written, with nothing downloaded', async () => {
     const { platform, managed } = setup();
-    expect(await managed.prepare('docker', ['run', 'x'])).toEqual({
+    expect(await managed.prepare('docker', ['ps'])).toEqual({
       command: 'docker',
-      args: ['run', 'x'],
+      args: ['ps'],
       pathPrefix: [],
     });
     expect(platform.downloads).toEqual([]);
@@ -403,8 +503,12 @@ describe('prepare', () => {
 
   test('fetchLatest asks the registry every time and writes nothing', async () => {
     const { platform, managed, recorded } = setup({ latest: { pkg: '3.4.5' } });
-    expect(await managed.fetchLatest('npm', 'pkg')).toBe('3.4.5');
-    expect(await managed.fetchLatest('npm', 'pkg')).toBe('3.4.5');
+    expect(await managed.fetchLatest('npm', 'pkg')).toEqual({
+      version: '3.4.5',
+    });
+    expect(await managed.fetchLatest('npm', 'pkg')).toEqual({
+      version: '3.4.5',
+    });
     expect(platform.runs.filter((run) => run.args[0] === 'view')).toHaveLength(
       2,
     );
@@ -630,8 +734,12 @@ describe('prepare, uvx', () => {
     const { platform, managed, recorded } = setup({
       pypiLatest: { 'mcp-thing': '3.1.0' },
     });
-    expect(await managed.fetchLatest('pypi', 'mcp-thing')).toBe('3.1.0');
-    expect(await managed.fetchLatest('pypi', 'mcp-thing')).toBe('3.1.0');
+    expect(await managed.fetchLatest('pypi', 'mcp-thing')).toEqual({
+      version: '3.1.0',
+    });
+    expect(await managed.fetchLatest('pypi', 'mcp-thing')).toEqual({
+      version: '3.1.0',
+    });
     expect(
       platform.runs.filter((run) => run.args[1] === 'compile'),
     ).toHaveLength(2);
@@ -711,7 +819,7 @@ const configOf = (
   pypi: Record<string, string> = {},
 ): ParsedConfig => ({
   ...EMPTY_PARSED,
-  defaultVersions: { npm, pypi },
+  defaultVersions: { npm, pypi, docker: {} },
   servers: servers.map((server, index) => ({
     name: `s${index}`,
     env: {},

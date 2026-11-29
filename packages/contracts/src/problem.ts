@@ -35,6 +35,8 @@ export const ProblemCodeSchema = z.enum([
   'payloads_logged',
   'secret_in_command_line',
   'launched_with_wrapper',
+  'docker_name_replaced',
+  'docker_memory_replaced',
 ]);
 export type ProblemCode = z.infer<typeof ProblemCodeSchema>;
 

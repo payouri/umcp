@@ -13,6 +13,7 @@ import type { Snapshot } from '@umcp/contracts';
 import { SNAPSHOT_FORMAT } from '@umcp/contracts';
 import type { ExitStatus, Platform, Timer } from '@umcp/platform';
 import type { ServerSpec } from '../config/parse.ts';
+import { containerMemoryBytes, killContainer } from '../launch/containers.ts';
 import type { Logger } from '../log/logger.ts';
 import { createStderrRelay } from '../log/stderr-relay.ts';
 import { GATEWAY_VERSION } from '../version.ts';
@@ -186,6 +187,8 @@ function readCallKey(
  */
 export type LaunchSpec = Omit<ServerSpec, 'env'> & {
   env: Readonly<Record<string, string>>;
+  /** The container that the command starts, when it is a `docker run` the Gateway named. */
+  container?: string;
 };
 
 export interface RunningServerHooks {
@@ -262,11 +265,16 @@ export async function startRunningServer(
     mask,
   });
 
+  const { container } = spec;
   const transport = new PlatformStdioTransport(platform, {
     command: spec.command,
     args: spec.args,
     env: { ...env, ...spec.env },
     group: { name: spec.name, memoryMaxBytes: memoryMaxBytes(spec.memoryMax) },
+    ...(container !== undefined && {
+      killContainer: () =>
+        killContainer(platform, { ...env, ...spec.env }, log, container),
+    }),
     onStderrLine(line) {
       stderrTail.push(mask(line));
       if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift();
@@ -435,7 +443,16 @@ export async function startRunningServer(
   return {
     name: spec.name,
     pid: transport.pid,
-    memoryBytes: () => transport.memoryBytes(),
+    // A container runs under dockerd, outside the server's sub-cgroup: its own
+    // cgroup is read instead (spec section 8.8), with the env `docker run` had.
+    memoryBytes: () =>
+      spec.container === undefined
+        ? transport.memoryBytes()
+        : containerMemoryBytes(
+            platform,
+            { ...env, ...spec.env },
+            spec.container,
+          ),
     snapshot,
     async call(tool, args, options = {}) {
       if (crashed) {

@@ -51,8 +51,16 @@ export const HealthServerSchema = z.object({
   /** Why the server is `failed` or `invalid`. */
   reason: z.string().optional(),
   pid: z.number().int().optional(),
-  /** `memory.current` of its sub-cgroup, in MiB. Absent in process-group mode. */
+  /**
+   * `memory.current` of its sub-cgroup, in MiB. Absent in process-group mode.
+   * For a docker entry, `memory.current` of the container's cgroup, in either mode.
+   */
   memory_mib: z.number().int().nonnegative().optional(),
+  /**
+   * True when `memory_mib` is a container's: `memory.current` counts the page
+   * cache, so it reads higher than the PSS of the servers that are not docker.
+   */
+  memory_includes_page_cache: z.boolean().optional(),
   in_flight: z.number().int().nonnegative().optional(),
   tools: z.number().int().nonnegative().optional(),
   protocol: z.string().optional(),

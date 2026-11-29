@@ -15,6 +15,12 @@ import { createProfilesAdmin } from './config/profiles.ts';
 import { createVersionsAdmin } from './config/versions.ts';
 import { type ConfigWatcher, watchConfig } from './config/watch.ts';
 import { createApp } from './http/app.ts';
+import {
+  createContainerNames,
+  gatewayContainerId,
+  removeOrphanContainers,
+} from './launch/containers.ts';
+import type { ImageRegistry } from './launch/image-registry.ts';
 import { createManagedRuntimes } from './launch/managed.ts';
 import { dockerSocketPreflight } from './launch/preflight.ts';
 import { createUpdateChecker, followers } from './launch/versions.ts';
@@ -84,6 +90,8 @@ export interface GatewayDeps {
   write?: (line: string) => void;
   logFormat?: LogFormat;
   logPayloads?: boolean;
+  /** Where image tags are resolved to digests. Tests pass a fake. */
+  images: ImageRegistry;
 }
 
 export interface Gateway {
@@ -198,6 +206,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
       }),
       ...(server.pid !== undefined && { pid: server.pid }),
       ...(memoryBytes !== undefined && { memory_mib: toMib(memoryBytes) }),
+      ...(memoryBytes !== undefined &&
+        server.memoryIsContainer && { memory_includes_page_cache: true }),
       in_flight: server.inFlight,
       tools: server.tools.length,
       ...(server.protocol !== undefined && { protocol: server.protocol }),
@@ -321,12 +331,18 @@ export function createGateway(deps: GatewayDeps): Gateway {
   });
   const childEnv = baseEnv(deps.env);
   const dockerSocket = deps.env.UMCP_DOCKER_SOCKET;
+  // One per Gateway: the containers of its servers carry its label, and no
+  // two instances share a name (spec section 8.8).
+  const containers = createContainerNames(
+    gatewayContainerId(dataDir(deps.env)),
+  );
   const preflight =
     dockerSocket === undefined
       ? undefined
       : dockerSocketPreflight(dockerSocket);
   const managed = createManagedRuntimes({
     platform: deps.platform,
+    images: deps.images,
     root: dataDir(deps.env),
     env: childEnv,
     defaultVersions: () => store.config.defaultVersions,
@@ -505,6 +521,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       masker,
       env: childEnv,
       self: deps.self,
+      containers,
       managed,
       preflight,
       store: snapshots,
@@ -675,6 +692,15 @@ export function createGateway(deps: GatewayDeps): Gateway {
         vaultError = messageOf(error);
         log.error('vault.unreadable', { message: vaultError });
       }
+
+      // Before anything is launched: the containers a previous Gateway on this
+      // data directory left. Another Gateway's are not labelled with its id.
+      await removeOrphanContainers(
+        deps.platform,
+        childEnv,
+        log,
+        containers.gateway,
+      );
 
       snapshots = createSnapshotStore(snapshotsDir(deps.env));
       // Nothing is launched here: the tools come from the Snapshots.

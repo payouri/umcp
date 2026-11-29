@@ -96,3 +96,92 @@ test('memoryMax raises its Problem in process-group mode only', async () => {
     'memory_max_ignored',
   );
 });
+
+// Pinned by digest, so the launch does not ask a registry for the tag (8.8).
+const dockerEntry = {
+  command: 'docker',
+  args: ['run', '-m', '128m', `img@sha256:${'0'.repeat(64)}`],
+  memoryMax: '256M',
+};
+
+test('a docker entry gets its memoryMax in -m and raises no memory_max_ignored, whatever the mode', async () => {
+  harness = await startHarness({ d: dockerEntry }, { docker: echoProgram });
+  const client = await harness.connect();
+  await client.callTool({ name: 'd_echo_twice', arguments: { text: 'a' } });
+  const args = harness.platform.spawned[0]?.args ?? [];
+  expect(args.slice(args.indexOf('-m'), args.indexOf('-m') + 2)).toEqual([
+    '-m',
+    '256M',
+  ]);
+  expect(args).not.toContain('128m');
+  const codes = harness.gateway.problems().map((p) => p.code);
+  expect(codes).not.toContain('memory_max_ignored');
+  expect(codes).toContain('docker_memory_replaced');
+});
+
+/** The `--name` the last container of the harness was launched with. */
+const launchedName = () => {
+  const args = harness?.platform.spawned.at(-1)?.args ?? [];
+  return args[args.indexOf('--name') + 1] as string;
+};
+
+/** `docker inspect` of the launched container answers `pid`, any other call nothing. */
+const inspectPid = (args: readonly string[], pid: number) => ({
+  code: 0,
+  output:
+    args[0] === 'inspect' && args.at(-1) === launchedName() ? `${pid}\n` : '',
+});
+
+test('/health shows the RAM of a container, read in its cgroup, and says it counts the page cache', async () => {
+  harness = await startHarness(
+    { d: dockerEntry },
+    { docker: echoProgram },
+    {
+      platform: {
+        run: (o) => inspectPid(o.args, 4242),
+        containerMemory: { 4242: 90 * MIB },
+      },
+    },
+  );
+  const client = await harness.connect();
+  await client.callTool({ name: 'd_echo_twice', arguments: { text: 'a' } });
+  const body = await health();
+  expect(body.isolation).toBe('process-group');
+  expect(body.servers.d?.memory_mib).toBe(90);
+  expect(body.servers.d?.memory_includes_page_cache).toBe(true);
+});
+
+test('an entry is a container for /health as it was launched, once its variables are expanded', async () => {
+  // Written, `${DOCKER}` is no docker: launched, it is.
+  harness = await startHarness(
+    {
+      d: {
+        command: `\${DOCKER}`,
+        args: ['run', `img@sha256:${'0'.repeat(64)}`],
+        env: { DOCKER: 'docker' },
+      },
+    },
+    { docker: echoProgram },
+    {
+      platform: {
+        run: (o) => inspectPid(o.args, 4343),
+        containerMemory: { 4343: 70 * MIB },
+      },
+    },
+  );
+  const client = await harness.connect();
+  await client.callTool({ name: 'd_echo_twice', arguments: { text: 'a' } });
+  const body = await health();
+  expect(body.servers.d?.memory_mib).toBe(70);
+  expect(body.servers.d?.memory_includes_page_cache).toBe(true);
+});
+
+test('a server that is not docker does not claim the page cache', async () => {
+  harness = await startHarness({ echo: entry }, undefined, {
+    platform: { isolation: 'cgroup' },
+  });
+  const client = await harness.connect();
+  await client.callTool({ name: 'echo_twice', arguments: { text: 'a' } });
+  const body = await health();
+  expect(body.servers.echo?.memory_includes_page_cache).toBeUndefined();
+});

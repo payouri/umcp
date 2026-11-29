@@ -225,6 +225,12 @@ export {
   joinInstructionBlocks,
   MAX_EXPOSED_NAME_LENGTH,
 } from './exposed-name.ts';
+export {
+  ImageConfigSchema,
+  type ImageManifest,
+  ImageManifestSchema,
+  RegistryTokenSchema,
+} from './image-registry.ts';
 export { type NpmPackageJson, NpmPackageJsonSchema } from './npm.ts';
 export {
   type Problem,

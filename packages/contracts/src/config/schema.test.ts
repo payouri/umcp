@@ -171,6 +171,24 @@ describe('DefaultVersionsSchema', () => {
     expect(isExactVersion(version, 'npm')).toBe(false);
   });
 
+  test('an image is pinned by a sha256 digest, never by a tag', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    expect(isExactVersion(digest, 'docker')).toBe(true);
+    expect(isExactVersion('latest', 'docker')).toBe(false);
+    expect(isExactVersion('sha256:abc', 'docker')).toBe(false);
+    expect(isExactVersion(digest, 'npm')).toBe(false);
+    expect(
+      DefaultVersionsSchema.safeParse({
+        docker: { 'mcp/grafana:latest': digest },
+      }).success,
+    ).toBe(true);
+    expect(
+      DefaultVersionsSchema.safeParse({
+        docker: { 'mcp/grafana:latest': 'latest' },
+      }).success,
+    ).toBe(false);
+  });
+
   test('refuses an npm range written as 1.2 in the Config', () => {
     expect(
       DefaultVersionsSchema.safeParse({ npm: { pkg: '1.2' } }).success,

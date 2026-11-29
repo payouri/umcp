@@ -17,7 +17,8 @@ npx a aussi deux défauts propres à un daemon : `@latest` interroge le registre
 
 - `npx` avec `-y` et `-p` (plusieurs `-p` possibles), et `uvx` avec `--from` et `--with`, ainsi que `uv tool run`.
 - Une forme qu'il ne reconnaît pas (option inconnue, `-c`) se lance telle qu'écrite, wrapper compris, et lève un Problème « lancé avec wrapper ».
-- Les autres lanceurs (`bunx`, `pnpm dlx`, `docker`, `sh -c`, un chemin) se lancent tels qu'écrits. Parser `docker` viendra plus tard.
+- `docker run` est parsé depuis la V1.4 (amendement du 2026-11-28, V1.4 : docker complet), mais le Gateway lance toujours docker : l'image reste chez dockerd, hors du magasin, et docker reste un prérequis du poste. Le Gateway complète la ligne de commande : `-i` et `--rm` s'ils manquent, un nom et un label propres à l'instance pour l'arrêter par `docker kill` et supprimer ses orphelins au démarrage, et `memoryMax` en `-m`. Une forme que le parseur ne lit pas se lance telle qu'écrite (`docs/spec.md`, section 8.8).
+- Les autres lanceurs (`bunx`, `pnpm dlx`, `sh -c`, un chemin) se lancent tels qu'écrits.
 - `"command": "node"` se lance tel qu'écrit, mais avec le node géré, téléchargé au premier besoin : sous `systemd --user`, le node de nvm n'est pas dans le `PATH`. L'entrée n'a ni Version par défaut ni ménage du magasin. C'est le cas d'un serveur lancé depuis un clone local, comme coolify en 4.3.1, qui n'est pas publiée sur npm (amendement du 2026-11-24, Format du fichier de config et exemple).
 
 Un binaire dont dépend un serveur s'épingle dans l'entrée quand c'est un paquet, avec la syntaxe `-p` de npx : `-p @heroku/mcp-server@1.2.13 -p heroku@11.12.1 heroku-mcp-server`. Les exécutables de tous les paquets de l'entrée passent en tête du `PATH` du serveur.
@@ -27,6 +28,7 @@ Un binaire dont dépend un serveur s'épingle dans l'entrée quand c'est un paqu
 - `pkg@1.2.3` : l'entrée est épinglée.
 - `pkg` ou `pkg@latest` : l'entrée suit la **Version par défaut** du paquet, notée dans la Config et commune à toutes les entrées qui le citent sans version. Le Gateway résout `latest` à la première installation et l'écrit dans la Config. Ensuite, elle ne change que sur une mise à jour acceptée dans l'UI, qui propose les nouvelles versions après une vérification quotidienne.
 - Toute autre forme (`@^3`, `@next`) est une erreur d'entrée en V1.
+- Une image docker suit la même règle, avec le digest pour version : `image@sha256:…` est épinglée, et `image` ou `image:tag` suit la Version par défaut de `image:tag`, résolue auprès du registre de l'image et écrite dans `defaultVersions.docker`. Une image construite en local, sans digest de dépôt, se lance telle qu'écrite.
 
 ## Magasin et runtimes
 
@@ -50,5 +52,5 @@ Un binaire dont dépend un serveur s'épingle dans l'entrée quand c'est un paqu
 ## Conséquences
 
 - Une Config où l'on lit `npx` ne lance jamais npx. Le diagnostic d'un serveur passe par `/health` et le journal, pas par `ps`, qui montre `node …/packages/<paquet>@<version>/…`.
-- Le Gateway sort sur le réseau : registre npm, PyPI, nodejs.org et GitHub, pour installer et pour vérifier les versions chaque jour. Une fois les paquets installés, un lancement ne touche plus au réseau.
+- Le Gateway sort sur le réseau : registre npm, PyPI, nodejs.org et GitHub, pour installer et pour vérifier les versions chaque jour, et le registre de chaque image docker suivie, pour résoudre son digest. Une fois les paquets installés, un lancement ne touche plus au réseau.
 - Une montée de node ou d'uv passe par une release du Gateway et sa CI.

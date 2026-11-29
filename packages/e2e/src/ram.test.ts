@@ -49,7 +49,7 @@ const MARGINAL_CEILING_MIB = 10;
 const examplePath = join(import.meta.dir, '../../../examples/config.jsonc');
 // Every entry of the example but `mongo-write`, which is disabled, and `fs`.
 // Their Discovery fails: `fs` and `echo`, which the test adds, succeed.
-const THIRD_PARTY_ENTRIES = ['mongo', 'heroku', 'coolify', 'grafana'];
+const THIRD_PARTY_ENTRIES = ['mongo', 'heroku', 'coolify', 'grafana', 'fetch'];
 const LAUNCHED_ENTRIES = ['echo', 'fs'];
 
 const EXAMPLE_SECRETS = [

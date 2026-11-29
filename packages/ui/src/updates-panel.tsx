@@ -11,6 +11,12 @@ import {
   useCheckVersions,
 } from './state-query.ts';
 
+/** A digest is 64 hex digits: twelve are enough to tell two apart. */
+const shortVersion = (version: string) =>
+  version.startsWith('sha256:') ? version.slice(0, 19) : version;
+
+const publishedOn = (iso: string) => iso.slice(0, 10);
+
 const updateId = ({ registry, package: name }: Update) => `${registry}:${name}`;
 
 const CHECK_RESOURCE = 'updates:check';
@@ -28,7 +34,7 @@ function UpdateRow({
     blockedBy: BLOCKED_BY_CHECK,
   });
   const [failed, setFailed] = useState<{ error: unknown }>();
-  const change = `${update.current} → ${update.latest}`;
+  const change = `${shortVersion(update.current)} → ${shortVersion(update.latest)}`;
 
   const onAccept = () => {
     if (resource.blocked) return;
@@ -46,6 +52,8 @@ function UpdateRow({
           <h3 className="truncate mono-inline font-medium">{update.package}</h3>
           <p className="text-sm text-(color:--muted-foreground)">
             Suivie par {update.entries.join(', ')}
+            {update.publishedAt !== undefined &&
+              `, publiée le ${publishedOn(update.publishedAt)}`}
           </p>
         </div>
         <ResourceScope resource={resource}>

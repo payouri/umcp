@@ -3,6 +3,10 @@ export {
   type Gateway,
   type GatewayDeps,
 } from './gateway.ts';
+export {
+  createImageRegistry,
+  type ImageRegistry,
+} from './launch/image-registry.ts';
 export { LOG_FORMATS, type LogFormat } from './log/logger.ts';
 export {
   configDir,

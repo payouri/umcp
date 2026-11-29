@@ -16,6 +16,7 @@ import {
 } from '@umcp/platform';
 import { RELOAD_DEBOUNCE_MS } from '../../src/config/watch.ts';
 import { createGateway, type Gateway, seedToken } from '../../src/index.ts';
+import { unreachableImages } from '../fake-images.ts';
 import { createEchoServer } from '../fixtures/echo-server.ts';
 
 export const PORT = 7337;
@@ -125,6 +126,7 @@ export async function startHarness(
   await seedToken(platform, env, TOKEN_NAME, TOKEN);
   const gateway = createGateway({
     platform,
+    images: unreachableImages,
     port: PORT,
     env,
     write: (line) => rawLines.push(line),

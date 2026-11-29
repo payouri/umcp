@@ -29,6 +29,7 @@ test('the example Config passes the schema, entry by entry', () => {
     'heroku',
     'coolify',
     'grafana',
+    'fetch',
     'fs',
   ]);
   for (const [name, entry] of entries) {

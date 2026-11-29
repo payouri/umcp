@@ -28,6 +28,12 @@ export interface StdioTransportOptions extends SpawnOptions {
    * The Gateway reads the id the SDK client gave a request here.
    */
   tapOutgoing?(message: JSONRPCMessage): JSONRPCMessage;
+  /**
+   * Called wherever the server ends or is stopped, to kill the container the
+   * process leads: `docker run` does not stop it when the client is killed
+   * (spec section 9.5). Never rejects.
+   */
+  killContainer?(): Promise<void>;
 }
 
 /**
@@ -106,9 +112,17 @@ export class PlatformStdioTransport implements Transport {
     this.onclose?.();
   }
 
+  /** Once per transport: the end of the process and the stop can both ask. */
+  private killing?: Promise<void>;
+  private killContainer(): Promise<void> {
+    this.killing ??= this.options.killContainer?.() ?? Promise.resolve();
+    return this.killing;
+  }
+
   /** Empties the server's cgroup, or process group, without a word of warning. */
   private reap(child: SpawnedProcess): void {
     child.kill('SIGKILL');
+    void this.killContainer();
     child.release().catch((error: unknown) => this.reportError(error));
   }
 
@@ -146,12 +160,19 @@ export class PlatformStdioTransport implements Transport {
         timer?.cancel();
       }
     };
+    // In parallel with the first step, and bounded by it: the stop sequence
+    // keeps its budget.
+    const killed = this.killContainer();
     child.closeStdin();
-    if (await within(STOP_STEP_MS)) return;
-    child.kill('SIGTERM');
-    if (await within(STOP_STEP_MS)) return;
-    child.kill('SIGKILL');
-    await gone;
+    try {
+      if (await within(STOP_STEP_MS)) return;
+      child.kill('SIGTERM');
+      if (await within(STOP_STEP_MS)) return;
+      child.kill('SIGKILL');
+      await gone;
+    } finally {
+      await killed;
+    }
   }
 
   private async pumpStdout(child: SpawnedProcess): Promise<void> {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createFakePlatform } from '@umcp/platform';
 import { parseConfig } from '../config/parse.ts';
 import { createLogger } from '../log/logger.ts';
+import type { Latest } from './managed.ts';
 import {
   compareVersions,
   createUpdateChecker,
@@ -61,6 +62,23 @@ describe('followers', () => {
     expect(followedPackages('npm', 'docker', ['run', 'x'])).toEqual([]);
   });
 
+  test('a docker entry follows its image tag, unless a digest pins it', () => {
+    const run = (image: string) => ['run', '-i', image, 'stdio'];
+    expect(followedPackages('docker', 'docker', run('mcp/grafana'))).toEqual([
+      'mcp/grafana:latest',
+    ]);
+    expect(followedPackages('docker', 'docker', run('a/b:v2'))).toEqual([
+      'a/b:v2',
+    ]);
+    expect(
+      followedPackages('docker', 'docker', run('localhost:5000/b')),
+    ).toEqual(['localhost:5000/b:latest']);
+    expect(
+      followedPackages('docker', 'docker', run(`a/b@sha256:${'c'.repeat(64)}`)),
+    ).toEqual([]);
+    expect(followedPackages('npm', 'docker', run('a/b'))).toEqual([]);
+  });
+
   test('only enabled entries are listed, on the registry asked', () => {
     const config = configOf({
       mcpServers: {
@@ -78,7 +96,7 @@ describe('followers', () => {
 describe('the update checker', () => {
   const checker = (
     raw: Record<string, unknown>,
-    latest: Record<string, string>,
+    latest: Record<string, string | Latest>,
   ) => {
     const asked: string[] = [];
     const config = configOf(raw);
@@ -90,7 +108,9 @@ describe('the update checker', () => {
         const version = latest[`${registry}:${name}`];
         return version === undefined
           ? Promise.reject(new Error('404'))
-          : Promise.resolve(version);
+          : Promise.resolve(
+              typeof version === 'string' ? { version } : version,
+            );
       },
       log: createLogger({ write: () => {} }),
     });
@@ -115,6 +135,47 @@ describe('the update checker', () => {
       },
     ]);
     expect(asked).toEqual(['pypi:mcp-server-fetch']);
+  });
+
+  test('proposes the new digest of an image tag with its publication date', async () => {
+    const was = `sha256:${'a'.repeat(64)}`;
+    const now = `sha256:${'b'.repeat(64)}`;
+    const raw = {
+      mcpServers: {
+        grafana: {
+          command: 'docker',
+          args: ['run', '-i', 'mcp/grafana', 'stdio'],
+        },
+        pinned: {
+          command: 'docker',
+          args: ['run', '-i', `mcp/other@sha256:${'c'.repeat(64)}`],
+        },
+      },
+      defaultVersions: {
+        docker: { 'mcp/grafana:latest': was, 'mcp/other:latest': was },
+      },
+    };
+    const moved = checker(raw, {
+      'docker:mcp/grafana:latest': {
+        version: now,
+        publishedAt: '2026-11-01T10:00:00.000Z',
+      },
+    });
+    expect(await moved.updates.check()).toEqual([
+      {
+        registry: 'docker',
+        package: 'mcp/grafana:latest',
+        current: was,
+        latest: now,
+        publishedAt: '2026-11-01T10:00:00.000Z',
+        entries: ['grafana'],
+      },
+    ]);
+    // Only the tag an entry follows is asked.
+    expect(moved.asked).toEqual(['docker:mcp/grafana:latest']);
+
+    const same = checker(raw, { 'docker:mcp/grafana:latest': was });
+    expect(await same.updates.check()).toEqual([]);
   });
 
   test('keeps a package of the same name on npm and PyPI apart', async () => {

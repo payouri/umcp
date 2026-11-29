@@ -17,11 +17,14 @@ import type { Platform } from '@umcp/platform';
 import type { z } from 'zod';
 import type { ParsedConfig } from '../config/parse.ts';
 import type { Logger } from '../log/logger.ts';
+import type { ImageRegistry } from './image-registry.ts';
 import {
   type LaunchPlan,
   type NpmPackage,
   normalizePypiName,
   type PypiPackage,
+  parseImage,
+  pinnedImage,
   planLaunch,
 } from './plan.ts';
 import {
@@ -34,13 +37,23 @@ import {
 
 type Registry = z.infer<typeof RegistrySchema>;
 type Package = NpmPackage | PypiPackage;
+/** The registries whose packages the Gateway installs: an image is only pinned. */
+type InstalledRegistry = 'npm' | 'pypi';
+
+/** What a registry calls the latest of a package, and when it published it. */
+export interface Latest {
+  version: string;
+  /** ISO date, when the registry gives one. */
+  publishedAt?: string | undefined;
+}
 
 /** Written last in a folder: a folder without it is an installation that did not end. */
 const DONE = '.umcp-installed';
 /** Under `packages/`: the venvs of PyPI packages. An npm folder always has `@version` in its name. */
 const PYPI_DIR = 'pypi';
-/** First resolutions keep PyPI names under this prefix, npm names as they are. */
+/** First resolutions keep PyPI and image names under a prefix, npm names as they are. */
 const PYPI_KEY = 'pypi:';
+const DOCKER_KEY = 'docker:';
 /** The lines of npm's output that stand in for the end of stderr. */
 const OUTPUT_LINES = 50;
 
@@ -71,10 +84,18 @@ export interface ManagedRuntimes {
    */
   prepare(command: string, args: readonly string[]): Promise<Prepared>;
   /**
+   * The image a `docker run` runs: one that follows a tag at its digest (the
+   * one in the Config, or the first resolution of the tag, which is then
+   * written there), one already pinned by digest as written, and so is a tag
+   * no registry resolves but the local daemon holds. Rejects with an
+   * `InstallError` when the first resolution cannot be made.
+   */
+  pinImage(image: string): Promise<string>;
+  /**
    * What the registry calls the latest version of a package, asked now.
    * Rejects with an `InstallError` when it cannot be read.
    */
-  fetchLatest(registry: Registry, name: string): Promise<string>;
+  fetchLatest(registry: Registry, name: string): Promise<Latest>;
   /**
    * Deletes the packages and runtimes that no entry of `config` targets, a
    * disabled one included. Never rejects: a failure is logged.
@@ -100,6 +121,8 @@ export interface ManagedRuntimesDeps {
     version: string,
   ): Promise<void>;
   log: Logger;
+  /** Where image tags are resolved to digests. The composition root builds it. */
+  images: ImageRegistry;
   /** The table of this release. Tests pass their own. */
   runtimes?: RuntimeTable;
   /** `linux-x64` and the like. Tests pass their own. */
@@ -129,7 +152,11 @@ const joinPath = (prefix: readonly string[], rest: string | undefined) =>
 
 /** The key of a package in the first resolutions: npm and PyPI names may clash. */
 const keyOf = (registry: Registry, name: string) =>
-  registry === 'pypi' ? `${PYPI_KEY}${name}` : name;
+  registry === 'pypi'
+    ? `${PYPI_KEY}${name}`
+    : registry === 'docker'
+      ? `${DOCKER_KEY}${name}`
+      : name;
 
 /** The managed runtime an entry runs with, or `undefined` for none. */
 function runtimeOf(plan: LaunchPlan, command: string): RuntimeName | undefined {
@@ -145,7 +172,7 @@ const runtimeBin = (name: RuntimeName, dir: string) =>
 
 /** How one registry places, resolves and installs its packages. */
 interface RegistryStore {
-  registry: Registry;
+  registry: InstalledRegistry;
   dirOf(pkg: Package, version: string): string;
   /** Where the executables of the package installed in `dir` are. */
   binDir(dir: string): string;
@@ -166,6 +193,7 @@ export function createManagedRuntimes(
   const target = 'target' in deps ? deps.target : runtimeTarget();
   const packagesDir = join(deps.root, 'packages');
   const runtimesDir = join(deps.root, 'runtimes');
+  const { images } = deps;
 
   /** Folders being installed: two entries that share a package wait for one install. */
   const inflight = new Map<string, Promise<void>>();
@@ -183,7 +211,7 @@ export function createManagedRuntimes(
    */
   function versionOf(
     registry: Registry,
-    pkg: Package,
+    pkg: { name: string; version: string },
     defaults: Required<DefaultVersions> = deps.defaultVersions(),
   ): string | undefined {
     if (pkg.version !== 'latest') return pkg.version;
@@ -376,14 +404,31 @@ export function createManagedRuntimes(
     log.info('launch.package_installed', { package: pkg.name, version });
   }
 
+  /** `name` is the `image:tag` of `defaultVersions.docker`. */
+  async function resolveImage(name: string): Promise<Latest> {
+    const { repository, tag } = parseImage(name);
+    try {
+      const found = await images.resolve(repository, tag);
+      return { version: found.digest, publishedAt: found.publishedAt };
+    } catch (error) {
+      throw new InstallError(
+        `cannot resolve the digest of ${name}: ${messageOf(error)}`,
+        [],
+      );
+    }
+  }
+
   async function fetchLatest(
     registry: Registry,
     name: string,
-  ): Promise<string> {
-    if (registry === 'pypi') {
-      return resolvePypiLatest(name, await ensureRuntime('uv'));
-    }
-    return viewLatest(name, await ensureRuntime('node'));
+  ): Promise<Latest> {
+    if (registry === 'docker') return resolveImage(name);
+    return {
+      version:
+        registry === 'pypi'
+          ? await resolvePypiLatest(name, await ensureRuntime('uv'))
+          : await viewLatest(name, await ensureRuntime('node')),
+    };
   }
 
   async function installPackage(
@@ -454,7 +499,7 @@ export function createManagedRuntimes(
     throw new InstallError(`${name} declares no executable`, []);
   }
 
-  const stores: Readonly<Record<Registry, RegistryStore>> = {
+  const stores: Readonly<Record<InstalledRegistry, RegistryStore>> = {
     npm: {
       registry: 'npm',
       dirOf: (pkg, version) => join(packagesDir, `${pkg.name}@${version}`),
@@ -473,19 +518,19 @@ export function createManagedRuntimes(
   };
 
   async function resolveVersion(
-    store: RegistryStore,
-    pkg: Package,
-    runtimeDir: string,
+    registry: Registry,
+    pkg: { name: string; version: string },
+    resolveLatest: () => Promise<string>,
   ): Promise<string> {
-    const known = versionOf(store.registry, pkg);
+    const known = versionOf(registry, pkg);
     if (known !== undefined) return known;
-    const key = keyOf(store.registry, pkg.name);
+    const key = keyOf(registry, pkg.name);
     let pending = latestPending.get(key);
     if (pending === undefined) {
       pending = (async () => {
-        const version = await store.resolveLatest(pkg.name, runtimeDir);
+        const version = await resolveLatest();
         resolved.set(key, version);
-        await record(store.registry, pkg.name, version);
+        await record(registry, pkg.name, version);
         return version;
       })().finally(() => latestPending.delete(key));
       latestPending.set(key, pending);
@@ -502,7 +547,9 @@ export function createManagedRuntimes(
     // One after the other: npm shares a cache that it locks.
     const dirs: string[] = [];
     for (const pkg of packages) {
-      const version = await resolveVersion(store, pkg, runtimeDir);
+      const version = await resolveVersion(store.registry, pkg, () =>
+        store.resolveLatest(pkg.name, runtimeDir),
+      );
       const dir = store.dirOf(pkg, version);
       await ensure(dir, () => store.install(pkg, version, dir, runtimeDir));
       dirs.push(dir);
@@ -518,6 +565,41 @@ export function createManagedRuntimes(
       if (await exists(join(binDir, bin))) return join(binDir, bin);
     }
     return undefined;
+  }
+
+  /** Whether the local daemon holds `image`: one built here was never pushed. */
+  async function isLocalImage(image: string): Promise<boolean> {
+    const result = await platform.run({
+      command: 'docker',
+      args: ['image', 'inspect', '--format', '{{.Id}}', image],
+      env: { ...deps.env },
+    });
+    return result.code === 0;
+  }
+
+  /**
+   * A tag no registry can resolve but the local daemon holds
+   * (`docker build -t foo:dev`) runs as written: it has no digest to pin to.
+   */
+  async function pinImage(image: string): Promise<string> {
+    const ref = parseImage(image);
+    if (ref.digest !== undefined) return image;
+    let version: string;
+    try {
+      version = await resolveVersion(
+        'docker',
+        { name: ref.key, version: 'latest' },
+        async () => (await resolveImage(ref.key)).version,
+      );
+    } catch (error) {
+      if (!(await isLocalImage(ref.key))) throw error;
+      log.warn('launch.image_local', {
+        image: ref.key,
+        message: messageOf(error),
+      });
+      return image;
+    }
+    return pinnedImage(image, version);
   }
 
   async function prepare(
@@ -664,6 +746,7 @@ export function createManagedRuntimes(
 
   return {
     prepare,
+    pinImage,
     fetchLatest,
     sweep(config) {
       sweeping = sweeping.then(() =>

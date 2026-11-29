@@ -3,7 +3,8 @@ import type { Platform, Timer } from '@umcp/platform';
 import type { z } from 'zod';
 import type { ParsedConfig } from '../config/parse.ts';
 import type { Logger } from '../log/logger.ts';
-import { planLaunch } from './plan.ts';
+import type { Latest } from './managed.ts';
+import { parseImage, planLaunch } from './plan.ts';
 
 /** The registries are asked once a day: the hour is the Gateway's start (spec section 8.2). */
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -18,6 +19,11 @@ export function followedPackages(
 ): string[] {
   const plan = planLaunch(command, args);
   if (plan.kind !== registry) return [];
+  // A tag moves, a digest does not: only a tag has a newer version to follow.
+  if (plan.kind === 'docker') {
+    const ref = parseImage(plan.image);
+    return ref.digest === undefined ? [ref.key] : [];
+  }
   return plan.packages
     .filter((pkg) => pkg.version === 'latest')
     .map((pkg) => pkg.name);
@@ -70,14 +76,14 @@ export interface UpdateCheckerDeps {
   /** The Config in service, read at each use. */
   config(): ParsedConfig;
   /** The latest version of a package, from its registry. */
-  fetchLatest(registry: Registry, name: string): Promise<string>;
+  fetchLatest(registry: Registry, name: string): Promise<Latest>;
   log: Logger;
 }
 
 export function createUpdateChecker(deps: UpdateCheckerDeps): UpdateChecker {
   const { platform, log } = deps;
   // Keyed by registry too: a name can exist on npm and on PyPI.
-  const seen = new Map<string, string>();
+  const seen = new Map<string, Latest>();
   const keyOf = (registry: Registry, name: string) => `${registry}:${name}`;
   let running: Promise<void> | undefined;
   let timer: Timer | undefined;
@@ -91,16 +97,28 @@ export function createUpdateChecker(deps: UpdateCheckerDeps): UpdateChecker {
       for (const [name, current] of Object.entries(
         config.defaultVersions[registry],
       )) {
-        const latest = seen.get(keyOf(registry, name));
+        const found = seen.get(keyOf(registry, name));
         const entries = followers(config, registry, name);
         if (
-          latest === undefined ||
+          found === undefined ||
           entries.length === 0 ||
-          compareVersions(latest, current) <= 0
+          // Digests have no order: a tag that moved is a proposal.
+          (registry === 'docker'
+            ? found.version === current
+            : compareVersions(found.version, current) <= 0)
         ) {
           continue;
         }
-        proposals.push({ registry, package: name, current, latest, entries });
+        proposals.push({
+          registry,
+          package: name,
+          current,
+          latest: found.version,
+          ...(found.publishedAt === undefined
+            ? {}
+            : { publishedAt: found.publishedAt }),
+          entries,
+        });
       }
     }
     return proposals;

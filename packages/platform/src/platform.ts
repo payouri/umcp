@@ -173,6 +173,12 @@ export interface Platform {
   download(options: DownloadOptions): Promise<void>;
   /** The PSS of the Gateway's own process, or undefined where it cannot be read. */
   gatewayPssBytes(): Promise<number | undefined>;
+  /**
+   * `memory.current` of the cgroup that holds `pid`, the init process of a
+   * container. It counts the page cache. Undefined when the process or its
+   * cgroup cannot be read.
+   */
+  cgroupMemoryOfPid(pid: number): Promise<number | undefined>;
   /** The clock, in milliseconds. Only differences between two reads mean anything. */
   now(): number;
   /** Runs `callback` once, after `delayMs`. */

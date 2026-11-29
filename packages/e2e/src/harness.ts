@@ -87,6 +87,11 @@ export interface StartOptions {
   configText?: string;
   /** The binary's `PATH`, in place of the test's own. */
   path?: string;
+  /**
+   * The XDG directory of a previous binary, to start the same installation
+   * again. The caller owns it: `stop` leaves it in place.
+   */
+  dir?: string;
   /** Secrets already in the Vault when the binary starts, by name. */
   secrets?: Record<string, string>;
   /**
@@ -111,8 +116,12 @@ async function freePort(): Promise<number> {
 export async function startBinary(
   options: StartOptions = {},
 ): Promise<RunningBinary> {
-  const dir = await mkdtemp(join(tmpdir(), 'umcp-e2e-'));
-  await mkdir(join(dir, 'universal-mcp'));
+  const dir = options.dir ?? (await mkdtemp(join(tmpdir(), 'umcp-e2e-')));
+  const removeDir = () =>
+    options.dir === undefined
+      ? rm(dir, { recursive: true, force: true })
+      : Promise.resolve();
+  await mkdir(join(dir, 'universal-mcp'), { recursive: true });
   await writeFile(
     join(dir, 'universal-mcp', 'config.jsonc'),
     options.configText ??
@@ -146,13 +155,13 @@ export async function startBinary(
   const stop = async () => {
     if (child.exitCode === null) child.kill('SIGTERM');
     await exited;
-    await rm(dir, { recursive: true, force: true });
+    await removeDir();
   };
 
   const deadline = Date.now() + 15_000;
   for (;;) {
     if (child.exitCode !== null) {
-      await rm(dir, { recursive: true, force: true });
+      await removeDir();
       throw new Error(`umcp exited early:\n${output}`);
     }
     try {

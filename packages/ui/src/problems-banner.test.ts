@@ -79,3 +79,16 @@ test('secret_plaintext says Coffre, the domain term, and names the variable', ()
   expect(text).toContain('Coffre');
   expect(text).not.toContain('Vault');
 });
+
+test('docker_memory_replaced names the -m and the --memory-swap it ignores', () => {
+  expect(
+    problemText(
+      problem(
+        'docker_memory_replaced',
+        '-m 256m and --memory-swap 512m are ignored: memoryMax 1G is passed to docker as -m instead',
+      ),
+    ),
+  ).toBe(
+    '-m 256m et --memory-swap 512m sont ignorés : memoryMax 1G est passé à docker en -m à la place',
+  );
+});

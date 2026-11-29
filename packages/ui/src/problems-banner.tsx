@@ -53,6 +53,25 @@ const LEAD: Partial<Record<ProblemCode, string>> = {
 const DETAILED: Partial<
   Record<ProblemCode, ReadonlyArray<[RegExp, (match: string[]) => string]>>
 > = {
+  docker_memory_replaced: [
+    [
+      /^(.*) is ignored: memoryMax (.*) is passed/,
+      ([, written = '', max = '']) =>
+        `${written} est ignoré : memoryMax ${max} est passé à docker en -m à la place`,
+    ],
+    [
+      /^(.*) and (.*) are ignored: memoryMax (.*) is passed/,
+      ([, first = '', second = '', max = '']) =>
+        `${first} et ${second} sont ignorés : memoryMax ${max} est passé à docker en -m à la place`,
+    ],
+  ],
+  docker_name_replaced: [
+    [
+      /^--name (.*) is replaced by (.*), so that stopping/,
+      ([, written = '', name = '']) =>
+        `--name ${written} est remplacé par ${name}, pour que l’arrêt et le nettoyage retrouvent le conteneur`,
+    ],
+  ],
   config_missing: [
     [
       /^the Secret or variable (.*) is absent or empty/,

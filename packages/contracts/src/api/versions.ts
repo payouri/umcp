@@ -12,6 +12,8 @@ export const UpdateSchema = z.object({
   /** The Version par défaut now in the Config. */
   current: z.string(),
   latest: z.string(),
+  /** When the registry published `latest`, as an ISO date, when it says. */
+  publishedAt: z.string().optional(),
   /** The enabled entries that follow the Version par défaut: an update restarts them. */
   entries: z.array(z.string()),
 });

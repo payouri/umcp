@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { HostOs, Isolation, Platform } from '../platform.ts';
 import { type CgroupOptions, detectCgroupParent } from './cgroup.ts';
+import { cgroupMemoryOfPid } from './container.ts';
 import { download } from './download.ts';
 import {
   deleteKeychainKey,
@@ -60,6 +61,7 @@ export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
     download,
     spawn: (spawnOptions) => spawn(spawnOptions, cgroupParent),
     gatewayPssBytes: ownPssBytes,
+    cgroupMemoryOfPid: (pid) => cgroupMemoryOfPid(pid, options.cgroup),
     now: () => Date.now(),
     setTimer(callback, delayMs) {
       const handle = setTimeout(callback, delayMs);

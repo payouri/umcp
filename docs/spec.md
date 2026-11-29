@@ -432,7 +432,7 @@ Toutes les clés sont facultatives.
   - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13).
 - **`defaultProfile`** : `{ name, enabled }`. L'objet garde le nom quand l'interrupteur est coupé. Clé absente : pas de Profil par défaut. Un `name` inconnu lève un Problème, et `/mcp` expose tout. `all` est accepté.
 - **`profiles`** : `{ <nom>: [<serveur>…] }`, ou `{ <nom>: { servers: [<serveur>…], hide: [<Nom exposé>…], instructions: "…" } }` quand le Profil masque des tools (section 7.1) ou porte ses propres instructions (section 7.4). Les deux formes sont valides. `hide` et `instructions` sont facultatifs, et l'API écrit la forme liste tant que le Profil ne masque rien et n'a pas d'instructions.
-- **`defaultVersions`** : les Versions par défaut, imbriquées par registre (`npm`, `pypi`), car un même nom peut exister sur les deux. Versions exactes seulement. Le Gateway y écrit à la première résolution de `latest`, et l'UI quand une mise à jour est acceptée (section 8.2).
+- **`defaultVersions`** : les Versions par défaut, imbriquées par registre (`npm`, `pypi`, `docker`), car un même nom peut exister sur plusieurs. Versions exactes seulement : pour `docker`, la clé est `image:tag` et la valeur le digest (`"mcp/grafana:latest": "sha256:…"`). Le Gateway y écrit à la première résolution de `latest`, et l'UI quand une mise à jour est acceptée (section 8.2).
 - **`mcpServers`** : les entrées (section 6.3).
 
 ### 6.3 Entrée
@@ -508,7 +508,7 @@ Toutes les clés sont facultatives.
 
 ### 6.10 Config d'exemple
 
-C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux serveurs tiers et le Serveur maison) et montre chaque cas : Version par défaut partagée, épingle `-p`, objet dans `env`, entrée désactivée, `node` sur un clone, docker tel qu'écrit, auto-référence du binaire. Les URL sont des marqueurs. Elle vit dans `examples/config.jsonc`, et un test la valide contre le schéma.
+C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux serveurs tiers et le Serveur maison) et montre chaque cas : Version par défaut partagée, épingle `-p`, objet dans `env`, entrée désactivée, `node` sur un clone, docker avec memoryMax en -m, image docker qui suit sa Version par défaut, auto-référence du binaire. Les URL sont des marqueurs. Elle vit dans `examples/config.jsonc`, et un test la valide contre le schéma.
 
 ```jsonc
 {
@@ -532,7 +532,8 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
 
   // Écrit par le Gateway à la première installation, puis mis à jour depuis l'UI.
   "defaultVersions": {
-    "npm": { "mongodb-mcp-server": "3.4.0" }
+    "npm": { "mongodb-mcp-server": "3.4.0" },
+    "docker": { "mcp/fetch:latest": "sha256:1a7a0996a565a0b8ca5c41b42830d4e5f334d33f851596bbd9debb2beedb22d3" }
   },
 
   "mcpServers": {
@@ -583,11 +584,14 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
       }
     },
 
-    // docker se lance tel qu'écrit : memoryMax ne l'atteint pas, d'où -m.
+    // docker : le Gateway passe memoryMax à docker en -m (dockerd applique la limite),
+    // et un -m écrit dans args serait ignoré. L'image est épinglée par digest, donc
+    // lancée telle quelle, sans suivre defaultVersions.docker.
     "grafana": {
       "command": "docker",
+      "memoryMax": "256M",
       "args": [
-        "run", "-i", "--rm", "-m", "256m",
+        "run", "-i", "--rm",
         "-e", "GRAFANA_URL", "-e", "GRAFANA_API_KEY",
         "mcp/grafana@sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014",
         "-t", "stdio"
@@ -596,6 +600,14 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
         "GRAFANA_URL": "https://grafana.example.net",
         "GRAFANA_API_KEY": "${secret:grafana/GRAFANA_API_KEY}"
       }
+    },
+
+    // Image sans digest : elle suit la Version par défaut de mcp/fetch:latest, notée
+    // dans defaultVersions.docker. Le Gateway lance mcp/fetch@<digest> et ne
+    // change de digest que sur une mise à jour acceptée dans l'UI (8.2).
+    "fetch": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "mcp/fetch"]
     },
 
     // Serveur maison : le binaire du Gateway se relance lui-même, un Module par entrée.
@@ -617,6 +629,7 @@ Notes sur l'exemple :
 - **`MDB_MCP_DISABLED_TOOLS` de `mongo-write`** : il n'existe pas de catégorie « metadata sauf `list-connections` », d'où la liste nommée. Vérifiée au V0 contre la 3.2.2 : `atlas-local-create-deployment` passait au travers, d'où son nom en fin de liste.
 - **`coolify`** : `"command": "node"` prend le node géré par le Gateway (section 8.1). `${HOME}` est expansé depuis l'env transmis (section 8.6).
 - **`grafana`** : `mcp/grafana` ne publie pas de label de version, d'où l'épingle par digest (révision `76ed7db`, image du 2026-07-08). docker reçoit `GRAFANA_URL` et `GRAFANA_API_KEY` par `-e VAR` sans valeur, depuis l'env que le Gateway lui donne.
+- **`fetch`** suit la Version par défaut de `mcp/fetch:latest`. Le digest noté est celui du tag au 2026-11-29 : une Config sans cette ligne le ferait résoudre par le Gateway au premier lancement, puis écrire (section 8.2). Aucun Secret, aucun Profil : on l'atteint par `/mcp`.
 - **`fs`** et **`react-render-profile`** ne sont dans aucun Profil projet : on les atteint par `/mcp` ou `/mcp/all`. *Précision du spec* : react-render-profile, Serveur partageable relevé par la carte, n'a pas d'entrée dans l'exemple ; il s'ajoute à la bascule comme les autres.
 - **Pas de Profil par défaut** : `/mcp` expose tout. Avec tool search, un tool coûte 10 à 15 tokens de contexte.
 
@@ -697,7 +710,8 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 - **Forme non reconnue** (option npx inconnue, `-c`) : l'entrée se lance telle qu'écrite, wrapper compris, avec le node ou l'uv géré en tête du `PATH`, et lève le Problème « lancé avec wrapper ».
 - **`"command": "node"`** se lance tel qu'écrit, mais avec le node géré, téléchargé au premier besoin (sous `systemd --user`, le node de nvm n'est pas dans le `PATH`). Pas de Version par défaut, pas de ménage du magasin. C'est le cas de coolify, lancé depuis un clone.
 - **`"command": "umcp"`** : voir 8.9.
-- **Les autres lanceurs** (`docker`, `bunx`, `pnpm dlx`, `sh -c`, un chemin absolu) se lancent tels qu'écrits.
+- **`docker run`** est interprété (section 8.8), et sa Version par défaut suit 8.2. Une forme que le parseur ne lit pas se lance telle qu'écrite.
+- **Les autres lanceurs** (`bunx`, `pnpm dlx`, `sh -c`, un chemin absolu) se lancent tels qu'écrits.
 - L'entrée garde la forme `mcpServers` dans les deux sens : un bloc copié depuis Claude Code se colle tel quel, et une entrée de la Config se recolle dans Claude Code. Le diagnostic passe par `/health` et le journal : `ps` montre `node …/packages/<paquet>@<version>/…`, pas `npx`.
 
 ### 8.2 Versions
@@ -708,6 +722,11 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
   - Elle ne bouge plus d'elle-même. Une vérification quotidienne, aussi lançable depuis l'UI, cherche les nouvelles versions, et l'UI propose « mettre à jour 3.2.2 → 3.3.0 ».
   - Accepter modifie toutes les entrées qui la suivent : Découverte, puis vidage des instances en cours.
 - **Toute autre forme** (`@^3`, `@next`) : erreur d'entrée.
+- **Images docker** : le même mécanisme, avec le digest pour version.
+  - `image@sha256:…` : l'entrée est épinglée, lancée telle quelle, et ne suit rien.
+  - `image` ou `image:tag` (sans tag, `latest`) : l'entrée suit la Version par défaut de `image:tag`, dans `defaultVersions.docker`. À la première résolution, le Gateway lit le digest du tag auprès du registre de l'image, l'écrit dans la Config, et lance `image@digest` (le tag disparaît de la ligne de commande). Un redémarrage relance le même digest, sans réseau. Si le registre ne répond pas à la première résolution, c'est un échec au démarrage (8.7), sauf si le daemon local détient le tag (`docker image inspect`) : une image construite ici (`docker build -t foo:dev`) n'a pas de digest de dépôt, elle est lancée telle qu'écrite, sans rien écrire dans la Config, avec un avertissement `launch.image_local` au journal.
+  - La vérification quotidienne interroge le registre de chaque tag suivi (API registre v2, accès anonyme, jeton si le registre en demande un) et propose le nouveau digest quand le tag a bougé. Les digests n'ont pas d'ordre : tout digest différent est une proposition. La proposition porte la date de construction de l'image (`created` de sa config) quand le registre la donne, car `mcp/grafana` ne publie pas de label de version. L'UI l'affiche dans le même panneau que celles de npm et de PyPI.
+  - Un registre privé qui exige un identifiant n'est pas lu : l'entrée reste en échec à la première résolution, ou sans proposition ensuite. L'opérateur épingle alors par digest.
 - *Laissé à l'implémentation* : l'heure de la vérification quotidienne.
 
 ### 8.3 Binaires dont dépend un serveur
@@ -724,7 +743,7 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 - **Quand** : à la Découverte d'une entrée nouvelle ou modifiée, ou au lancement si le dossier manque. Une fois installé, un lancement ne touche plus au réseau.
 - **`PATH` du serveur** : le `.bin` des paquets de l'entrée, puis le runtime géré, puis le `PATH` du Gateway. L'`env` de l'entrée peut le redéfinir.
 - **Ménage** : après chaque changement de Config appliqué, le Gateway supprime les paquets et les runtimes que plus rien ne vise.
-- **Réseau sortant** : registre npm, PyPI, nodejs.org et GitHub, pour installer et pour la vérification quotidienne.
+- **Réseau sortant** : registre npm, PyPI, nodejs.org et GitHub, pour installer et pour la vérification quotidienne, et le registre de chaque image suivie (Docker Hub, ghcr.io…) pour résoudre son digest.
 
 ### 8.5 Env transmis
 
@@ -748,10 +767,18 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 
 ### 8.8 docker
 
-- Le Gateway ne parse pas `docker` en V1 : l'entrée se lance telle qu'écrite. L'opérateur y met la limite mémoire (`-m`) et une image fixe. La Version par défaut ne s'applique pas.
-- Le conteneur tourne sous dockerd, hors de la sous-cgroup du serveur : `memoryMax`, `cgroup.kill` et la RAM de `/health` ne l'atteignent pas. La doc le dit.
-- **À vérifier au V0** : le conteneur s'arrête à l'EOF de stdin (`-i` active `StdinOnce`).
-- Le parsing complet de `docker run` arrive en V1.4 (section 15).
+- **`"command": "docker"` suivi de `run`** est parsé en options, image et arguments du conteneur. Ce qui suit l'image va au conteneur : le `-t stdio` de l'entrée grafana n'est pas l'option `-t` de docker.
+- **Au lancement**, le Gateway ajoute `-i` et `--rm` quand ils manquent, puis `--name umcp-<gateway>-<entrée>-<n>` et `--label umcp.gateway=<gateway>`. L'opérateur y met une image fixe.
+- **Identité d'un conteneur** : `<gateway>` est l'id du Gateway, les 8 premiers caractères hexadécimaux du SHA-256 de son dossier de données. Deux Gateways sur le même démon (celui installé, `bun run dev`, les tests) ont donc des ids différents, et un Gateway relancé sur le même dossier retrouve les conteneurs du précédent. `<n>` compte les lancements du Gateway : chaque instance a son propre nom, et la remplaçante d'une instance qui finit ses appels (relance, Secret remplacé, entrée modifiée, crash) ne réclame pas le nom d'un conteneur encore là.
+- **`memoryMax` devient `-m`** : la valeur est recopiée telle quelle (docker lit K, M, G et T en base 1024, comme la Config). Un `-m` ou `--memory` déjà écrit dans `args` est ignoré : `memoryMax` l'emporte, avec le Problème « `-m` ignoré » (`docker_memory_replaced`, avertissement, entrée). Un `--memory-swap` écrit part avec lui, sous le même Problème : docker refuse un swap plus petit que `-m`. Sans `memoryMax`, le `-m` et le `--memory-swap` écrits restent. dockerd applique `-m` quel que soit le mode d'isolation du Gateway : le Problème `memory_max_ignored` ne concerne donc pas une entrée docker lue par le parseur.
+- **Option qui casse le relais stdio** (`-d`, `--detach`, `-t`, `--tty`, seuls ou groupés comme `-it`, avant l'image) : erreur d'entrée, avec son Problème (`entry_invalid`).
+- **`--name` déjà écrit** : remplacé par le nom de l'instance, avec le Problème « `--name` remplacé » (avertissement, entrée), pour que l'arrêt et le nettoyage retrouvent le conteneur.
+- **Forme non lue** (option inconnue, qui peut attendre une valeur et rend la place de l'image incertaine ; `docker` sans `run` ; `run` sans image) : l'entrée se lance telle qu'écrite, sans Problème, et ne suit aucune Version par défaut.
+- **Version par défaut** : une image sans digest est lancée à son digest (8.2). Les images ne s'installent pas dans le magasin : dockerd garde les siennes, et le ménage n'y touche pas.
+- Le conteneur tourne sous dockerd, hors de la sous-cgroup du serveur : `cgroup.kill` ne l'atteint pas. La doc le dit.
+- **RAM dans `/health`** : pour une entrée lancée comme conteneur, c'est-à-dire lue comme `docker run` une fois ses variables développées, `memory_mib` est le `memory.current` de la cgroup du conteneur, dans les deux modes d'isolation. Le Gateway trouve le conteneur de l'instance en cours par `docker inspect` sur son nom (son pid), puis lit la cgroup de ce pid. Cette mesure compte le page cache et diffère du PSS des autres serveurs : `/health` le dit par `memory_includes_page_cache: true`, et l'UI par « RAM conteneur » et une info-bulle. Un conteneur arrêté ou illisible n'a pas de RAM.
+- **Arrêt** : le Gateway ne compte pas sur l'EOF de stdin. Quand l'entrée est une forme lue, il lance `docker kill` sur le nom de l'instance par `Platform.run`, à l'arrêt du serveur, à l'inactivité et après un crash (section 9.5). Une forme non lue n'a pas de nom connu : rien n'est tué.
+- **Orphelins** : au démarrage, avant de lancer quoi que ce soit, le Gateway liste les conteneurs qui portent son label (`docker ps -a --filter label=umcp.gateway=<gateway>`) et les supprime par `docker rm -f`, par id. Les conteneurs d'un autre Gateway, ceux de l'utilisateur, même nommés `umcp-…`, et le conteneur où tourne le Gateway (projet compose `umcp`) ne portent pas ce label : il n'y touche pas. Sans docker, ou démon arrêté, la liste échoue et le Gateway n'a rien à nettoyer (journal `debug`, `container.sweep_skipped`).
 
 ### 8.9 Serveur maison
 
@@ -766,7 +793,7 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 - Le client SDK passe donc par un **transport stdio maison** bâti sur ce spawn : le `StdioClientTransport` du SDK lance par `child_process`, sans cgroup.
 - **Séquence d'arrêt** d'un serveur : fermer stdin, attendre 2 s ; `SIGTERM` à chaque pid de `cgroup.procs`, attendre 2 s ; `cgroup.kill` ; attendre `populated 0` dans `cgroup.events`, puis `rmdir`.
 - **`KillMode=mixed`** : à un `systemctl stop`, seul le Gateway reçoit `SIGTERM` et applique lui-même la séquence à tous ses serveurs, en parallèle.
-- **Sans délégation** (dev sous `bun`, CI), le Gateway le détecte au démarrage et se replie sur un **groupe de process** (`detached`, puis `kill(-pgid)`). `/health` affiche `isolation: "process-group"`. Après un `SIGKILL` du Gateway dans ce mode, rien ne nettoie : on compte sur l'EOF de stdin. C'est documenté, sans code de nettoyage.
+- **Sans délégation** (dev sous `bun`, CI), le Gateway le détecte au démarrage et se replie sur un **groupe de process** (`detached`, puis `kill(-pgid)`). `/health` affiche `isolation: "process-group"`. Après un `SIGKILL` du Gateway dans ce mode, rien ne nettoie : on compte sur l'EOF de stdin. C'est documenté, sans code de nettoyage, sauf pour les conteneurs docker, que le Gateway suivant supprime au démarrage (section 8.8).
 - La CI teste les deux modes (section 3.6).
 
 ### 9.2 Crash
@@ -796,6 +823,7 @@ Réglables par entrée (section 6.4) :
 - **Entrée retirée ou désactivée** : le même vidage, sans nouvelle instance.
 - **Arrêt du Gateway** : vidage plafonné à 10 s, puis séquence d'arrêt. Les flux `subscriptions/listen` sont coupés tout de suite. Claude Code rejoue une fois les appels coupés qui portent `readOnlyHint` ou `idempotentHint`.
 - **Arrêt sur inactivité, arrêt général** : aucun appel en cours, rien à vider.
+- **Conteneur docker** (section 8.8) : la séquence d'arrêt, et la fin du process après un crash, lancent `docker kill` sur le nom de l'instance (`umcp-<gateway>-<entrée>-<n>`) par `Platform.run`. L'appel part en même temps que la fermeture de stdin et se borne à 2 s, comme chaque étape : la séquence garde son budget. Un `docker kill` qui échoue (démon arrêté, conteneur déjà parti) est journalisé en `warn` (`container.kill_failed`) et ne bloque rien.
 - **Retour au repos** : arrêter un serveur libère tout ce qui le concerne côté Gateway (client SDK, transport, tampons de stderr). Seul le dernier crash, de taille bornée, survit.
 
 ### 9.6 Lazy-load, Instantané et Découverte
@@ -875,7 +903,7 @@ Deux routes de l'API d'admin, protégées par le bearer, sans bouton dans l'UI. 
 ### 9.11 Limites de ressources
 
 - Aucune limite par défaut.
-- `memoryMax` par entrée s'écrit dans le `memory.max` de la sous-cgroup. Un dépassement tue ce serveur seul et compte comme un crash. En mode groupe de process, le réglage est ignoré et un Problème le signale.
+- `memoryMax` par entrée s'écrit dans le `memory.max` de la sous-cgroup. Un dépassement tue ce serveur seul et compte comme un crash. En mode groupe de process, le réglage est ignoré et un Problème le signale. Une entrée docker fait exception : `memoryMax` passe en `-m` (section 8.8), que dockerd applique dans les deux modes, sans Problème.
 - Pas de `pids.max`.
 
 ## 10. Coffre, Secrets et Jetons
@@ -968,7 +996,9 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
 | Secret probable en clair | avertissement | entrée |
 | Secret dans la ligne de commande | avertissement | entrée |
 | Lancé avec wrapper | avertissement | entrée |
-| `memoryMax` ignoré en mode groupe de process | avertissement | entrée |
+| `--name` de `docker run` remplacé | avertissement | entrée |
+| `memoryMax` ignoré en mode groupe de process (hors entrée docker lue) | avertissement | entrée |
+| `-m` écrit ignoré au profit de `memoryMax` (entrée docker) | avertissement | entrée |
 | Secret trop court pour un masquage fiable | avertissement | Secret |
 | Payloads journalisés (`--log-payloads`) | avertissement | Gateway |
 
@@ -1262,7 +1292,7 @@ Les guillemets simples empêchent le shell d'expanser la variable. Un bearer con
 5. retirer de `~/.claude.json` et des `.mcp.json` les entrées stdio que le Gateway reprend ;
 6. renommer une entrée renomme ses tools : reprendre les règles de permission `mcp__umcp__<entrée>_*` ;
 7. l'exploitation : `systemctl --user status|restart umcp`, `journalctl --user -u umcp -f`, la mise à jour par `install`, `uninstall`, `loginctl enable-linger` ;
-8. docker : prérequis du poste pour les entrées qui le lancent, hors de portée de `memoryMax` et de `/health` (section 8.8) ;
+8. docker : prérequis du poste pour les entrées qui le lancent, hors de la sous-cgroup du serveur, mais `memoryMax` s'y applique en `-m` et `/health` lit la cgroup du conteneur (section 8.8) ;
 9. le repli si Claude Code n'envoie pas de `progressToken` : relever `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`.
 
 ### 14.8 launchd et Docker (V1.1)
@@ -1307,7 +1337,7 @@ La V0 traverse toutes les couches en version mince. Ses vérifications tournent 
 | Claude Code envoie un `progressToken` dans ses `tools/call` (5.5) | Le battement tombe ; la doc explique `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` |
 | `bun-plugin-tailwind` s'applique au build `--compile` (11.6) | Décision rouverte |
 | La route joker `/ui/*` et ses assets marchent dans le binaire (11.6) | Routage par hash (`useHashLocation`) |
-| `docker run -i` s'arrête à l'EOF de stdin (8.8) | Décision rouverte (la V1.4 couvre `docker kill`) |
+| `docker run -i` s'arrête à l'EOF de stdin (8.8) | Sans effet : le Gateway arrête lui-même le conteneur par `docker kill` (9.5) |
 | La liste `MDB_MCP_DISABLED_TOOLS` de `mongo-write` tient contre la 3.2.2 (6.10) | Corriger la liste |
 | Les routes de `contracts` n'amènent pas `@hono/zod-openapi` dans le bundle du front (11.6) | Décision rouverte |
 | L'import de `@umcp/ui/index.html` marche sous `linker = "isolated"`, en dev et dans le binaire (11.6) | Décision rouverte |
@@ -1386,22 +1416,27 @@ Les lignes `tool.call` arrivent à un collecteur OTEL, par une table de correspo
 
 ### 15.6 V1.4 : docker complet
 
-**Contenu**
+Livrée, recette passée le 2026-11-29.
 
-- Le Gateway reconnaît `docker run` et parse ses `args`.
-- Il ajoute `-i`, `--rm` et `--name umcp-<entrée>` s'ils manquent. Il arrête le conteneur par `docker kill` à l'arrêt, à l'inactivité ou au crash, et supprime au démarrage les conteneurs `umcp-*` orphelins.
-- `memoryMax` se traduit en `-m`.
-- `/health` lit la RAM du conteneur dans sa cgroup.
-- La Version par défaut s'applique aux images : un tag est résolu en digest et noté dans la Config, et l'UI propose les mises à jour comme pour npm.
+**Contenu livré** (section 8.8)
+
+- Le Gateway parse `docker run` en options, image et arguments du conteneur. Une forme qu'il ne lit pas se lance telle qu'écrite.
+- Il ajoute `-i` et `--rm` s'ils manquent, puis `--name umcp-<gateway>-<entrée>-<n>` et le label `umcp.gateway=<gateway>`. Un `--name` écrit est remplacé, avec le Problème `docker_name_replaced`.
+- L'arrêt passe par `docker kill` sur le nom de l'instance (section 9.5). Au démarrage, le Gateway supprime les conteneurs qui portent son label, et seulement ceux-là.
+- `memoryMax` devient `-m`. Un `-m` ou un `--memory-swap` écrit part, avec le Problème `docker_memory_replaced`.
+- `/health` lit la RAM du conteneur dans sa cgroup et le signale par `memory_includes_page_cache: true`. L'UI l'affiche en « RAM conteneur ».
+- La Version par défaut s'applique aux images : un tag est résolu en digest auprès du registre et noté dans `defaultVersions.docker`, et l'UI propose les mises à jour comme pour npm (section 8.2). Une image construite en local, sans digest de dépôt, se lance telle qu'écrite.
 
 docker reste un prérequis du poste.
 
 **Recette**
 
-- L'entrée grafana, sans `-m` dans ses `args`, reçoit son `memoryMax`.
-- Après un `kill -9` du Gateway, aucun conteneur `umcp-*` ne survit au redémarrage.
-- `/health` affiche la RAM du conteneur.
-- Un tag d'image est résolu en digest et noté dans la Config.
+Passée sur un Gateway de dev (`bun run dev --port 7339`), avec docker 29.4.3.
+
+- L'entrée grafana, sans `-m` dans ses `args` et avec `"memoryMax": "256M"`, tourne avec `HostConfig.Memory` à 268435456 (`docker inspect`).
+- Après un `kill -9` du Gateway, aucun conteneur qu'il a lancé ne survit à son redémarrage. grafana s'arrête déjà de lui-même : le client `docker run -i` meurt avec le Gateway, le conteneur reçoit l'EOF et `--rm` le supprime. Le nettoyage a été vérifié à part, avec un conteneur `sleep` portant le label du Gateway, supprimé au redémarrage (`container.swept`), et un témoin `umcp-…` sans label, laissé en place.
+- `/health` affiche la RAM du conteneur : `memory_mib: 38` pour grafana, avec `memory_includes_page_cache: true`.
+- Le tag `mcp/time:latest`, absent de la Config, est résolu en digest et noté dans `defaultVersions.docker` (`config.default_version_written`), puis lancé à ce digest.
 
 ### 15.7 V1.5 : identité visuelle
 
@@ -1500,7 +1535,7 @@ Aucune ne bloque la V0 ni la V1.
 1. **Un token personnel par compte dans l'API de fichiers**, pour que le Module fs voie les Linked Drives du compte de l'opérateur. Du travail dans l'autre repo ; les tools gardent déjà `driveId`.
 2. **Exposer un document OpenAPI depuis l'API de fichiers** (`z.toJSONSchema` sur les contrats existants), dont le Module fs générerait ses schémas au build (section 12.1).
 3. **coolify 4.3.1 sur npm** : demander à wrediam de la publier, ou publier un fork scopé. L'entrée coolify redeviendrait `npx -y coolify-mcp-server@4.3.1`, sans clone local.
-4. **grafana par le binaire `mcp-grafana`** plutôt que docker : il est publié à chaque release et passerait sous la supervision complète (sous-cgroup, `memoryMax`, RAM dans `/health`). La Config d'exemple garde docker, épinglé par digest avec `-m 256m`.
+4. **grafana par le binaire `mcp-grafana`** plutôt que docker : il est publié à chaque release et passerait sous la supervision complète (sous-cgroup, `memoryMax`, RAM dans `/health`). La Config d'exemple garde docker, épinglé par digest avec `"memoryMax": "256M"`.
 5. **Signaler en amont à `heroku/heroku-mcp-server`** le seuil de version faux (« ≥ 10.10 » alors que `repl` manque en 10.17) et le garde-fou qui ignore stderr.
 6. **Confirmer ou abandonner le jalon V1.3** (collecteur OTEL).
 

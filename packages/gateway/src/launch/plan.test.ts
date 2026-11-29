@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { planLaunch } from './plan.ts';
+import {
+  dockerOverrides,
+  dockerRunArgs,
+  parseImage,
+  pinnedImage,
+  planLaunch,
+} from './plan.ts';
 
 describe('planLaunch', () => {
   test('reads npx -y with a package at latest', () => {
@@ -195,5 +201,280 @@ describe('planLaunch, uvx', () => {
     expect(planLaunch('uv', ['tool', 'install', 'x'])).toEqual({
       kind: 'plain',
     });
+  });
+});
+
+describe('planLaunch, docker run', () => {
+  const box = (entry: string) => ({
+    name: `umcp-${entry}-1`,
+    label: 'umcp.gateway=g',
+  });
+
+  const grafana = [
+    'run',
+    '-i',
+    '--rm',
+    '-m',
+    '256m',
+    '-e',
+    'GRAFANA_URL',
+    '-e',
+    'GRAFANA_API_KEY',
+    'mcp/grafana@sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014',
+    '-t',
+    'stdio',
+  ];
+
+  test('reads the grafana entry: what follows the image goes to the container', () => {
+    const plan = planLaunch('docker', grafana);
+    expect(plan).toEqual({
+      kind: 'docker',
+      options: ['-e', 'GRAFANA_URL', '-e', 'GRAFANA_API_KEY'],
+      image:
+        'mcp/grafana@sha256:9362bcf6aa0e44e61f645b905cec03fb346a946a34a4dafecd7f3e28d3724014',
+      args: ['-t', 'stdio'],
+      writtenName: undefined,
+      writtenMemory: { tokens: ['-m', '256m'], value: '256m' },
+      writtenSwap: undefined,
+    });
+  });
+
+  test('completes -i, --rm and --name', () => {
+    const plan = planLaunch('docker', ['run', '-m', '1g', 'img', 'x']);
+    if (plan.kind !== 'docker') throw new Error(plan.kind);
+    expect(dockerRunArgs(plan, box('grafana'))).toEqual([
+      'run',
+      '-i',
+      '--rm',
+      '--name',
+      'umcp-grafana-1',
+      '--label',
+      'umcp.gateway=g',
+      '-m',
+      '1g',
+      'img',
+      'x',
+    ]);
+  });
+
+  test('memoryMax goes in -m, as written, and wins over every spelling of -m', () => {
+    for (const written of [
+      ['-m', '1g'],
+      ['--memory', '1g'],
+      ['--memory=1g'],
+      ['-m1g'],
+    ]) {
+      const plan = planLaunch('docker', ['run', ...written, 'img']);
+      if (plan.kind !== 'docker') throw new Error(plan.kind);
+      expect(dockerRunArgs(plan, box('a'), '512M')).toEqual([
+        'run',
+        '-i',
+        '--rm',
+        '--name',
+        'umcp-a-1',
+        '--label',
+        'umcp.gateway=g',
+        '-m',
+        '512M',
+        'img',
+      ]);
+    }
+  });
+
+  test('memoryMax is added when the entry wrote no -m, and a written -m stays without it', () => {
+    const none = planLaunch('docker', ['run', 'img']);
+    if (none.kind !== 'docker') throw new Error(none.kind);
+    expect(dockerRunArgs(none, box('a'), '1G')).toContain('1G');
+    expect(dockerRunArgs(none, box('a'))).not.toContain('-m');
+    const written = planLaunch('docker', ['run', '--memory=1g', 'img']);
+    if (written.kind !== 'docker') throw new Error(written.kind);
+    expect(dockerRunArgs(written, box('a'))).toContain('--memory=1g');
+  });
+
+  test('memoryMax drops a written --memory-swap, which docker refuses below -m', () => {
+    const plan = planLaunch('docker', [
+      'run',
+      '--memory-swap',
+      '512m',
+      '-m',
+      '256m',
+      'img',
+    ]);
+    if (plan.kind !== 'docker') throw new Error(plan.kind);
+    expect(dockerRunArgs(plan, box('x'), '1G')).toEqual([
+      'run',
+      '-i',
+      '--rm',
+      '--name',
+      'umcp-x-1',
+      '--label',
+      'umcp.gateway=g',
+      '-m',
+      '1G',
+      'img',
+    ]);
+    expect(dockerRunArgs(plan, box('x'))).toEqual([
+      'run',
+      '-i',
+      '--rm',
+      '--name',
+      'umcp-x-1',
+      '--label',
+      'umcp.gateway=g',
+      '-m',
+      '256m',
+      '--memory-swap',
+      '512m',
+      'img',
+    ]);
+  });
+
+  test('runs the image it is given in place of the written one', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+    const plan = planLaunch('docker', [
+      'run',
+      '-e',
+      'A=1',
+      'mcp/grafana:1.2',
+      '-t',
+      'stdio',
+    ]);
+    if (plan.kind !== 'docker') throw new Error(plan.kind);
+    expect(
+      dockerRunArgs(plan, box('g'), undefined, pinnedImage(plan.image, digest)),
+    ).toEqual([
+      'run',
+      '-i',
+      '--rm',
+      '--name',
+      'umcp-g-1',
+      '--label',
+      'umcp.gateway=g',
+      '-e',
+      'A=1',
+      `mcp/grafana@${digest}`,
+      '-t',
+      'stdio',
+    ]);
+  });
+
+  test('does not duplicate what is written', () => {
+    const plan = planLaunch('docker', ['run', '--interactive', '--rm', 'img']);
+    if (plan.kind !== 'docker') throw new Error(plan.kind);
+    expect(dockerRunArgs(plan, box('a'))).toEqual([
+      'run',
+      '-i',
+      '--rm',
+      '--name',
+      'umcp-a-1',
+      '--label',
+      'umcp.gateway=g',
+      'img',
+    ]);
+  });
+
+  test.each([['-d'], ['--detach'], ['-t'], ['--tty'], ['-it'], ['-di']])(
+    'refuses %s before the image',
+    (option) => {
+      const plan = planLaunch('docker', ['run', option, 'img']);
+      expect(plan.kind).toBe('invalid');
+    },
+  );
+
+  test('lets -d after the image go to the container', () => {
+    expect(planLaunch('docker', ['run', 'img', '-d', '-t'])).toMatchObject({
+      kind: 'docker',
+      args: ['-d', '-t'],
+    });
+  });
+
+  test.each([[['--name', 'mine', 'img']], [['--name=mine', 'img']]])(
+    'keeps the written name to replace it: %j',
+    (rest) => {
+      const plan = planLaunch('docker', ['run', ...rest]);
+      if (plan.kind !== 'docker') throw new Error(plan.kind);
+      expect(plan.writtenName).toBe('mine');
+      expect(dockerRunArgs(plan, box('e'))).toContain('umcp-e-1');
+      expect(dockerRunArgs(plan, box('e'))).not.toContain('mine');
+    },
+  );
+
+  test('reads attached values and flags written together', () => {
+    const plan = planLaunch('docker', [
+      'run',
+      '-m256m',
+      '-iP',
+      '--init',
+      'img',
+    ]);
+    expect(plan).toMatchObject({
+      kind: 'docker',
+      options: ['-P', '--init'],
+      writtenMemory: { tokens: ['-m256m'], value: '256m' },
+      image: 'img',
+    });
+  });
+
+  test.each([
+    [['run', '--unknown', 'value', 'img']],
+    [['run', '-m']],
+    [['run']],
+    [['run', '-i', '--']],
+    [['ps']],
+    [[]],
+  ])('launches %j as written', (args) => {
+    expect(planLaunch('docker', args)).toEqual({ kind: 'plain' });
+  });
+});
+
+describe('parseImage', () => {
+  const digest = `sha256:${'a'.repeat(64)}`;
+  test.each([
+    ['mcp/grafana', 'mcp/grafana', 'latest', undefined],
+    ['mcp/grafana:1.2', 'mcp/grafana', '1.2', undefined],
+    ['localhost:5000/x', 'localhost:5000/x', 'latest', undefined],
+    ['ghcr.io/a/b:v2', 'ghcr.io/a/b', 'v2', undefined],
+    [`a/b@${digest}`, 'a/b', 'latest', digest],
+    [`a/b:v1@${digest}`, 'a/b', 'v1', digest],
+  ])('%s', (image, repository, tag, expected) => {
+    expect(parseImage(image)).toEqual({
+      repository,
+      tag,
+      digest: expected,
+      key: `${repository}:${tag}`,
+    });
+  });
+});
+
+describe('dockerOverrides', () => {
+  const written = planLaunch('docker', [
+    'run',
+    '--name',
+    'mine',
+    '-m',
+    '2g',
+    'img:1',
+  ]);
+
+  test('reports the name and the memory that dockerRunArgs replaces', () => {
+    if (written.kind !== 'docker') throw new Error('not docker');
+    expect(dockerOverrides(written, 'a', '512M').map((o) => o.code)).toEqual([
+      'docker_name_replaced',
+      'docker_memory_replaced',
+    ]);
+    expect(
+      dockerRunArgs(
+        written,
+        { name: 'umcp-a-1', label: 'umcp.gateway=g' },
+        '512M',
+      ),
+    ).toContain('512M');
+  });
+
+  test('reports no memory override without memoryMax', () => {
+    if (written.kind !== 'docker') throw new Error('not docker');
+    expect(dockerOverrides(written, 'a').map((o) => o.code)).toEqual([
+      'docker_name_replaced',
+    ]);
   });
 });

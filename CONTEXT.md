@@ -85,7 +85,7 @@ Le fichier unique, en JSONC, qui déclare les Serveurs agrégés, les Profils, l
 _Avoid_: settings, réglages de l'UI (`settings` n'est qu'une clé de la Config)
 
 **Version par défaut**:
-La version d'un paquet que lancent toutes les entrées de la Config qui le citent sans version. Elle est notée dans la Config et ne change que sur une mise à jour acceptée. Une entrée qui précise sa version est épinglée et ne la suit pas.
+La version d'un paquet que lancent toutes les entrées de la Config qui le citent sans version. Pour une image docker, la version est le digest de son `image:tag`, que le Gateway note dans la Config à la première résolution. Elle est notée dans la Config et ne change que sur une mise à jour acceptée. Une entrée qui précise sa version est épinglée et ne la suit pas : pour une image, c'est une entrée écrite `image@sha256:…`.
 _Avoid_: version globale, latest (latest n'est que la source de la première résolution)
 
 **Coffre**:

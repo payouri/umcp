@@ -160,11 +160,15 @@ export type Profile = z.infer<typeof ProfileSchema>;
 /** Exact versions only: no range, no tag, no wildcard. */
 export const EXACT_VERSION_PATTERN = /^\d+(\.\d+)*[0-9A-Za-z.+_-]*$/;
 
+const IMAGE_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/;
+
 const NPM_EXACT_VERSION =
   /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 /** npm reads `1.2` or `3` as a range, so it needs the full `x.y.z`; PyPI takes shorter releases. */
 export function isExactVersion(text: string, registry: Registry): boolean {
+  // An image is pinned by its digest: a tag moves.
+  if (registry === 'docker') return IMAGE_DIGEST_PATTERN.test(text);
   if (registry === 'npm') return NPM_EXACT_VERSION.test(text);
   return (
     EXACT_VERSION_PATTERN.test(text) &&
@@ -180,7 +184,7 @@ const packageVersions = (registry: Registry) =>
     }),
   );
 
-export const REGISTRIES = ['npm', 'pypi'] as const;
+export const REGISTRIES = ['npm', 'pypi', 'docker'] as const;
 export type Registry = (typeof REGISTRIES)[number];
 
 export const DefaultVersionsSchema = z.object({
@@ -190,6 +194,11 @@ export const DefaultVersionsSchema = z.object({
   }),
   pypi: packageVersions('pypi').optional().meta({
     description: 'Exact version of each PyPI package the Gateway installs.',
+    default: {},
+  }),
+  docker: packageVersions('docker').optional().meta({
+    description:
+      'Digest of each image tag the Gateway runs, `image:tag` to `sha256:…`.',
     default: {},
   }),
 });

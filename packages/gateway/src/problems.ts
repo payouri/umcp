@@ -1,7 +1,7 @@
 import type { Problem, ServerState } from '@umcp/contracts';
 import type { ConfigStatus } from './config/load.ts';
 import type { ParsedConfig } from './config/parse.ts';
-import { planLaunch } from './launch/plan.ts';
+import { dockerOverrides, planLaunch } from './launch/plan.ts';
 import { MIN_RELIABLE_SECRET_LENGTH } from './log/masker.ts';
 import type { ToolIssue } from './mcp/relay.ts';
 import { plaintextSecrets } from './secrets/env.ts';
@@ -105,7 +105,18 @@ export function collectProblems(input: ProblemInput): Problem[] {
         message: `${inCommandLine.join(', ')} hold${inCommandLine.length === 1 ? 's' : ''} a Secret that command or args expand: the value shows in ps and /proc/<pid>/cmdline`,
       });
     }
-    if (planLaunch(spec.command, spec.args).kind === 'wrapper') {
+    const plan = planLaunch(spec.command, spec.args);
+    if (plan.kind === 'docker') {
+      for (const override of dockerOverrides(plan, spec.name, spec.memoryMax)) {
+        problems.push({
+          code: override.code,
+          severity: 'warning',
+          carrier,
+          message: override.message,
+        });
+      }
+    }
+    if (plan.kind === 'wrapper') {
       const python = spec.command !== 'npx';
       problems.push({
         code: 'launched_with_wrapper',
@@ -116,7 +127,12 @@ export function collectProblems(input: ProblemInput): Problem[] {
           : 'npx is launched as written, wrapper included, because its options are not recognised (only -y and -p are): the wrapper holds about 75 MiB more',
       });
     }
-    if (spec.memoryMax !== undefined && !input.memoryMaxApplied) {
+    // dockerd applies `-m` whatever the isolation mode: a docker entry is no concern of it.
+    if (
+      spec.memoryMax !== undefined &&
+      !input.memoryMaxApplied &&
+      plan.kind !== 'docker'
+    ) {
       problems.push({
         code: 'memory_max_ignored',
         severity: 'warning',
