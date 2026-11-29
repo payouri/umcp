@@ -425,10 +425,11 @@ function GlobalSettingsForm({
               id="idle-timeout"
               className="mono-inline"
               value={shown}
-              aria-invalid={invalid}
-              aria-describedby={
-                invalid ? 'idle-timeout-error' : 'idle-timeout-help'
-              }
+              {...errorProps(
+                'idle-timeout-error',
+                invalid,
+                'idle-timeout-help',
+              )}
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button

@@ -54,6 +54,8 @@ colors:
   led-warning-light: "oklch(0.66 0.15 68)"
   led-destructive-light: "oklch(0.63 0.2 32)"
   led-idle-light: "oklch(0.6 0 0)"
+  icon-tile: "#0c0c0c"
+  icon-mark: "#ff54ce"
 typography:
   caption:
     fontFamily: "Spline Sans, system-ui, sans-serif"
@@ -454,7 +456,7 @@ Fond `--background`, bordure `--border`, mono 13 px, interligne de 1,5. Le texte
 
 ## Icône et logotype
 
-- **Icône** : [`docs/design/icon.svg`](design/icon.svg). Un « u » magenta, lumineux, dans un cadre magenta, sur une tuile presque noire qui la garde lisible sur un onglet clair comme sombre. Elle reste lisible à 16 px. Elle a remplacé `packages/ui/icon.svg`, qui en est désormais une copie.
+- **Icône** : [`docs/design/icon.svg`](design/icon.svg). Un « u » magenta, lumineux, dans un cadre magenta, sur une tuile presque noire qui la garde lisible sur un onglet clair comme sombre. Elle reste lisible à 16 px. Elle a remplacé `packages/ui/icon.svg`, qui en est désormais une copie. Dans l'UI, ses deux couleurs sont les tokens `--icon-tile` et `--icon-mark`, les mêmes dans les deux thèmes.
 - **Logotype** : [`docs/design/wordmark.svg`](design/wordmark.svg). « umcp » en Spline Sans Mono 600, converti en tracés pour avoir le même rendu partout, y compris dans le README sur GitHub où la police n'est pas chargée. Il passe en clair ou en sombre selon `prefers-color-scheme`. Dans l'UI, le même tracé prend `currentColor`.
 - L'icône et le logotype vont côte à côte, l'icône à gauche, avec 8 px d'écart. Le logotype fait 18 px de haut dans l'en-tête (le prototype l'affichait à 24 px, un peu gros), l'icône 26 px.
 

@@ -137,6 +137,7 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
       : crash.code !== null
         ? `code de sortie ${crash.code}`
         : undefined;
+  const stderr = crash.stderr_tail.join('\n');
   return (
     <Section title="Dernier crash">
       <p className="text-sm">
@@ -161,9 +162,9 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
             aria-label="Fin de stderr"
             className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 pr-24 mono-inline leading-normal break-words whitespace-pre-wrap"
           >
-            {crash.stderr_tail.join('\n')}
+            {stderr}
           </pre>
-          <CopyStderr text={crash.stderr_tail.join('\n')} />
+          <CopyStderr text={stderr} />
         </div>
       )}
     </Section>

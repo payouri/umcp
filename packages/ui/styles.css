@@ -91,13 +91,19 @@
   }
 }
 
-/* Shapes and density from docs/design.md. */
 :root {
   --radius: 2px;
   --radius-card: 3px;
   --radius-dialog: 4px;
   --control-height: 2.125rem;
   --control-height-sm: 1.875rem;
+}
+
+/* Not themed: icon.svg is also the favicon, and its near-black tile keeps it
+   readable on a light tab as on a dark one. */
+:root {
+  --icon-tile: #0c0c0c;
+  --icon-mark: #ff54ce;
 }
 
 /* Outside any layer: the controls also carry outline-none, a utility, and the
@@ -122,21 +128,18 @@
       0 0 calc(10px * var(--halo))
       color-mix(in oklab, var(--c) 70%, transparent);
   }
-  /* The header's bottom rule, with its neon halo in the dark theme. Used by the shell. */
   .header-rule {
     border-bottom: 1px solid var(--primary);
     box-shadow: 0 calc(6px * var(--halo)) calc(14px * var(--halo))
       calc(-10px * var(--halo)) var(--primary);
   }
 
-  /* Inline monospace text: identifiers, values, tokens. */
   .mono-inline {
     font-family: var(--font-mono);
     font-size: 13px;
   }
 }
 
-/* Tailwind's own font-sans and font-mono read these. */
 :root {
   --font-sans: "Spline Sans", system-ui, sans-serif;
   --font-mono: "Spline Sans Mono", ui-monospace, monospace;

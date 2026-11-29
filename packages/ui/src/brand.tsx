@@ -2,8 +2,8 @@ import { Link } from 'wouter';
 import { cn } from './lib/utils.ts';
 
 /**
- * The icon of `icon.svg`, inline so it needs no request. It is fixed artwork on a near-black
- * tile, so its colors stay literal in both themes. `brand.test.tsx` fails when it drifts from the file.
+ * The icon of `icon.svg`, inline so it needs no request. Its colors are the `--icon-*` tokens,
+ * the same in both themes. `brand.test.tsx` fails when it drifts from the file.
  */
 export function BrandIcon({ className }: { className?: string }) {
   return (
@@ -21,7 +21,7 @@ export function BrandIcon({ className }: { className?: string }) {
           </feMerge>
         </filter>
       </defs>
-      <rect width="32" height="32" rx="7" fill="#0c0c0c" />
+      <rect width="32" height="32" rx="7" className="fill-(--icon-tile)" />
       <rect
         x="2.5"
         y="2.5"
@@ -29,13 +29,13 @@ export function BrandIcon({ className }: { className?: string }) {
         height="27"
         rx="5.5"
         fill="none"
-        stroke="#ff54ce"
+        className="stroke-(--icon-mark)"
         strokeWidth="1.5"
       />
       <path
         d="M10.5 9.5v7a5.5 5.5 0 0 0 11 0v-7"
         fill="none"
-        stroke="#ff54ce"
+        className="stroke-(--icon-mark)"
         strokeWidth="3"
         strokeLinecap="round"
         filter="url(#brand-halo)"

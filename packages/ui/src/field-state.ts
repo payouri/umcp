@@ -4,6 +4,12 @@ export type FieldState = {
   'aria-describedby'?: string;
 };
 
-export function errorProps(errorId: string, invalid: boolean): FieldState {
-  return invalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {};
+/** `helpId` décrit le champ tant qu'il est valide : une aide, un compteur. */
+export function errorProps(
+  errorId: string,
+  invalid: boolean,
+  helpId?: string,
+): FieldState {
+  if (invalid) return { 'aria-invalid': true, 'aria-describedby': errorId };
+  return helpId === undefined ? {} : { 'aria-describedby': helpId };
 }

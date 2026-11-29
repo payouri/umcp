@@ -215,13 +215,19 @@ test('instructions are written, and the assembled text comes back in one click',
 }, 15_000);
 
 test('the identifiers of the Profiles section all share the 13px mono size', async () => {
-  const source = await readFile(
-    join(import.meta.dir, 'profiles-section.tsx'),
-    'utf8',
+  await open({ profiles: { workspace: ['echo'] } });
+  const row = await profileRow('workspace');
+  expect(row.getByRole('heading', { name: 'echo' }).className).toContain(
+    'mono-inline',
   );
-  expect(source).toContain('mono-inline');
-  const small = [...source.matchAll(/font-mono (text-\S+)/g)].filter(
-    (match) => match[1] === 'text-xs' || match[1] === 'text-sm',
+  const section = screen
+    .getByRole('heading', { name: 'Profils' })
+    .closest('section');
+  if (section === null) throw new Error('Profils is not in a section');
+  const small = [...section.querySelectorAll('.font-mono')].filter(
+    (element) =>
+      element.classList.contains('text-xs') ||
+      element.classList.contains('text-sm'),
   );
   expect(small).toEqual([]);
 });

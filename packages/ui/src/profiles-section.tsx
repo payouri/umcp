@@ -19,6 +19,7 @@ import { Select } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { Textarea } from './components/ui/textarea.tsx';
+import { errorProps } from './field-state.ts';
 import { problemText } from './problems-banner.tsx';
 import {
   assembledInstructions,
@@ -96,8 +97,7 @@ function InstructionsEditor({
         id={id}
         value={draft}
         rows={6}
-        aria-invalid={over}
-        aria-describedby={counterId}
+        {...errorProps(counterId, over, counterId)}
         placeholder="Vide : Claude Code reçoit le texte assemblé des Serveurs."
         onChange={(event) => setDraft(event.currentTarget.value)}
       />
@@ -508,10 +508,7 @@ export function ProfilesSection({
                   id={nameId}
                   value={draft}
                   autoComplete="off"
-                  aria-invalid={draftError !== undefined}
-                  aria-describedby={
-                    draftError === undefined ? undefined : errorId
-                  }
+                  {...errorProps(errorId, draftError !== undefined)}
                   onChange={(event) => {
                     setDraft(event.currentTarget.value);
                     setDraftError(undefined);
