@@ -1,14 +1,16 @@
 import type { Problem, ServerState, StateServer } from '@umcp/contracts';
+import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Link } from 'wouter';
 import { ResourceScope, useResource } from './action.tsx';
 import { DismissibleAlert } from './components/ui/alert.tsx';
-import { Badge } from './components/ui/badge.tsx';
+import { STATE_COLORS } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { ago } from './format.ts';
-import { STATE_LABELS } from './labels.ts';
+import { STATE_LABELS, STATE_VARIANTS } from './labels.ts';
+import { cn } from './lib/utils.ts';
 import { problemText } from './problems-banner.tsx';
 import { serverResource } from './resource-keys.ts';
 import {
@@ -17,24 +19,27 @@ import {
   type ServerAction,
 } from './state-query.ts';
 
-type BadgeVariant =
-  | 'success'
-  | 'warning'
-  | 'destructive'
-  | 'secondary'
-  | 'outline';
-
-const STATE_VARIANTS: Record<ServerState, BadgeVariant> = {
-  sleeping: 'secondary',
-  starting: 'warning',
-  running: 'success',
-  stopping: 'warning',
-  crashed: 'warning',
-  failed: 'destructive',
-  config_missing: 'destructive',
-  invalid: 'destructive',
-  disabled: 'outline',
-};
+/** A state in a list row: the light then its label, with no pill. */
+export function StateLabel({
+  state,
+  className,
+}: {
+  state: ServerState;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        'led inline-flex items-center gap-1.5 text-sm font-medium',
+        STATE_COLORS[STATE_VARIANTS[state]].led,
+        STATE_COLORS[STATE_VARIANTS[state]].text,
+        className,
+      )}
+    >
+      {STATE_LABELS[state]}
+    </span>
+  );
+}
 
 /** `disabled` and `invalid` have no process: the API answers 404 to restart and stop. */
 const LAUNCHABLE: ReadonlySet<ServerState> = new Set([
@@ -64,7 +69,7 @@ export const serverRowId = (name: string) => `server-${name}`;
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col items-end text-right">
       <dt className="text-xs text-(color:--muted-foreground)">{label}</dt>
       <dd className="text-sm tabular-nums">{value}</dd>
     </div>
@@ -80,8 +85,16 @@ function ProblemDot({ problems }: { problems: readonly Problem[] }) {
       role="img"
       aria-label={label}
       title={problems.map(problemText).join('\n')}
-      className={`size-2.5 shrink-0 rounded-full ${hasError ? 'bg-(color:--destructive)' : 'bg-(color:--warning)'}`}
-    />
+      className="shrink-0"
+    >
+      <CircleAlert
+        aria-hidden
+        className={cn(
+          'size-4',
+          hasError ? 'text-(color:--destructive)' : 'text-(color:--warning)',
+        )}
+      />
+    </span>
   );
 }
 
@@ -118,15 +131,22 @@ export function ServerRow({
     });
   };
 
+  const attention = server.state === 'failed';
+
   return (
     <li
       id={serverRowId(name)}
       tabIndex={-1}
-      className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4 text-(color:--card-foreground) outline-none focus:ring-2 focus:ring-(color:--ring)"
+      data-attention={attention || undefined}
+      className={cn(
+        'relative flex flex-col gap-3 border-b px-4 py-3 outline-none first:rounded-t-(--radius-card) last:rounded-b-(--radius-card) last:border-b-0 focus:outline-2 focus:-outline-offset-2 focus:outline-(color:--ring)',
+        attention &&
+          'ring-1 ring-(color:--destructive) ring-inset shadow-[0_0_calc(18px*var(--halo))_calc(-6px*var(--halo))_var(--destructive)]',
+      )}
     >
       <ResourceScope resource={resource}>
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
-          <div className="flex min-w-0 items-center gap-3 md:w-auto md:shrink-0">
+          <div className="flex min-w-0 items-center gap-3 md:flex-1">
             <Switch
               checked={enabled}
               working={
@@ -135,24 +155,22 @@ export function ServerRow({
               aria-label={toggleLabel}
               onCheckedChange={() => act(enabled ? 'disable' : 'enable')}
             />
-            <h3 className="truncate font-medium">
+            <h3 className="min-w-0 truncate mono-inline font-medium">
               <Link
                 href={`/servers/${encodeURIComponent(name)}`}
                 title={name}
-                className="hover:underline"
+                className="focus-ring rounded-(--radius) outline-none hover:underline"
               >
                 {name}
               </Link>
             </h3>
             <ProblemDot problems={problems} />
-            <Badge
-              variant={STATE_VARIANTS[server.state]}
-              className="ml-auto md:ml-0"
-            >
-              {STATE_LABELS[server.state]}
-            </Badge>
+            <StateLabel
+              state={server.state}
+              className="ml-auto shrink-0 md:ml-0 md:w-36"
+            />
           </div>
-          <dl className="grid flex-1 grid-cols-4 gap-3">
+          <dl className="grid grid-cols-4 gap-3 md:shrink-0 md:grid-cols-[minmax(4rem,auto)_minmax(3rem,auto)_minmax(6.5rem,auto)_minmax(3rem,auto)]">
             <Stat
               label="RAM"
               value={
@@ -167,11 +185,6 @@ export function ServerRow({
               value={String(server.in_flight ?? 0)}
             />
             <Stat label="Crashs" value={String(server.crashes ?? 0)} />
-            {server.last_error_at !== undefined && (
-              <div className="col-span-4 text-xs text-(color:--muted-foreground)">
-                dernière erreur {ago(server.last_error_at, Date.now())}
-              </div>
-            )}
           </dl>
           <div className="flex gap-2">
             <Button
@@ -197,6 +210,11 @@ export function ServerRow({
           </div>
         </div>
       </ResourceScope>
+      {server.last_error_at !== undefined && (
+        <p className="text-xs text-(color:--muted-foreground)">
+          dernière erreur {ago(server.last_error_at, Date.now())}
+        </p>
+      )}
       {failed !== undefined && (
         <DismissibleAlert
           label={`Fermer l'erreur de ${name}`}

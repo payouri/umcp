@@ -91,7 +91,11 @@ export function App({
             <OrphanOffer client={client} />
             <Switch>
               <Route path="/add">
-                <AddPage client={client} onRefused={refused} />
+                <AddPage
+                  client={client}
+                  onLogout={signOut}
+                  onRefused={refused}
+                />
               </Route>
               <Route path="/secrets">
                 <SecretsPage client={client} onLogout={signOut} />

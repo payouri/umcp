@@ -263,6 +263,21 @@ test('a name already taken is reported', async () => {
   );
 });
 
+test('a Jeton name the pattern rejects says why, starting with the first character', async () => {
+  await openOn('Jetons');
+  await screen.findByRole('heading', { name: TOKEN_NAME });
+  fireEvent.change(screen.getByLabelText('Nom du Jeton'), {
+    target: { value: '-ci' },
+  });
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'en commençant par une lettre ou un chiffre',
+  );
+  expect(screen.getByRole('button', { name: 'Créer un Jeton' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+});
+
 test('another Jeton is revoked at once', async () => {
   const started = await openOn('Jetons');
   await screen.findByRole('heading', { name: TOKEN_NAME });

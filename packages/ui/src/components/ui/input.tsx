@@ -27,7 +27,7 @@ function Input({
         blocked && type === 'file' ? (event) => event.preventDefault() : onClick
       }
       className={cn(
-        'h-9 w-full min-w-0 rounded-md border border-(color:--input) bg-transparent px-3 py-1 text-sm shadow-xs outline-none placeholder:text-(color:--muted-foreground) focus-visible:ring-2 focus-visible:ring-(color:--ring) disabled:opacity-50 data-pending:opacity-50',
+        'h-(--control-height) w-full min-w-0 rounded-(--radius) border border-(color:--input) bg-transparent px-3 py-1 text-sm transition-colors duration-150 outline-none file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-(color:--muted-foreground) hover:border-(color:--muted-foreground) focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(color:--destructive) data-pending:opacity-50',
         className,
       )}
       {...props}

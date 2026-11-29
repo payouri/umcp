@@ -1405,7 +1405,24 @@ docker reste un prérequis du poste.
 
 ### 15.7 V1.5 : identité visuelle
 
-Refonte globale de l'identité visuelle de l'UI et personnalisation des composants. Le contenu détaillé et la recette restent à écrire.
+L'apparence de l'UI suit `docs/design.md` (décision de la V1.5). Les parcours des écrans n'ont pas changé.
+
+**Contenu**
+
+- Les tokens des deux thèmes dans `packages/ui/styles.css` : le sombre de référence, le clair sous `prefers-color-scheme`, et le multiplicateur `--halo` qui vaut 0 en clair.
+- Spline Sans et Spline Sans Mono, servies par le binaire avec leurs textes OFL. Toute valeur technique s'écrit en mono.
+- La nouvelle icône et le logotype dans l'en-tête.
+- Les composants de `packages/ui/src/components/ui/` aux rayons, bordures, témoins et états de `docs/design.md`, avec le même anneau de focus partout.
+- La coquille (icône, logotype, onglets, Jeton en cours, déconnexion) sur tous les écrans connectés, ajout compris. L'onglet « Serveurs » reste actif sur le détail d'un serveur et sur l'ajout.
+- Le toast de sonner pris sur les tokens.
+
+**Recette**
+
+- Chaque écran est capturé avant et après, en clair et en sombre.
+- Le texte et les placeholders atteignent 4,5:1, les bordures de contrôles et les témoins 3:1, mesurés dans le navigateur sur le binaire et dans les deux thèmes.
+- Au clavier, chaque contrôle focalisable montre l'anneau de 2 px en `--ring`, en clair comme en sombre.
+- L'UI ne charge rien hors du Gateway : polices, icône, CSS et JS viennent du binaire, sous `default-src 'self'`.
+- L'e2e est vert, plafond RAM au repos compris.
 
 ### 15.8 V1.6 : repo public
 

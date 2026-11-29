@@ -80,8 +80,9 @@ function OrphanItem({
         className="flex flex-wrap items-center gap-3"
       >
         <span>
-          Plus aucune entrée n'utilise le Secret <strong>{name}</strong>. Le
-          supprimer ?
+          Plus aucune entrée n'utilise le Secret{' '}
+          <span className="mono-inline font-medium">{name}</span>. Le supprimer
+          ?
         </span>
         <span className="ml-auto flex gap-2">
           <Button size="sm" variant="outline" onClick={onKeep}>

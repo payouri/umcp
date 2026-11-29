@@ -91,47 +91,79 @@ function ServersSection({
   const perform = useServerAction(client);
   const servers = load.busy ? [] : Object.entries(state.data?.servers ?? {});
 
+  const running = servers.filter(([, { state }]) => state === 'running').length;
+  const empty = !load.busy && state.data !== undefined && servers.length === 0;
+
   return (
     <section
       aria-labelledby="servers-title"
       aria-busy={load.busy}
       className="flex flex-col gap-3"
     >
-      <div className="flex items-center gap-3">
-        <h2 id="servers-title" className="text-lg font-semibold">
+      <div className="flex items-baseline gap-3">
+        <h2 id="servers-title" className="text-xl leading-tight font-semibold">
           Serveurs
         </h2>
-        <Button asChild variant="outline" size="sm" className="ml-auto">
-          <Link href="/add">
-            <Plus aria-hidden />
-            Ajouter
-          </Link>
-        </Button>
+        {servers.length > 0 && (
+          <p className="text-xs text-(color:--muted-foreground)">
+            {servers.length} {servers.length > 1 ? 'serveurs' : 'serveur'},{' '}
+            {running} {running > 1 ? 'actifs' : 'actif'}
+          </p>
+        )}
+        {!empty && (
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="ml-auto self-center"
+          >
+            <Link href="/add">
+              <Plus aria-hidden />
+              Ajouter
+            </Link>
+          </Button>
+        )}
       </div>
       {load.spinner && (
         <div className="flex justify-center py-8">
           <Spinner className="size-6" />
         </div>
       )}
-      {!load.busy && state.data !== undefined && servers.length === 0 && (
-        <p className="text-sm text-(color:--muted-foreground)">
-          Aucun serveur dans la Config.
-        </p>
+      {empty && (
+        <div className="flex flex-col items-start gap-4 rounded-(--radius-card) border border-dashed bg-(color:--card) px-6 py-8">
+          <div className="flex flex-col gap-2">
+            <p className="text-2xl leading-tight font-semibold">
+              Aucun serveur dans la Config.
+            </p>
+            <p className="max-w-prose text-sm text-(color:--muted-foreground)">
+              Ajoutez un serveur MCP : le Gateway le lance au premier appel
+              d’une Session, puis l’arrête quand plus personne ne s’en sert.
+            </p>
+          </div>
+          <Button asChild>
+            <Link href="/add">
+              <Plus aria-hidden />
+              Ajouter un serveur
+            </Link>
+          </Button>
+        </div>
       )}
-      <ul className="flex flex-col gap-3">
-        {servers.map(([name, server]) => (
-          <ServerRow
-            key={name}
-            name={name}
-            server={server}
-            problems={problems.filter(
-              ({ carrier }) =>
-                carrier.kind === 'entry' && carrier.name === name,
-            )}
-            perform={perform}
-          />
-        ))}
-      </ul>
+      {servers.length > 0 && (
+        <ul className="flex flex-col rounded-(--radius-card) border bg-(color:--card) text-(color:--card-foreground)">
+          {servers.map(([name, server]) => (
+            <ServerRow
+              key={name}
+              name={name}
+              server={server}
+              problems={problems.filter(
+                ({ carrier }) =>
+                  carrier.kind === 'entry' && carrier.name === name,
+              )}
+              perform={perform}
+            />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

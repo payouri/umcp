@@ -10,6 +10,7 @@ import {
 } from '@umcp/contracts';
 import { useMemo, useState } from 'react';
 import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
+import { BackLink } from './back-link.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Label } from './components/ui/label.tsx';
@@ -26,8 +27,9 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
-import { Page } from './page.tsx';
+import { errorProps } from './field-state.ts';
 import { secretStates } from './server-page.tsx';
+import { Shell } from './shell.tsx';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
 
 type Collision = 'replace' | 'rename';
@@ -71,9 +73,11 @@ const isRefused = (error: unknown) =>
 
 export function AddPage({
   client,
+  onLogout,
   onRefused,
 }: {
   client: Client;
+  onLogout: () => void;
   onRefused: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -264,149 +268,167 @@ export function AddPage({
 
   return (
     <ResourceScope resource={fields}>
-      <Page client={client} title="Ajouter des serveurs">
-        <div aria-busy={load.busy} className="flex flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="paste">Bloc mcpServers</Label>
-            <Textarea
-              id="paste"
-              rows={8}
-              spellCheck={false}
-              placeholder={
-                '{ "mcpServers": { "nom": { "command": "npx", "args": [] } } }'
-              }
-              value={text}
-              onChange={(e) => read(e.target.value)}
-            />
-            {error !== undefined && (
-              <p role="alert" className="text-sm text-(color:--destructive)">
-                {error}
-              </p>
+      <Shell client={client} onLogout={onLogout}>
+        <section aria-labelledby="add-title" className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <BackLink />
+            <h2 id="add-title" className="text-xl leading-tight font-semibold">
+              Ajouter des serveurs
+            </h2>
+          </div>
+          <div aria-busy={load.busy} className="flex flex-col gap-6">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="paste">Bloc mcpServers</Label>
+              <Textarea
+                id="paste"
+                {...errorProps('paste-error', error !== undefined)}
+                rows={8}
+                spellCheck={false}
+                placeholder={
+                  '{ "mcpServers": { "nom": { "command": "npx", "args": [] } } }'
+                }
+                value={text}
+                onChange={(e) => read(e.target.value)}
+              />
+              {error !== undefined && (
+                <p
+                  id="paste-error"
+                  role="alert"
+                  className="text-sm text-(color:--destructive)"
+                >
+                  {error}
+                </p>
+              )}
+            </div>
+
+            {load.spinner && (
+              <div className="flex justify-center py-8">
+                <Spinner className="size-6" />
+              </div>
+            )}
+
+            <ul className="flex flex-col gap-6">
+              {(load.busy ? [] : items).map((item) => (
+                <li
+                  key={item.key}
+                  aria-label={`Entrée ${item.editor.name}`}
+                  className="flex flex-col gap-4 rounded-(--radius-card) border p-4"
+                >
+                  {item.warnings.map((warning) => (
+                    <Alert key={warning} variant="warning">
+                      {warning}
+                    </Alert>
+                  ))}
+                  {item.status === 'done' && (
+                    <Alert variant="success" role="status">
+                      Importée : {item.editor.name}
+                    </Alert>
+                  )}
+                  {item.message !== undefined && (
+                    <Alert variant="destructive" role="alert">
+                      {item.message}
+                    </Alert>
+                  )}
+                  {item.status !== 'done' && collides(item) && (
+                    // A choice made during a read would be overwritten by its result.
+                    <ResourceScope resource={importing}>
+                      <fieldset className="flex flex-col gap-2 text-sm">
+                        <legend className="font-medium">
+                          Une entrée «{' '}
+                          <span className="mono-inline">
+                            {item.editor.name}
+                          </span>{' '}
+                          » existe déjà
+                        </legend>
+                        <label
+                          htmlFor={`collision-${item.key}-replace`}
+                          className="flex items-center gap-2"
+                        >
+                          <Radio
+                            id={`collision-${item.key}-replace`}
+                            name={`collision-${item.key}`}
+                            checked={item.collision === 'replace'}
+                            onChange={() => choose(item, 'replace')}
+                          />
+                          Remplacer l'entrée existante
+                        </label>
+                        <label
+                          htmlFor={`collision-${item.key}-rename`}
+                          className="flex items-center gap-2"
+                        >
+                          <Radio
+                            id={`collision-${item.key}-rename`}
+                            name={`collision-${item.key}`}
+                            checked={item.collision === 'rename'}
+                            onChange={() => choose(item, 'rename')}
+                          />
+                          Renommer l'entrée collée
+                          {item.collision === 'rename' && (
+                            <Button
+                              type="button"
+                              variant="link"
+                              onClick={() =>
+                                change(item.key, (current) => ({
+                                  ...current,
+                                  editor: {
+                                    ...current.editor,
+                                    name: suggestName(
+                                      `${current.editor.name}-2`,
+                                    ),
+                                  },
+                                }))
+                              }
+                            >
+                              Proposer un nom
+                            </Button>
+                          )}
+                        </label>
+                      </fieldset>
+                    </ResourceScope>
+                  )}
+                  {item.status !== 'done' && (
+                    <EntryEditor
+                      state={item.editor}
+                      onChange={(editor) =>
+                        change(item.key, (current) =>
+                          editor.name === current.editor.name
+                            ? { ...current, editor }
+                            : {
+                                ...current,
+                                editor,
+                                collision: undefined,
+                                etag: undefined,
+                              },
+                        )
+                      }
+                      faults={item.faults}
+                      secrets={states}
+                      nameLocked={false}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            {!load.busy && items.length > 0 && (
+              <ResourceScope resource={importing}>
+                <div className="flex items-center gap-3">
+                  <Button
+                    type="button"
+                    working={
+                      importing.working('import') || reading.working('read')
+                    }
+                    disabled={pending.length === 0}
+                    onClick={importAll}
+                  >
+                    Importer
+                  </Button>
+                </div>
+              </ResourceScope>
             )}
           </div>
-
-          {load.spinner && (
-            <div className="flex justify-center py-8">
-              <Spinner className="size-6" />
-            </div>
-          )}
-
-          <ul className="flex flex-col gap-6">
-            {(load.busy ? [] : items).map((item) => (
-              <li
-                key={item.key}
-                aria-label={`Entrée ${item.editor.name}`}
-                className="flex flex-col gap-4 rounded-xl border p-4"
-              >
-                {item.warnings.map((warning) => (
-                  <Alert key={warning} variant="warning">
-                    {warning}
-                  </Alert>
-                ))}
-                {item.status === 'done' && (
-                  <Alert variant="success" role="status">
-                    Importée : {item.editor.name}
-                  </Alert>
-                )}
-                {item.message !== undefined && (
-                  <Alert variant="destructive" role="alert">
-                    {item.message}
-                  </Alert>
-                )}
-                {item.status !== 'done' && collides(item) && (
-                  // A choice made during a read would be overwritten by its result.
-                  <ResourceScope resource={importing}>
-                    <fieldset className="flex flex-col gap-2 text-sm">
-                      <legend className="font-medium">
-                        Une entrée « {item.editor.name} » existe déjà
-                      </legend>
-                      <label
-                        htmlFor={`collision-${item.key}-replace`}
-                        className="flex items-center gap-2"
-                      >
-                        <Radio
-                          id={`collision-${item.key}-replace`}
-                          name={`collision-${item.key}`}
-                          checked={item.collision === 'replace'}
-                          onChange={() => choose(item, 'replace')}
-                        />
-                        Remplacer l'entrée existante
-                      </label>
-                      <label
-                        htmlFor={`collision-${item.key}-rename`}
-                        className="flex items-center gap-2"
-                      >
-                        <Radio
-                          id={`collision-${item.key}-rename`}
-                          name={`collision-${item.key}`}
-                          checked={item.collision === 'rename'}
-                          onChange={() => choose(item, 'rename')}
-                        />
-                        Renommer l'entrée collée
-                        {item.collision === 'rename' && (
-                          <Button
-                            type="button"
-                            variant="link"
-                            className="h-auto p-0"
-                            onClick={() =>
-                              change(item.key, (current) => ({
-                                ...current,
-                                editor: {
-                                  ...current.editor,
-                                  name: suggestName(`${current.editor.name}-2`),
-                                },
-                              }))
-                            }
-                          >
-                            Proposer un nom
-                          </Button>
-                        )}
-                      </label>
-                    </fieldset>
-                  </ResourceScope>
-                )}
-                {item.status !== 'done' && (
-                  <EntryEditor
-                    state={item.editor}
-                    onChange={(editor) =>
-                      change(item.key, (current) =>
-                        editor.name === current.editor.name
-                          ? { ...current, editor }
-                          : {
-                              ...current,
-                              editor,
-                              collision: undefined,
-                              etag: undefined,
-                            },
-                      )
-                    }
-                    faults={item.faults}
-                    secrets={states}
-                    nameLocked={false}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-
-          {!load.busy && items.length > 0 && (
-            <ResourceScope resource={importing}>
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  working={
-                    importing.working('import') || reading.working('read')
-                  }
-                  disabled={pending.length === 0}
-                  onClick={importAll}
-                >
-                  Importer
-                </Button>
-              </div>
-            </ResourceScope>
-          )}
-        </div>
-      </Page>
+        </section>
+      </Shell>
     </ResourceScope>
   );
 }

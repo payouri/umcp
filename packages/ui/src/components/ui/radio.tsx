@@ -20,7 +20,7 @@ function Radio({
       data-pending={pending ? '' : undefined}
       aria-disabled={blocked ? true : undefined}
       className={cn(
-        'size-4 accent-(color:--primary) disabled:cursor-not-allowed disabled:opacity-50 data-pending:opacity-50',
+        'size-4 accent-(color:--primary) outline-none focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-pending:opacity-50',
         className,
       )}
       onChange={(event) => {

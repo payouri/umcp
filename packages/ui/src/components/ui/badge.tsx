@@ -2,25 +2,42 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type * as React from 'react';
 import { cn } from '../../lib/utils.ts';
 
+/**
+ * One state, one color on every screen: the light of each state variant and
+ * its text color when the state is written without a pill (docs/design.md).
+ */
+export const STATE_COLORS = {
+  success: { led: '[--c:var(--led-success)]', text: 'text-(color:--success)' },
+  idle: { led: '[--c:var(--led-idle)]', text: 'text-(color:--idle)' },
+  warning: {
+    led: '[--c:var(--led-warning)]',
+    text: 'text-(color:--warning-foreground)',
+  },
+  destructive: {
+    led: '[--c:var(--led-destructive)]',
+    text: 'text-(color:--destructive)',
+  },
+} as const;
+
+export type StateVariant = keyof typeof STATE_COLORS;
+
+/**
+ * A round pill with a status light and its label: the color is never the only
+ * information. `neutral` has no light, for a label that is not a state.
+ */
 const badgeVariants = cva(
-  'inline-flex w-fit shrink-0 items-center justify-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap',
+  'inline-flex w-fit shrink-0 items-center justify-center gap-1.5 rounded-full border border-(color:--border) px-2 py-0.5 text-xs font-medium whitespace-nowrap text-(color:--foreground)',
   {
     variants: {
       variant: {
-        default:
-          'border-transparent bg-(color:--primary) text-(color:--primary-foreground)',
-        secondary:
-          'border-transparent bg-(color:--secondary) text-(color:--secondary-foreground)',
-        success:
-          'border-transparent bg-(color:--success)/15 text-(color:--success)',
-        warning:
-          'border-transparent bg-(color:--warning)/20 text-(color:--warning-foreground)',
-        destructive:
-          'border-transparent bg-(color:--destructive)/15 text-(color:--destructive)',
-        outline: 'text-(color:--foreground)',
+        neutral: '',
+        success: `led ${STATE_COLORS.success.led}`,
+        idle: `led ${STATE_COLORS.idle.led}`,
+        warning: `led ${STATE_COLORS.warning.led}`,
+        destructive: `led ${STATE_COLORS.destructive.led}`,
       },
     },
-    defaultVariants: { variant: 'default' },
+    defaultVariants: { variant: 'neutral' },
   },
 );
 

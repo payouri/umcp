@@ -1,5 +1,5 @@
 import type { Problem, ProblemCode } from '@umcp/contracts';
-import { ChevronDown, CircleAlert, CircleCheck } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { Alert } from './components/ui/alert.tsx';
@@ -199,7 +199,7 @@ function UnseenErrors({
           <li key={name}>
             <Link
               href={`/servers/${encodeURIComponent(name)}`}
-              className="underline"
+              className="mono-inline underline"
             >
               {name} ({count})
             </Link>
@@ -224,7 +224,6 @@ function ProblemsList({
   if (problems.length === 0) {
     return (
       <Alert variant="success" className="flex items-center gap-2">
-        <CircleCheck className="size-4" aria-hidden />
         Aucun problème
       </Alert>
     );
@@ -246,12 +245,14 @@ function ProblemsList({
         aria-expanded={open}
         aria-controls="problems-list"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left font-medium"
+        className="focus-ring flex w-full items-center gap-2 rounded-(--radius-card) py-3 pr-4 pl-10 text-left font-medium outline-none"
       >
-        <CircleAlert className="size-4 shrink-0" aria-hidden />
         <span>
           {plural(problems.length, 'problème', 'problèmes')}
-          <span className="font-normal opacity-80"> ({summary})</span>
+          <span className="font-normal text-(color:--muted-foreground)">
+            {' '}
+            ({summary})
+          </span>
         </span>
         <ChevronDown
           className={cn(
@@ -264,7 +265,7 @@ function ProblemsList({
       {open && (
         <ul
           id="problems-list"
-          className="flex flex-col border-t border-current/20"
+          className="flex flex-col border-t border-(color:--border)"
         >
           {problems.map((problem) => {
             const text = (
@@ -279,13 +280,13 @@ function ProblemsList({
             return (
               <li
                 key={`${problem.code}:${problem.carrier.kind}:${problem.carrier.name ?? ''}:${problem.message}`}
-                className="border-b border-current/10 last:border-b-0"
+                className="border-b border-(color:--border) last:border-b-0"
               >
                 {canOpen(problem) ? (
                   <button
                     type="button"
                     onClick={() => onOpen(problem)}
-                    className="w-full px-4 py-2 text-left text-sm hover:bg-(color:--foreground)/5"
+                    className="focus-ring w-full px-4 py-2 text-left text-sm outline-none transition-colors duration-150 hover:bg-(color:--accent)"
                   >
                     {text}
                   </button>

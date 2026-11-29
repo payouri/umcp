@@ -1,38 +1,55 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { X } from 'lucide-react';
+import { CircleAlert, CircleCheck, TriangleAlert, X } from 'lucide-react';
 import type * as React from 'react';
 import { cn } from '../../lib/utils.ts';
 import { Button } from './button.tsx';
 
 const alertVariants = cva(
-  'relative w-full rounded-lg border px-4 py-3 text-sm',
+  'relative w-full rounded-(--radius-card) border bg-(color:--card) py-3 pr-4 pl-10 text-sm text-(color:--foreground)',
   {
     variants: {
       variant: {
-        default: 'bg-(color:--card) text-(color:--card-foreground)',
-        destructive:
-          'border-(color:--destructive)/40 bg-(color:--destructive)/10 text-(color:--destructive)',
-        warning:
-          'border-(color:--warning)/50 bg-(color:--warning)/15 text-(color:--warning-foreground)',
-        success:
-          'border-(color:--success)/40 bg-(color:--success)/10 text-(color:--success)',
+        destructive: 'border-(color:--destructive)',
+        warning: 'border-(color:--warning)',
+        success: 'border-(color:--success)',
       },
     },
-    defaultVariants: { variant: 'default' },
   },
 );
+
+/**
+ * The icon is in the state color and sits out of the flow, so the alert's own
+ * layout (flex, column, no padding) stays up to each caller: the color is never
+ * the only information (docs/design.md, Alerte).
+ */
+const ICONS = {
+  destructive: { Icon: CircleAlert, color: 'text-(color:--destructive)' },
+  warning: { Icon: TriangleAlert, color: 'text-(color:--warning)' },
+  success: { Icon: CircleCheck, color: 'text-(color:--success)' },
+};
 
 function Alert({
   className,
   variant,
+  children,
   ...props
-}: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
+}: React.ComponentProps<'div'> & {
+  variant: NonNullable<VariantProps<typeof alertVariants>['variant']>;
+}) {
+  const { Icon, color } = ICONS[variant];
   return (
     <div
       data-slot="alert"
       className={cn(alertVariants({ variant }), className)}
       {...props}
-    />
+    >
+      <Icon
+        data-slot="alert-icon"
+        className={cn('absolute top-3.5 left-4 size-4', color)}
+        aria-hidden
+      />
+      {children}
+    </div>
   );
 }
 

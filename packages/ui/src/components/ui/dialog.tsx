@@ -13,12 +13,12 @@ function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
         data-slot="dialog-overlay"
-        className="fixed inset-0 bg-black/50"
+        className="fixed inset-0 bg-(color:--overlay)"
       />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed top-1/2 left-1/2 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border bg-(color:--card) p-5 text-(color:--card-foreground) shadow-lg outline-none',
+          'fixed top-1/2 left-1/2 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-(--radius-dialog) border border-(color:--primary) bg-(color:--card) p-5 text-(color:--card-foreground) shadow-(--floating-shadow) outline-none',
           className,
         )}
         {...props}
@@ -36,7 +36,7 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('leading-none font-semibold', className)}
+      className={cn('text-base leading-tight font-semibold', className)}
       {...props}
     />
   );

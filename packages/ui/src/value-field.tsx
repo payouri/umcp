@@ -23,6 +23,7 @@ export function ValueField({
     <div className="flex gap-1">
       <Input
         id={id}
+        className="mono-inline"
         type={shown ? 'text' : 'password'}
         autoComplete="off"
         spellCheck={false}

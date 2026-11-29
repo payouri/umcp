@@ -6,23 +6,23 @@ import { cn } from '../../lib/utils.ts';
 import { Spinner } from './spinner.tsx';
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-(color:--ring) disabled:pointer-events-none disabled:opacity-50 data-pending:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-(--radius) text-sm font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-ring disabled:pointer-events-none disabled:opacity-50 data-pending:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default:
           'bg-(color:--primary) text-(color:--primary-foreground) hover:bg-(color:--primary)/90',
         outline:
-          'border bg-(color:--background) hover:bg-(color:--accent) hover:text-(color:--accent-foreground)',
+          'border border-(color:--input) bg-transparent hover:bg-(color:--accent) hover:text-(color:--accent-foreground)',
         ghost:
           'hover:bg-(color:--accent) hover:text-(color:--accent-foreground)',
         destructive:
-          'bg-(color:--destructive) text-white hover:bg-(color:--destructive)/90',
-        link: 'font-normal underline',
+          'bg-(color:--destructive) text-(color:--destructive-foreground) hover:bg-(color:--destructive)/90',
+        link: 'h-auto! p-0! text-(color:--primary) underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-9 px-4 py-2',
-        sm: 'h-8 gap-1.5 px-3',
+        default: 'h-(--control-height) px-4',
+        sm: 'h-(--control-height-sm) gap-1.5 px-3',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },

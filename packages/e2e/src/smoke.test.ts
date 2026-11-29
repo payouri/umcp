@@ -197,3 +197,40 @@ test('the pulse of a working control stops under prefers-reduced-motion', async 
     true,
   );
 });
+
+// Bun would inline a font this small into the sheet as a data: URI, which the
+// CSP refuses: the front declares its faces from script (src/fonts.ts).
+test('the Gateway serves the fonts itself, with no bearer and no call outside', async () => {
+  const index = await (await fetch(`${binary.origin}/ui/`)).text();
+  const css = /href="([^"]+\.css)"/.exec(index)?.[1];
+  const js = /src="([^"]+\.js)"/.exec(index)?.[1];
+  if (css === undefined || js === undefined) {
+    throw new Error(`the index links no sheet or script:\n${index}`);
+  }
+
+  const sheet = await (await fetch(`${binary.origin}${css}`)).text();
+  expect(sheet).toContain('Spline Sans');
+  expect(sheet).toContain('Spline Sans Mono');
+  expect(sheet).not.toMatch(/url\(\s*["']?(data:|https?:|\/\/)/);
+
+  const script = await (await fetch(`${binary.origin}${js}`)).text();
+  const paths = [...script.matchAll(/"(\/[\w-]+\.woff2)"/g)].map((m) => m[1]);
+  expect(paths).toHaveLength(4);
+  for (const path of paths) {
+    const response = await fetch(`${binary.origin}${path}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('font/woff2');
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(10_000);
+  }
+
+  // The OFL asks for its text to be served with the fonts.
+  const licences = [...script.matchAll(/"(\/[\w-]+\.txt)"/g)].map((m) => m[1]);
+  expect(licences).toHaveLength(2);
+  for (const path of licences) {
+    const response = await fetch(`${binary.origin}${path}`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(
+      'SIL OPEN FONT LICENSE Version 1.1',
+    );
+  }
+});

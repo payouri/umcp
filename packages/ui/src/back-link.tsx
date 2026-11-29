@@ -1,0 +1,15 @@
+import { ArrowLeft } from 'lucide-react';
+import { Link } from 'wouter';
+
+/** The way back to the server list, from the pages under « Serveurs ». */
+export function BackLink() {
+  return (
+    <Link
+      href="/"
+      className="focus-ring inline-flex items-center gap-1 self-start rounded-(--radius) text-sm font-medium text-(color:--muted-foreground) outline-none transition-colors duration-150 hover:text-(color:--foreground) hover:underline"
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      Serveurs
+    </Link>
+  );
+}

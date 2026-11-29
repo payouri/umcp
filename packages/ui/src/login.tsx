@@ -1,6 +1,7 @@
 import { ApiError, type Client, whoamiRoute } from '@umcp/contracts';
 import { type FormEvent, useState } from 'react';
 import { ResourceScope, useResource } from './action.tsx';
+import { Brand } from './brand.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import {
@@ -44,10 +45,11 @@ export function Login({
 
   const message = error ?? notice;
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-6">
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-6">
+      <Brand />
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl">umcp</CardTitle>
+          <CardTitle className="text-2xl">Connexion</CardTitle>
           <CardDescription>
             Collez un Jeton du Gateway pour administrer les serveurs.
           </CardDescription>

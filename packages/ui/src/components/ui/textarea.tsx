@@ -18,7 +18,7 @@ function Textarea({
       data-pending={pending ? '' : undefined}
       onChange={blocked ? undefined : onChange}
       className={cn(
-        'min-h-20 w-full rounded-md border border-(color:--input) bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none placeholder:text-(color:--muted-foreground) focus-visible:ring-2 focus-visible:ring-(color:--ring) disabled:opacity-50 data-pending:opacity-50',
+        'min-h-20 w-full rounded-(--radius) border border-(color:--input) bg-transparent px-3 py-2 mono-inline leading-normal transition-colors duration-150 outline-none placeholder:text-(color:--muted-foreground) hover:border-(color:--muted-foreground) focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(color:--destructive) data-pending:opacity-50',
         className,
       )}
       {...props}

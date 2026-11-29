@@ -27,6 +27,7 @@ import {
   showForm,
   showJson,
 } from './editor-state.ts';
+import { errorProps, type FieldState } from './field-state.ts';
 
 const OPTION_LABELS = {
   startupTimeout: 'Délai de démarrage',
@@ -45,10 +46,16 @@ const SECRET_STATE_LABELS: Record<SecretState | 'absent', string> = {
 const under = (faults: readonly Fault[], path: string) =>
   faults.filter((f) => f.path === path || f.path.startsWith(`${path}.`));
 
-function FieldErrors({ faults }: { faults: readonly Fault[] }) {
+function FieldErrors({
+  faults,
+  id,
+}: {
+  faults: readonly Fault[];
+  id?: string;
+}) {
   if (faults.length === 0) return null;
   return (
-    <ul className="text-sm text-(color:--destructive)">
+    <ul id={id} className="text-sm text-(color:--destructive)">
       {faults.map((fault) => (
         <li key={`${fault.path}|${fault.message}`}>{fault.message}</li>
       ))}
@@ -65,17 +72,19 @@ function Field({
   label: string;
   hint?: string;
   faults: readonly Fault[];
-  children: (id: string) => React.ReactNode;
+  children: (id: string, field: FieldState) => React.ReactNode;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const field = errorProps(errorId, faults.length > 0);
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      {children(id)}
+      {children(id, field)}
       {hint !== undefined && (
         <p className="text-xs text-(color:--muted-foreground)">{hint}</p>
       )}
-      <FieldErrors faults={faults} />
+      <FieldErrors faults={faults} id={errorId} />
     </div>
   );
 }
@@ -125,14 +134,18 @@ function EnvTable({
               ? undefined
               : (secrets.get(line.reference) ?? 'absent');
           const lineFaults = under(faults, `env.${label}`);
+          const lineErrorId = `env-${line.id}-error`;
+          const lineField = errorProps(lineErrorId, lineFaults.length > 0);
           return (
             <li
               key={line.id}
-              className="flex flex-col gap-2 rounded-lg border p-3"
+              className="flex flex-col gap-2 rounded-(--radius-card) border p-3"
             >
               <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                 {line.key === undefined ? (
                   <Input
+                    {...lineField}
+                    className="mono-inline"
                     aria-label="Nom de la variable"
                     placeholder="NOM"
                     value={line.variable}
@@ -143,10 +156,14 @@ function EnvTable({
                     }
                   />
                 ) : (
-                  <span className="self-center font-mono text-sm">{label}</span>
+                  <span className="self-center mono-inline font-medium">
+                    {label}
+                  </span>
                 )}
                 <div className="flex items-center gap-2">
                   <Input
+                    {...lineField}
+                    className="mono-inline"
                     aria-label={`Valeur de ${label}`}
                     type={masked ? 'password' : 'text'}
                     autoComplete="off"
@@ -236,7 +253,7 @@ function EnvTable({
                   <Trash2 aria-hidden />
                 </Button>
               </div>
-              <FieldErrors faults={lineFaults} />
+              <FieldErrors faults={lineFaults} id={lineErrorId} />
             </li>
           );
         })}
@@ -303,9 +320,11 @@ export function EntryEditor({
   return (
     <div className="flex flex-col gap-5">
       <Field label="Nom" faults={under(faults, 'name')}>
-        {(id) => (
+        {(id, field) => (
           <Input
             id={id}
+            {...field}
+            className="mono-inline"
             value={state.name}
             readOnly={nameLocked}
             onChange={(e) => onChange({ ...state, name: e.target.value })}
@@ -331,13 +350,18 @@ export function EntryEditor({
             <>
               <Textarea
                 id={id}
+                {...errorProps(`${id}-error`, state.jsonError !== undefined)}
                 rows={12}
                 spellCheck={false}
                 value={state.jsonText}
                 onChange={(e) => onChange(editJson(state, e.target.value))}
               />
               {state.jsonError !== undefined && (
-                <p role="alert" className="text-sm text-(color:--destructive)">
+                <p
+                  id={`${id}-error`}
+                  role="alert"
+                  className="text-sm text-(color:--destructive)"
+                >
                   {state.jsonError}
                 </p>
               )}
@@ -347,9 +371,11 @@ export function EntryEditor({
       ) : (
         <>
           <Field label="Commande" faults={under(faults, 'command')}>
-            {(id) => (
+            {(id, field) => (
               <Input
                 id={id}
+                {...field}
+                className="mono-inline"
                 value={stringField(state.draft, 'command')}
                 onChange={(e) =>
                   onChange(setField(state, 'command', e.target.value))
@@ -362,9 +388,10 @@ export function EntryEditor({
             hint="Un argument par ligne."
             faults={under(faults, 'args')}
           >
-            {(id) => (
+            {(id, field) => (
               <Textarea
                 id={id}
+                {...field}
                 rows={4}
                 spellCheck={false}
                 value={args}
@@ -383,9 +410,11 @@ export function EntryEditor({
               }
               faults={under(faults, option.key)}
             >
-              {(id) => (
+              {(id, field) => (
                 <Input
                   id={id}
+                  {...field}
+                  className="mono-inline"
                   placeholder={option.default ?? ''}
                   value={stringField(state.draft, option.key)}
                   onChange={(e) =>

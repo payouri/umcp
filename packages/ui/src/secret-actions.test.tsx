@@ -336,6 +336,8 @@ test('a refused delete of an orphan Secret shows on its offer', async () => {
   await openSecrets(proxy.fetch);
 
   const offer = await offerOfEcho(started);
+  // The Secret's name is set in mono (design.md).
+  expect(offer.querySelector('span.mono-inline')?.textContent).toBe('echo/KEY');
 
   proxy.rules.fail = (request) =>
     isRequest(request, 'DELETE', '/api/secrets/echo%2FKEY');

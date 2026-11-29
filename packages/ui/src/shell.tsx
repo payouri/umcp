@@ -4,6 +4,7 @@ import { LogOut } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Toaster } from 'sonner';
 import { useInitialLoad } from './action.tsx';
+import { Brand } from './brand.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { GlobalBanner, useBannerState } from './global-banner.tsx';
@@ -34,32 +35,45 @@ export function Shell({
   const identity = useInitialLoad(whoami.isPending);
   const { state, seen, unreachable } = useBannerState(client);
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">umcp</h1>
-        <Nav />
-        <span
-          className="ml-auto text-sm text-(color:--muted-foreground)"
-          aria-busy={identity.busy}
-        >
-          {identity.busy
-            ? identity.spinner && <Spinner />
-            : whoami.data !== undefined && `Jeton ${whoami.data.name}`}
-        </span>
-        <Button variant="ghost" size="sm" onClick={onLogout}>
-          <LogOut aria-hidden />
-          Se déconnecter
-        </Button>
-      </header>
-      <GlobalBanner
-        state={state}
-        unseen={seen.unseen}
-        unreachable={unreachable}
-      />
-      <Toaster theme="system" />
-      {typeof children === 'function'
-        ? children({ state, seen, unreachable })
-        : children}
+    <div className="flex min-h-dvh flex-col">
+      <div className="header-rule">
+        <header className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 pt-3 md:flex-nowrap md:pt-0">
+          <h1 className="flex shrink-0 items-center">
+            <Brand to="/" />
+          </h1>
+          <Nav />
+          <div className="ml-auto flex items-center gap-3 py-2 md:order-last">
+            <span
+              className="text-[13px] text-(color:--muted-foreground)"
+              aria-busy={identity.busy}
+            >
+              {identity.busy
+                ? identity.spinner && <Spinner />
+                : whoami.data !== undefined && (
+                    <>
+                      Jeton{' '}
+                      <span className="font-mono">{whoami.data.name}</span>
+                    </>
+                  )}
+            </span>
+            <Button variant="ghost" size="sm" onClick={onLogout}>
+              <LogOut aria-hidden />
+              Se déconnecter
+            </Button>
+          </div>
+        </header>
+      </div>
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6">
+        <GlobalBanner
+          state={state}
+          unseen={seen.unseen}
+          unreachable={unreachable}
+        />
+        <Toaster theme="system" />
+        {typeof children === 'function'
+          ? children({ state, seen, unreachable })
+          : children}
+      </div>
     </div>
   );
 }

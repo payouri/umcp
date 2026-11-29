@@ -26,6 +26,7 @@ import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
 import { secretResource } from './resource-keys.ts';
 import { Shell } from './shell.tsx';
@@ -52,6 +53,8 @@ function NewSecretForm({ client }: { client: Client }) {
   const [failed, setFailed] = useState<string>();
   const resource = useResource(secretResource(name));
   const validName = SECRET_NAME_PATTERN.test(name);
+  // An empty field is not an error yet: the button stays off until a name is typed.
+  const nameInvalid = name !== '' && !validName;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -73,18 +76,30 @@ function NewSecretForm({ client }: { client: Client }) {
       <form
         onSubmit={submit}
         aria-label="Nouveau Secret"
-        className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4 md:flex-row md:items-end"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-end"
       >
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="new-secret-name">Nom du Secret</Label>
           <Input
             id="new-secret-name"
+            className="mono-inline"
+            {...errorProps('new-secret-name-error', nameInvalid)}
             autoComplete="off"
             spellCheck={false}
             placeholder="heroku/HEROKU_API_KEY"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
+          {nameInvalid && (
+            <p
+              id="new-secret-name-error"
+              role="alert"
+              className="text-sm text-(color:--destructive)"
+            >
+              Lettres, chiffres et _ . / -, en commençant par une lettre ou un
+              chiffre, 128 caractères au plus.
+            </p>
+          )}
         </div>
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="new-secret-value">Valeur</Label>
@@ -193,10 +208,12 @@ function SecretRow({
     <ResourceScope resource={resource}>
       <li
         id={secretRowId(secret.name)}
-        className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4 text-(color:--card-foreground)"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground)"
       >
         <div className="flex flex-wrap items-center gap-3">
-          <h3 className="min-w-0 truncate font-medium">{secret.name}</h3>
+          <h3 className="min-w-0 truncate mono-inline font-medium">
+            {secret.name}
+          </h3>
           <Badge variant={SECRET_STATE_VARIANTS[secret.state]}>
             {SECRET_STATE_LABELS[secret.state]}
           </Badge>
@@ -230,7 +247,11 @@ function SecretRow({
           </div>
           <div className="flex flex-col">
             <dt className="text-xs text-(color:--muted-foreground)">Entrées</dt>
-            <dd>
+            <dd
+              className={
+                secret.entries.length === 0 ? undefined : 'mono-inline'
+              }
+            >
               {secret.entries.length === 0 ? '—' : secret.entries.join(', ')}
             </dd>
           </div>
@@ -312,7 +333,7 @@ export function SecretsPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <h2 id="secrets-title" className="text-lg font-semibold">
+        <h2 id="secrets-title" className="text-xl font-semibold">
           Secrets
         </h2>
         <p className="text-sm text-(color:--muted-foreground)">

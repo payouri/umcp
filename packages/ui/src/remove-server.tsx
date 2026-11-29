@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type Client } from '@umcp/contracts';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
@@ -26,7 +26,16 @@ export function profilesTouched(
   };
 }
 
-const list = (names: readonly string[]) => names.join(', ');
+/** Profile names, in mono, comma-separated (design.md: « La règle de la mono »). */
+const list = (names: readonly string[]) =>
+  names.map((name, index) => (
+    <Fragment key={name}>
+      {index > 0 && ', '}
+      <span className="mono-inline">{name}</span>
+    </Fragment>
+  ));
+
+const mono = (name: string) => <span className="mono-inline">{name}</span>;
 
 /** « Retirer », with a confirmation that names the Profiles it changes (spec section 11.3). */
 export function RemoveServer({
@@ -76,7 +85,7 @@ export function RemoveServer({
         aria-label={`Retirer ${name}`}
         className="flex flex-col gap-3"
       >
-        <p className="font-medium">Retirer {name} de la Config ?</p>
+        <p className="font-medium">Retirer {mono(name)} de la Config ?</p>
         {load.spinner && (
           <div className="flex justify-center">
             <Spinner className="size-5" />
@@ -97,9 +106,11 @@ export function RemoveServer({
           ))}
         {!load.busy && emptied.length > 0 && (
           <p className="font-medium">
-            {emptied.length > 1
-              ? `Les Profils ${list(emptied)} deviendront vides.`
-              : `Le Profil ${list(emptied)} deviendra vide.`}
+            {emptied.length > 1 ? (
+              <>Les Profils {list(emptied)} deviendront vides.</>
+            ) : (
+              <>Le Profil {list(emptied)} deviendra vide.</>
+            )}
           </p>
         )}
         {failure !== undefined && (

@@ -40,10 +40,10 @@ function UpdateRow({
   };
 
   return (
-    <li className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4 text-(color:--card-foreground)">
+    <li className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground)">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
         <div className="flex min-w-0 flex-1 flex-col">
-          <h3 className="truncate font-medium">{update.package}</h3>
+          <h3 className="truncate mono-inline font-medium">{update.package}</h3>
           <p className="text-sm text-(color:--muted-foreground)">
             Suivie par {update.entries.join(', ')}
           </p>
@@ -96,7 +96,7 @@ export function UpdatesPanel({
   return (
     <section aria-labelledby="updates-title" className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
-        <h2 id="updates-title" className="text-lg font-semibold">
+        <h2 id="updates-title" className="text-xl font-semibold">
           Mises à jour des Versions par défaut
         </h2>
         <ResourceScope resource={checking}>

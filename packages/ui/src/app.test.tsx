@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -89,7 +89,7 @@ test('a refused Jeton stays on the login page and stores nothing', async () => {
 
 test('a good Jeton is checked by whoami, kept in localStorage, and no cookie is set', async () => {
   const { gateway } = await signIn();
-  await screen.findByText(`Jeton ${TOKEN_NAME}`);
+  await screen.findByText(TOKEN_NAME);
   expect(gateway.requests).toContain('GET /api/whoami');
   expect(localStorage.getItem('umcp.token')).toBe(TOKEN);
   expect(document.cookie).toBe('');
@@ -401,6 +401,35 @@ test('a failed Discovery and the last crash, with the end of stderr, are shown',
   expect(screen.getByRole('log').textContent).toContain('boom: out of memory');
 });
 
+test('the stderr tail has a Copier button that copies it, and the Jeton name is in mono', async () => {
+  const writeText = mock(async (_text: string) => {});
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    localStorage.setItem('umcp.token', TOKEN);
+    await open(
+      { bad: { command: 'crash-server' } },
+      { 'crash-server': crashingProgram, 'ping-server': pingProgram },
+    );
+    await waitFor(() =>
+      expect(document.getElementById('server-bad')).not.toBeNull(),
+    );
+    expect(screen.getByText(TOKEN_NAME).className).toContain('font-mono');
+    expect(screen.getByText('Jeton').className).not.toContain('font-mono');
+    fireEvent.click(row('bad').getByRole('link', { name: 'bad' }));
+    await screen.findByRole('log');
+    fireEvent.click(screen.getByRole('button', { name: /Copier/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0]?.[0]).toContain('boom: out of memory');
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(navigator, 'clipboard');
+    else Object.defineProperty(navigator, 'clipboard', original);
+  }
+});
+
 test('a crash that wrote nothing on stderr does not claim a restart', async () => {
   localStorage.setItem('umcp.token', TOKEN);
   await open(
@@ -463,12 +492,18 @@ test('Retirer lists the Profiles it touches, warns of an empty one, and removes 
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
   const dialog = await screen.findByRole('alertdialog');
   await waitFor(() =>
-    expect(
-      within(dialog).getByText(/Profils touchés : duo, solo/),
-    ).toBeDefined(),
+    expect(dialog.textContent).toContain(
+      'Profils touchés : duo, solo. Le serveur en sera retiré.',
+    ),
   );
+  expect(dialog.textContent).toContain('Le Profil solo deviendra vide.');
+  // Names of entries and Profiles are set in mono (design.md).
+  // solo is listed as touched and as emptied: two mono spans.
   expect(
-    within(dialog).getByText('Le Profil solo deviendra vide.'),
+    within(dialog).getAllByText('solo', { selector: 'span.mono-inline' }),
+  ).toHaveLength(2);
+  expect(
+    within(dialog).getByText('echo', { selector: 'span.mono-inline' }),
   ).toBeDefined();
 
   fireEvent.click(

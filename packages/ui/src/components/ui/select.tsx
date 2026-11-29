@@ -31,7 +31,7 @@ function Select({
         data-pending={pending ? '' : undefined}
         aria-disabled={blocked ? true : undefined}
         className={cn(
-          'h-9 w-full rounded-md border border-(color:--input) bg-transparent px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-(color:--ring) disabled:cursor-not-allowed disabled:opacity-50',
+          'h-(--control-height) w-full rounded-(--radius) border border-(color:--input) bg-transparent px-3 text-sm transition-colors duration-150 outline-none hover:border-(color:--muted-foreground) focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(color:--destructive)',
           'data-pending:opacity-50',
           className,
         )}

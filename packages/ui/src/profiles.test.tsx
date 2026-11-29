@@ -213,3 +213,15 @@ test('instructions are written, and the assembled text comes back in one click',
     ),
   );
 }, 15_000);
+
+test('the identifiers of the Profiles section all share the 13px mono size', async () => {
+  const source = await readFile(
+    join(import.meta.dir, 'profiles-section.tsx'),
+    'utf8',
+  );
+  expect(source).toContain('mono-inline');
+  const small = [...source.matchAll(/font-mono (text-\S+)/g)].filter(
+    (match) => match[1] === 'text-xs' || match[1] === 'text-sm',
+  );
+  expect(small).toEqual([]);
+});

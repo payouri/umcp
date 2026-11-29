@@ -13,6 +13,7 @@ Gateway MCP local : un seul process lance les serveurs MCP partageables et les e
 
 - Lancer la porte de fin (section « Avant de dire fini ») avant de dire qu'une tâche est finie.
 - Garder le diff au périmètre de l'issue (`CODING_STANDARDS.md`, section 1).
+- Pour toute tâche qui change le rendu de `packages/ui` (mise en page, composants, styles, textes affichés), passer par le skill `impeccable` en mode `craft` (`/impeccable craft`). Sans ce skill, lire au moins `packages/ui/PRODUCT.md` et `packages/ui/DESIGN.md` avant d'écrire la première ligne.
 
 **Demander d'abord**
 

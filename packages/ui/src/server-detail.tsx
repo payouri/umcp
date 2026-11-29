@@ -5,10 +5,12 @@ import type {
   RuntimeError,
   StateServer,
 } from '@umcp/contracts';
-import { ArrowLeft } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Link, useLocation } from 'wouter';
+import { toast } from 'sonner';
+import { useLocation } from 'wouter';
 import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
+import { BackLink } from './back-link.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
@@ -20,7 +22,7 @@ import {
 } from './components/ui/card.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ago, duration } from './format.ts';
-import { LEVEL_LABELS, STATE_LABELS } from './labels.ts';
+import { LEVEL_LABELS, STATE_LABELS, STATE_VARIANTS } from './labels.ts';
 import { problemText } from './problems-banner.tsx';
 import { RemoveServer } from './remove-server.tsx';
 import { serverResource } from './resource-keys.ts';
@@ -42,7 +44,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
+        <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">{children}</CardContent>
     </Card>
@@ -84,7 +86,11 @@ function SnapshotSection({
           <ul className="flex flex-wrap gap-1.5">
             {snapshot.tools.map((tool) => (
               <li key={tool.name}>
-                <Badge variant="secondary" title={tool.description}>
+                <Badge
+                  variant="neutral"
+                  className="font-mono"
+                  title={tool.description}
+                >
                   {tool.name}
                 </Badge>
               </li>
@@ -93,6 +99,30 @@ function SnapshotSection({
         </>
       )}
     </Section>
+  );
+}
+
+function CopyStderr({ text }: { text: string }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Fin de stderr copiée.');
+    } catch {
+      toast.error('Impossible de copier.');
+    }
+  };
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="absolute top-2 right-2"
+      aria-label="Copier la fin de stderr"
+      onClick={() => void copy()}
+    >
+      <Copy aria-hidden />
+      Copier
+    </Button>
   );
 }
 
@@ -125,13 +155,16 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
             : 'Pas de sortie d’erreur gardée : le serveur a redémarré depuis.',
         )
       ) : (
-        <pre
-          role="log"
-          aria-label="Fin de stderr"
-          className="max-h-64 overflow-auto rounded-md bg-(color:--muted) p-3 text-xs"
-        >
-          {crash.stderr_tail.join('\n')}
-        </pre>
+        <div className="relative">
+          <pre
+            role="log"
+            aria-label="Fin de stderr"
+            className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 pr-24 mono-inline leading-normal break-words whitespace-pre-wrap"
+          >
+            {crash.stderr_tail.join('\n')}
+          </pre>
+          <CopyStderr text={crash.stderr_tail.join('\n')} />
+        </div>
       )}
     </Section>
   );
@@ -196,9 +229,9 @@ function CallsSection({ server }: { server: StateServer }) {
           >
             <span>
               <span className="text-(color:--muted-foreground)">Jeton </span>
-              {call.token ?? 'inconnu'}
+              <span className="mono-inline">{call.token ?? 'inconnu'}</span>
             </span>
-            <span className="font-medium">{call.tool}</span>
+            <span className="mono-inline font-medium">{call.tool}</span>
             <span className="ml-auto tabular-nums">
               {duration(call.elapsed_ms)}
             </span>
@@ -246,20 +279,10 @@ export function ServerDetail({
   });
 
   const now = Date.now();
-  const back = (
-    <Link
-      href="/"
-      className="inline-flex items-center gap-1 text-sm text-(color:--muted-foreground) hover:underline"
-    >
-      <ArrowLeft className="size-4" aria-hidden />
-      Serveurs
-    </Link>
-  );
-
   if (load.busy) {
     return (
       <div className="flex flex-col gap-3">
-        {back}
+        <BackLink />
         <div aria-busy="true" className="flex justify-center py-8">
           {load.spinner && <Spinner className="size-6" />}
         </div>
@@ -270,7 +293,7 @@ export function ServerDetail({
   if (server === undefined) {
     return (
       <div className="flex flex-col gap-3">
-        {back}
+        <BackLink />
         {loaded && <p>Aucun serveur ne s’appelle {name}.</p>}
       </div>
     );
@@ -278,11 +301,13 @@ export function ServerDetail({
 
   return (
     <div className="flex flex-col gap-4">
-      {back}
+      <BackLink />
       <ResourceScope resource={resource}>
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold">{name}</h2>
-          <Badge variant="outline">{STATE_LABELS[server.state]}</Badge>
+          <h2 className="font-mono text-xl font-semibold break-all">{name}</h2>
+          <Badge variant={STATE_VARIANTS[server.state]}>
+            {STATE_LABELS[server.state]}
+          </Badge>
           <Button
             variant="outline"
             size="sm"

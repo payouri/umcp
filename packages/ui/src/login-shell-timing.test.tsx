@@ -133,6 +133,6 @@ test('the shell shows no empty identity slot while whoami loads, only a delayed 
   gate.release();
   await new Promise((resolve) => setTimeout(resolve, 50));
   act(() => clock.advance(clock.minDuration));
-  await screen.findByText(`Jeton ${TOKEN_NAME}`);
+  await screen.findByText(TOKEN_NAME);
   expect(slot()?.getAttribute('aria-busy')).toBe('false');
 });

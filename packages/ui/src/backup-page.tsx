@@ -20,6 +20,7 @@ import { Button } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Radio } from './components/ui/radio.tsx';
+import { errorProps } from './field-state.ts';
 import { Shell } from './shell.tsx';
 
 const failureText = (error: unknown, fallback: string) =>
@@ -78,13 +79,14 @@ function ExportForm({ client }: { client: Client }) {
       <form
         onSubmit={submit}
         aria-label="Export des Secrets"
-        className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
         <h3 className="font-medium">Exporter les Secrets</h3>
         <p className="text-sm text-(color:--muted-foreground)">
-          Le fichier .age contient les noms et les valeurs de tous les Secrets,
-          chiffrés par la phrase de passe. Il se relit avec age -d, sans le
-          Gateway. Sans cette phrase, il ne s’ouvre plus.
+          Le fichier <code>.age</code> contient les noms et les valeurs de tous
+          les Secrets, chiffrés par la phrase de passe. Il se relit avec{' '}
+          <code>age -d</code>, sans le Gateway. Sans cette phrase, il ne s’ouvre
+          plus.
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="flex flex-col gap-2">
@@ -105,14 +107,18 @@ function ExportForm({ client }: { client: Client }) {
               id="export-passphrase-again"
               type="password"
               autoComplete="new-password"
-              aria-invalid={mismatch}
+              {...errorProps('export-mismatch', mismatch)}
               value={again}
               onChange={(event) => setAgain(event.target.value)}
             />
           </div>
         </div>
         {mismatch && (
-          <p role="alert" className="text-sm text-(color:--destructive)">
+          <p
+            id="export-mismatch"
+            role="alert"
+            className="text-sm text-(color:--destructive)"
+          >
             Les deux phrases de passe ne sont pas identiques.
           </p>
         )}
@@ -150,9 +156,11 @@ function Inspection({
       {inspection.secrets.map(({ name, conflict }) => (
         <li
           key={name}
-          className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2"
+          className="flex flex-wrap items-center gap-3 rounded-(--radius-card) border px-3 py-2"
         >
-          <span className="min-w-0 truncate font-medium">{name}</span>
+          <span className="min-w-0 truncate mono-inline font-medium">
+            {name}
+          </span>
           {conflict ? (
             <>
               <Badge variant="warning">Existe déjà</Badge>
@@ -249,7 +257,7 @@ function RestoreForm({ client }: { client: Client }) {
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4">
+    <div className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4">
       <h3 className="font-medium">Restaurer des Secrets</h3>
       <p className="text-sm text-(color:--muted-foreground)">
         D’abord le fichier est lu et ses noms s’affichent, sans valeur. Rien
@@ -362,7 +370,7 @@ export function BackupPage({
   return (
     <Shell client={client} onLogout={onLogout}>
       <section aria-labelledby="backup-title" className="flex flex-col gap-3">
-        <h2 id="backup-title" className="text-lg font-semibold">
+        <h2 id="backup-title" className="text-xl font-semibold">
           Sauvegarde
         </h2>
         <p className="text-sm text-(color:--muted-foreground)">

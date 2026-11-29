@@ -1,22 +1,36 @@
-import { Link, useRoute } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { cn } from './lib/utils.ts';
 
 const ITEMS = [
-  { href: '/', label: 'Serveurs' },
-  { href: '/secrets', label: 'Secrets' },
-  { href: '/tokens', label: 'Jetons' },
-  { href: '/backup', label: 'Sauvegarde' },
+  { href: '/', label: 'Serveurs', prefixes: ['/servers', '/add'] },
+  { href: '/secrets', label: 'Secrets', prefixes: [] },
+  { href: '/tokens', label: 'Jetons', prefixes: [] },
+  { href: '/backup', label: 'Sauvegarde', prefixes: [] },
 ] as const;
 
-function NavLink({ href, label }: { href: string; label: string }) {
-  const [active] = useRoute(href);
+const within = (location: string, base: string) =>
+  location === base || location.startsWith(`${base}/`);
+
+function NavLink({
+  href,
+  label,
+  prefixes,
+}: {
+  href: string;
+  label: string;
+  prefixes: readonly string[];
+}) {
+  const [location] = useLocation();
+  const active =
+    location === href || prefixes.some((prefix) => within(location, prefix));
   return (
     <Link
       href={href}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'rounded-md px-3 py-1.5 text-sm font-medium hover:bg-(color:--accent)',
-        active && 'bg-(color:--accent) text-(color:--accent-foreground)',
+        'focus-ring relative md:-mb-px flex h-11 items-center rounded-(--radius) px-3 text-sm font-medium text-(color:--muted-foreground) outline-none transition-colors duration-150 hover:bg-(color:--accent) hover:text-(color:--foreground)',
+        active &&
+          "text-(color:--foreground) after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-(color:--primary) after:shadow-[0_0_calc(8px*var(--halo))_var(--primary)] after:content-['']",
       )}
     >
       {label}
@@ -26,7 +40,10 @@ function NavLink({ href, label }: { href: string; label: string }) {
 
 export function Nav() {
   return (
-    <nav aria-label="Écrans" className="flex gap-1">
+    <nav
+      aria-label="Écrans"
+      className="order-last -mx-1 flex w-full gap-1 overflow-x-auto md:order-none md:mx-0 md:w-auto md:overflow-visible"
+    >
       {ITEMS.map((item) => (
         <NavLink key={item.href} {...item} />
       ))}

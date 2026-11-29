@@ -1,0 +1,986 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T10:21:14+00:00",
+  "title": "Design System: umcp",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Fond de page",
+        "canonical": "oklch(0.155 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "foreground",
+        "canonical": "oklch(0.95 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Carte",
+        "canonical": "oklch(0.195 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "card-foreground": {
+        "role": "neutral",
+        "displayName": "card-foreground",
+        "canonical": "oklch(0.95 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Magenta de marque",
+        "canonical": "oklch(0.74 0.25 345)",
+        "tonalRamp": [
+          "oklch(0.150 0.166 345)",
+          "oklch(0.264 0.250 345)",
+          "oklch(0.379 0.250 345)",
+          "oklch(0.493 0.250 345)",
+          "oklch(0.607 0.250 345)",
+          "oklch(0.721 0.250 345)",
+          "oklch(0.836 0.178 345)",
+          "oklch(0.950 0.062 345)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "neutral",
+        "displayName": "primary-foreground",
+        "canonical": "oklch(0.16 0.04 345)",
+        "tonalRamp": [
+          "oklch(0.150 0.038 345)",
+          "oklch(0.264 0.040 345)",
+          "oklch(0.379 0.040 345)",
+          "oklch(0.493 0.040 345)",
+          "oklch(0.607 0.040 345)",
+          "oklch(0.721 0.040 345)",
+          "oklch(0.836 0.040 345)",
+          "oklch(0.950 0.014 345)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "secondary",
+        "canonical": "oklch(0.235 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "secondary-foreground": {
+        "role": "neutral",
+        "displayName": "secondary-foreground",
+        "canonical": "oklch(0.95 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "muted",
+        "canonical": "oklch(0.235 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "muted-foreground",
+        "canonical": "oklch(0.72 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "accent": {
+        "role": "neutral",
+        "displayName": "accent",
+        "canonical": "oklch(0.235 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "accent-foreground": {
+        "role": "neutral",
+        "displayName": "accent-foreground",
+        "canonical": "oklch(0.95 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "destructive": {
+        "role": "error",
+        "displayName": "Vermillon",
+        "canonical": "oklch(0.72 0.19 32)",
+        "tonalRamp": [
+          "oklch(0.150 0.120 32)",
+          "oklch(0.264 0.183 32)",
+          "oklch(0.379 0.190 32)",
+          "oklch(0.493 0.190 32)",
+          "oklch(0.607 0.190 32)",
+          "oklch(0.721 0.189 32)",
+          "oklch(0.836 0.129 32)",
+          "oklch(0.950 0.045 32)"
+        ]
+      },
+      "destructive-foreground": {
+        "role": "neutral",
+        "displayName": "destructive-foreground",
+        "canonical": "oklch(0.17 0.03 32)",
+        "tonalRamp": [
+          "oklch(0.150 0.027 32)",
+          "oklch(0.264 0.030 32)",
+          "oklch(0.379 0.030 32)",
+          "oklch(0.493 0.030 32)",
+          "oklch(0.607 0.030 32)",
+          "oklch(0.721 0.030 32)",
+          "oklch(0.836 0.029 32)",
+          "oklch(0.950 0.010 32)"
+        ]
+      },
+      "success": {
+        "role": "success",
+        "displayName": "Vert lancé",
+        "canonical": "oklch(0.85 0.19 150)",
+        "tonalRamp": [
+          "oklch(0.150 0.190 150)",
+          "oklch(0.264 0.190 150)",
+          "oklch(0.379 0.190 150)",
+          "oklch(0.493 0.190 150)",
+          "oklch(0.607 0.190 150)",
+          "oklch(0.721 0.190 150)",
+          "oklch(0.836 0.190 150)",
+          "oklch(0.950 0.071 150)"
+        ]
+      },
+      "warning": {
+        "role": "warning",
+        "displayName": "Ambre",
+        "canonical": "oklch(0.86 0.16 85)",
+        "tonalRamp": [
+          "oklch(0.150 0.160 85)",
+          "oklch(0.264 0.160 85)",
+          "oklch(0.379 0.160 85)",
+          "oklch(0.493 0.160 85)",
+          "oklch(0.607 0.160 85)",
+          "oklch(0.721 0.160 85)",
+          "oklch(0.836 0.160 85)",
+          "oklch(0.950 0.063 85)"
+        ]
+      },
+      "warning-foreground": {
+        "role": "warning",
+        "displayName": "warning-foreground",
+        "canonical": "oklch(0.86 0.16 85)",
+        "tonalRamp": [
+          "oklch(0.150 0.160 85)",
+          "oklch(0.264 0.160 85)",
+          "oklch(0.379 0.160 85)",
+          "oklch(0.493 0.160 85)",
+          "oklch(0.607 0.160 85)",
+          "oklch(0.721 0.160 85)",
+          "oklch(0.836 0.160 85)",
+          "oklch(0.950 0.063 85)"
+        ]
+      },
+      "idle": {
+        "role": "neutral",
+        "displayName": "Gris éteint",
+        "canonical": "oklch(0.66 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Séparateur",
+        "canonical": "oklch(0.3 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Bordure de contrôle",
+        "canonical": "oklch(0.54 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "ring": {
+        "role": "primary",
+        "displayName": "ring",
+        "canonical": "oklch(0.74 0.25 345)",
+        "tonalRamp": [
+          "oklch(0.150 0.166 345)",
+          "oklch(0.264 0.250 345)",
+          "oklch(0.379 0.250 345)",
+          "oklch(0.493 0.250 345)",
+          "oklch(0.607 0.250 345)",
+          "oklch(0.721 0.250 345)",
+          "oklch(0.836 0.178 345)",
+          "oklch(0.950 0.062 345)"
+        ]
+      },
+      "overlay": {
+        "role": "neutral",
+        "displayName": "Voile",
+        "canonical": "oklch(0.08 0 0 / 0.7)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "led-success": {
+        "role": "success",
+        "displayName": "led-success",
+        "canonical": "oklch(0.85 0.19 150)",
+        "tonalRamp": [
+          "oklch(0.150 0.190 150)",
+          "oklch(0.264 0.190 150)",
+          "oklch(0.379 0.190 150)",
+          "oklch(0.493 0.190 150)",
+          "oklch(0.607 0.190 150)",
+          "oklch(0.721 0.190 150)",
+          "oklch(0.836 0.190 150)",
+          "oklch(0.950 0.071 150)"
+        ]
+      },
+      "led-warning": {
+        "role": "warning",
+        "displayName": "led-warning",
+        "canonical": "oklch(0.86 0.16 85)",
+        "tonalRamp": [
+          "oklch(0.150 0.160 85)",
+          "oklch(0.264 0.160 85)",
+          "oklch(0.379 0.160 85)",
+          "oklch(0.493 0.160 85)",
+          "oklch(0.607 0.160 85)",
+          "oklch(0.721 0.160 85)",
+          "oklch(0.836 0.160 85)",
+          "oklch(0.950 0.063 85)"
+        ]
+      },
+      "led-destructive": {
+        "role": "error",
+        "displayName": "led-destructive",
+        "canonical": "oklch(0.72 0.19 32)",
+        "tonalRamp": [
+          "oklch(0.150 0.120 32)",
+          "oklch(0.264 0.183 32)",
+          "oklch(0.379 0.190 32)",
+          "oklch(0.493 0.190 32)",
+          "oklch(0.607 0.190 32)",
+          "oklch(0.721 0.189 32)",
+          "oklch(0.836 0.129 32)",
+          "oklch(0.950 0.045 32)"
+        ]
+      },
+      "led-idle": {
+        "role": "neutral",
+        "displayName": "led-idle",
+        "canonical": "oklch(0.66 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "background-light": {
+        "role": "neutral",
+        "displayName": "Fond de page (clair)",
+        "canonical": "oklch(0.975 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "foreground-light": {
+        "role": "neutral",
+        "displayName": "foreground (clair)",
+        "canonical": "oklch(0.2 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "card-light": {
+        "role": "neutral",
+        "displayName": "Carte (clair)",
+        "canonical": "oklch(0.995 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "card-foreground-light": {
+        "role": "neutral",
+        "displayName": "card-foreground (clair)",
+        "canonical": "oklch(0.2 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "primary-light": {
+        "role": "primary",
+        "displayName": "Magenta de marque (clair)",
+        "canonical": "oklch(0.5 0.22 348)",
+        "tonalRamp": [
+          "oklch(0.150 0.112 348)",
+          "oklch(0.264 0.171 348)",
+          "oklch(0.379 0.207 348)",
+          "oklch(0.493 0.220 348)",
+          "oklch(0.607 0.210 348)",
+          "oklch(0.721 0.177 348)",
+          "oklch(0.836 0.121 348)",
+          "oklch(0.950 0.042 348)"
+        ]
+      },
+      "primary-foreground-light": {
+        "role": "neutral",
+        "displayName": "primary-foreground (clair)",
+        "canonical": "oklch(0.99 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "secondary-light": {
+        "role": "neutral",
+        "displayName": "secondary (clair)",
+        "canonical": "oklch(0.955 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "secondary-foreground-light": {
+        "role": "neutral",
+        "displayName": "secondary-foreground (clair)",
+        "canonical": "oklch(0.2 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "muted-light": {
+        "role": "neutral",
+        "displayName": "muted (clair)",
+        "canonical": "oklch(0.955 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "muted-foreground-light": {
+        "role": "neutral",
+        "displayName": "muted-foreground (clair)",
+        "canonical": "oklch(0.45 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "accent-light": {
+        "role": "neutral",
+        "displayName": "accent (clair)",
+        "canonical": "oklch(0.955 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "accent-foreground-light": {
+        "role": "neutral",
+        "displayName": "accent-foreground (clair)",
+        "canonical": "oklch(0.2 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "destructive-light": {
+        "role": "error",
+        "displayName": "Vermillon (clair)",
+        "canonical": "oklch(0.53 0.19 32)",
+        "tonalRamp": [
+          "oklch(0.150 0.097 32)",
+          "oklch(0.264 0.148 32)",
+          "oklch(0.379 0.179 32)",
+          "oklch(0.493 0.190 32)",
+          "oklch(0.607 0.182 32)",
+          "oklch(0.721 0.153 32)",
+          "oklch(0.836 0.105 32)",
+          "oklch(0.950 0.036 32)"
+        ]
+      },
+      "destructive-foreground-light": {
+        "role": "neutral",
+        "displayName": "destructive-foreground (clair)",
+        "canonical": "oklch(0.99 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "success-light": {
+        "role": "success",
+        "displayName": "Vert lancé (clair)",
+        "canonical": "oklch(0.47 0.13 152)",
+        "tonalRamp": [
+          "oklch(0.150 0.067 152)",
+          "oklch(0.264 0.101 152)",
+          "oklch(0.379 0.123 152)",
+          "oklch(0.493 0.130 152)",
+          "oklch(0.607 0.124 152)",
+          "oklch(0.721 0.105 152)",
+          "oklch(0.836 0.072 152)",
+          "oklch(0.950 0.025 152)"
+        ]
+      },
+      "warning-light": {
+        "role": "warning",
+        "displayName": "Ambre (clair)",
+        "canonical": "oklch(0.66 0.15 68)",
+        "tonalRamp": [
+          "oklch(0.150 0.085 68)",
+          "oklch(0.264 0.130 68)",
+          "oklch(0.379 0.150 68)",
+          "oklch(0.493 0.150 68)",
+          "oklch(0.607 0.150 68)",
+          "oklch(0.721 0.134 68)",
+          "oklch(0.836 0.092 68)",
+          "oklch(0.950 0.032 68)"
+        ]
+      },
+      "warning-foreground-light": {
+        "role": "warning",
+        "displayName": "warning-foreground (clair)",
+        "canonical": "oklch(0.5 0.11 70)",
+        "tonalRamp": [
+          "oklch(0.150 0.056 70)",
+          "oklch(0.264 0.086 70)",
+          "oklch(0.379 0.104 70)",
+          "oklch(0.493 0.110 70)",
+          "oklch(0.607 0.105 70)",
+          "oklch(0.721 0.088 70)",
+          "oklch(0.836 0.060 70)",
+          "oklch(0.950 0.021 70)"
+        ]
+      },
+      "idle-light": {
+        "role": "neutral",
+        "displayName": "Gris éteint (clair)",
+        "canonical": "oklch(0.52 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "border-light": {
+        "role": "neutral",
+        "displayName": "Séparateur (clair)",
+        "canonical": "oklch(0.89 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "input-light": {
+        "role": "neutral",
+        "displayName": "Bordure de contrôle (clair)",
+        "canonical": "oklch(0.6 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "ring-light": {
+        "role": "primary",
+        "displayName": "ring (clair)",
+        "canonical": "oklch(0.5 0.22 348)",
+        "tonalRamp": [
+          "oklch(0.150 0.112 348)",
+          "oklch(0.264 0.171 348)",
+          "oklch(0.379 0.207 348)",
+          "oklch(0.493 0.220 348)",
+          "oklch(0.607 0.210 348)",
+          "oklch(0.721 0.177 348)",
+          "oklch(0.836 0.121 348)",
+          "oklch(0.950 0.042 348)"
+        ]
+      },
+      "overlay-light": {
+        "role": "neutral",
+        "displayName": "Voile (clair)",
+        "canonical": "oklch(0.2 0 0 / 0.45)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      },
+      "led-success-light": {
+        "role": "success",
+        "displayName": "led-success (clair)",
+        "canonical": "oklch(0.6 0.17 150)",
+        "tonalRamp": [
+          "oklch(0.150 0.090 150)",
+          "oklch(0.264 0.138 150)",
+          "oklch(0.379 0.167 150)",
+          "oklch(0.493 0.170 150)",
+          "oklch(0.607 0.169 150)",
+          "oklch(0.721 0.142 150)",
+          "oklch(0.836 0.097 150)",
+          "oklch(0.950 0.034 150)"
+        ]
+      },
+      "led-warning-light": {
+        "role": "warning",
+        "displayName": "led-warning (clair)",
+        "canonical": "oklch(0.66 0.15 68)",
+        "tonalRamp": [
+          "oklch(0.150 0.085 68)",
+          "oklch(0.264 0.130 68)",
+          "oklch(0.379 0.150 68)",
+          "oklch(0.493 0.150 68)",
+          "oklch(0.607 0.150 68)",
+          "oklch(0.721 0.134 68)",
+          "oklch(0.836 0.092 68)",
+          "oklch(0.950 0.032 68)"
+        ]
+      },
+      "led-destructive-light": {
+        "role": "error",
+        "displayName": "led-destructive (clair)",
+        "canonical": "oklch(0.63 0.2 32)",
+        "tonalRamp": [
+          "oklch(0.150 0.109 32)",
+          "oklch(0.264 0.167 32)",
+          "oklch(0.379 0.200 32)",
+          "oklch(0.493 0.200 32)",
+          "oklch(0.607 0.200 32)",
+          "oklch(0.721 0.172 32)",
+          "oklch(0.836 0.118 32)",
+          "oklch(0.950 0.041 32)"
+        ]
+      },
+      "led-idle-light": {
+        "role": "neutral",
+        "displayName": "led-idle (clair)",
+        "canonical": "oklch(0.6 0 0)",
+        "tonalRamp": [
+          "oklch(0.150 0.000 0)",
+          "oklch(0.264 0.000 0)",
+          "oklch(0.379 0.000 0)",
+          "oklch(0.493 0.000 0)",
+          "oklch(0.607 0.000 0)",
+          "oklch(0.721 0.000 0)",
+          "oklch(0.836 0.000 0)",
+          "oklch(0.950 0.000 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "caption": {
+        "displayName": "Légende",
+        "purpose": "En-têtes de colonnes, aides sous les champs, badges."
+      },
+      "body": {
+        "displayName": "Texte",
+        "purpose": "Texte courant, contrôles, onglets."
+      },
+      "label": {
+        "displayName": "Libellé",
+        "purpose": "Boutons, onglets, libellés."
+      },
+      "card-title": {
+        "displayName": "Titre de carte",
+        "purpose": "Titres de carte et de dialogue."
+      },
+      "page-title": {
+        "displayName": "Titre de page",
+        "purpose": "Titre d'un écran, nom d'un serveur sur son détail (en mono)."
+      },
+      "rare-title": {
+        "displayName": "Titre rare",
+        "purpose": "Écran de connexion, états vides."
+      },
+      "mono-inline": {
+        "displayName": "Mono en ligne",
+        "purpose": "Valeur technique au fil du texte."
+      },
+      "mono-block": {
+        "displayName": "Mono en bloc",
+        "purpose": "stderr, commandes."
+      }
+    },
+    "shadows": [
+      {
+        "name": "halo-led",
+        "value": "0 0 calc(3px * var(--halo)) var(--c), 0 0 calc(10px * var(--halo)) color-mix(in oklab, var(--c) 70%, transparent)",
+        "purpose": "Témoin d'état, sombre seulement."
+      },
+      {
+        "name": "halo-focus",
+        "value": "0 0 calc(10px * var(--halo)) color-mix(in oklab, var(--ring) 60%, transparent)",
+        "purpose": "Anneau de focus."
+      },
+      {
+        "name": "halo-tab-active",
+        "value": "0 0 calc(8px * var(--halo)) var(--primary)",
+        "purpose": "Soulignement de l'onglet actif."
+      },
+      {
+        "name": "halo-header",
+        "value": "0 calc(6px * var(--halo)) calc(14px * var(--halo)) calc(-10px * var(--halo)) var(--primary)",
+        "purpose": "Trait sous l'en-tête."
+      },
+      {
+        "name": "halo-failed",
+        "value": "0 0 calc(18px * var(--halo)) calc(-6px * var(--halo)) var(--destructive)",
+        "purpose": "Cadre d'un élément en échec."
+      },
+      {
+        "name": "elevation-light",
+        "value": "0 1px 2px oklch(0.2 0 0 / 0.06), 0 8px 24px -8px oklch(0.2 0 0 / 0.18)",
+        "purpose": "Dialogue et toast, thème clair seulement."
+      }
+    ],
+    "motion": [
+      {
+        "name": "color-transition",
+        "value": "120ms à 150ms",
+        "purpose": "Transitions de couleur. Les seules animations sont pending-pulse et pending-bar (spec §11.6)."
+      }
+    ],
+    "halo": {
+      "dark": 1,
+      "light": 0,
+      "purpose": "Multiplicateur --halo : 0 en clair éteint tous les halos."
+    }
+  },
+  "components": [
+    {
+      "name": "Bouton principal",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Une seule action principale par zone.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Ajouter un serveur</button>",
+      "css": ".ds-btn{height:34px;padding:0 12px;border-radius:2px;font:500 14px/1.45 'Spline Sans',system-ui,sans-serif;border:1px solid transparent;cursor:pointer;transition:background-color 140ms,color 140ms}.ds-btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px;box-shadow:0 0 calc(10px * var(--halo,1)) color-mix(in oklab,var(--ring) 60%,transparent)}.ds-btn-primary{background:var(--primary);color:var(--primary-foreground)}.ds-btn-primary:hover{background:color-mix(in oklab,var(--primary) 88%,var(--foreground))}"
+    },
+    {
+      "name": "Bouton contour",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Action secondaire.",
+      "html": "<button class=\"ds-btn ds-btn-outline\">Relancer</button>",
+      "css": ".ds-btn{height:34px;padding:0 12px;border-radius:2px;font:500 14px/1.45 'Spline Sans',system-ui,sans-serif;cursor:pointer;transition:background-color 140ms}.ds-btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}.ds-btn-outline{background:transparent;color:var(--foreground);border:1px solid var(--input)}.ds-btn-outline:hover{background:var(--accent)}"
+    },
+    {
+      "name": "Bouton destructif",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Suppression, révocation.",
+      "html": "<button class=\"ds-btn ds-btn-destructive\">Révoquer</button>",
+      "css": ".ds-btn{height:34px;padding:0 12px;border-radius:2px;font:500 14px/1.45 'Spline Sans',system-ui,sans-serif;border:1px solid transparent;cursor:pointer}.ds-btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}.ds-btn-destructive{background:var(--destructive);color:var(--destructive-foreground)}"
+    },
+    {
+      "name": "Champ",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Valeur technique saisie en mono.",
+      "html": "<input class=\"ds-input\" value=\"@modelcontextprotocol/server-github\">",
+      "css": ".ds-input{height:34px;padding:0 10px;border-radius:2px;border:1px solid var(--input);background:transparent;color:var(--foreground);font:400 13px 'Spline Sans Mono',ui-monospace,monospace}.ds-input:focus-visible{outline:2px solid var(--ring);outline-offset:2px;box-shadow:0 0 calc(10px * var(--halo,1)) color-mix(in oklab,var(--ring) 60%,transparent)}.ds-input[aria-invalid=true]{border-color:var(--destructive)}"
+    },
+    {
+      "name": "Onglets",
+      "kind": "nav",
+      "refersTo": "nav-tab",
+      "description": "Navigation de la coquille, onglet actif souligné en magenta.",
+      "html": "<nav class=\"ds-tabs\"><a class=\"ds-tab\" aria-current=\"page\">Serveurs</a><a class=\"ds-tab\">Secrets</a><a class=\"ds-tab\">Jetons</a></nav>",
+      "css": ".ds-tabs{display:flex;gap:4px;border-bottom:1px solid var(--primary)}.ds-tab{padding:8px 12px;font:500 14px/1.45 'Spline Sans',system-ui,sans-serif;color:var(--muted-foreground);text-decoration:none;border-bottom:2px solid transparent;cursor:pointer}.ds-tab:hover{color:var(--foreground);background:var(--accent)}.ds-tab[aria-current=page]{color:var(--foreground);border-bottom-color:var(--primary);box-shadow:0 2px calc(8px * var(--halo,1)) -2px var(--primary)}"
+    },
+    {
+      "name": "Badge d'état",
+      "kind": "chip",
+      "refersTo": "status-badge",
+      "description": "Témoin de 8 px suivi du libellé.",
+      "html": "<span class=\"ds-badge\"><span class=\"ds-led\" style=\"--c:var(--led-destructive)\"></span>En échec</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid var(--border);border-radius:9999px;font:500 12px/1.4 'Spline Sans',system-ui,sans-serif;color:var(--foreground)}.ds-led{width:8px;height:8px;border-radius:9999px;background:var(--c);box-shadow:0 0 calc(3px * var(--halo,1)) var(--c),0 0 calc(10px * var(--halo,1)) color-mix(in oklab,var(--c) 70%,transparent)}"
+    },
+    {
+      "name": "Carte",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Surface de base, sans ombre en sombre.",
+      "html": "<section class=\"ds-card\"><h3>Instantané</h3><p>12 tools, 3 prompts</p></section>",
+      "css": ".ds-card{background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:3px;padding:16px;font:400 14px/1.45 'Spline Sans',system-ui,sans-serif}.ds-card h3{margin:0 0 8px;font:600 16px/1.25 'Spline Sans',system-ui,sans-serif}.ds-card p{margin:0;color:var(--muted-foreground)}"
+    },
+    {
+      "name": "Bloc stderr",
+      "kind": "custom",
+      "refersTo": "code-block",
+      "description": "Mono 13 px, retour à la ligne, bouton Copier.",
+      "html": "<pre class=\"ds-code\">npm error code ETARGET\nnpm error notarget No matching version found</pre>",
+      "css": ".ds-code{margin:0;padding:12px;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:3px;font:400 13px/1.5 'Spline Sans Mono',ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}"
+    }
+  ],
+  "narrative": {
+    "northStar": "L'instrument de précision",
+    "overview": "L'UI se lit comme un instrument de précision : des surfaces calmes et denses, et des points de lumière néon là où il se passe quelque chose. Le néon sert de témoin. Il signale un état, le focus, l'élément actif et l'action principale. Il ne sert de décoration qu'à un seul endroit, le trait sous l'en-tête.\n\nLe thème sombre est la référence et le thème clair en est dérivé. Les deux sont complets et passent l'AA.",
+    "keyCharacteristics": [
+      "neutres purs, sans teinte ; le magenta et les couleurs d'état sont les seules teintes de l'écran ;",
+      "coins presque droits (2 à 4 px) ;",
+      "densité d'outil : texte de base à 14 px, contrôles de 34 px ;",
+      "mono pour toute valeur technique ;",
+      "halo néon en sombre seulement, sur les témoins, le focus et l'élément actif."
+    ],
+    "rules": [
+      {
+        "name": "La règle du texte opaque",
+        "body": "Pas d'opacité sur du texte. Un texte atténué prend `--muted-foreground`, jamais `opacity-80` ou une couleur mélangée : c'est ce qui faisait tomber le suffixe du bandeau à 3,86:1 dans la V1. Le style désactivé (opacité 50 %) est le seul cas permis, parce que les contrôles désactivés sont exemptés.",
+        "section": "colors"
+      },
+      {
+        "name": "La règle du magenta",
+        "body": "Le magenta ne veut jamais dire « problème ». Le vermillon (teinte 32) porte l'échec et le destructif. Il a été choisi assez loin du magenta (teinte 345) pour qu'un bouton principal ne se lise pas comme une alerte.",
+        "section": "colors"
+      },
+      {
+        "name": "La règle de la mono",
+        "body": "Passent en mono les noms d'entrées, les Noms exposés, les paquets et leurs versions, les noms de Secrets et de Jetons, les variables d'env, les commandes, les chemins, le stderr. Le texte d'interface, les libellés et les messages restent en sans.",
+        "section": "typography"
+      },
+      {
+        "name": "La règle du halo",
+        "body": "Jamais de halo sur du texte, une carte ordinaire, un champ ou une ligne de liste.",
+        "section": "elevation"
+      },
+      {
+        "name": "La règle de la bordure néon",
+        "body": "La seule décoration permanente est le trait de 1 px en `--primary` sous l'en-tête de la coquille. Les dialogues ont aussi une bordure `--primary`. Un élément qui demande l'attention (le cadre d'un serveur en échec) prend une bordure de sa couleur d'état, pas de la marque. Aucune autre bordure néon.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** passer chaque couleur par un token de ce document.",
+      "**Do** donner à un état la même couleur sur tous les écrans, d'après le tableau « Un état, une couleur, partout ».",
+      "**Do** suivre chaque témoin de son libellé.",
+      "**Do** écrire toute valeur technique en Spline Sans Mono.",
+      "**Do** garder une seule action principale (`--primary`) par zone."
+    ],
+    "donts": [
+      "**Don't** reprendre le gris-bleu et les arrondis de shadcn par défaut.",
+      "**Don't** utiliser de dégradés, de verre dépoli, d'illustrations ni d'emojis.",
+      "**Don't** mettre de halo sur du texte ou sur une surface entière, qui donne tout de suite un air de jeu vidéo.",
+      "**Don't** coder une couleur en dur dans un composant.",
+      "**Don't** atténuer un texte par l'opacité.",
+      "**Don't** faire clignoter ou pulser un témoin."
+    ]
+  }
+}

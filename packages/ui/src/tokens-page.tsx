@@ -33,6 +33,7 @@ import { Select } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
 import { tokenResource } from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
@@ -88,7 +89,7 @@ function CreatedToken({
       <div className="flex flex-wrap items-center gap-2">
         <code
           data-testid="created-token"
-          className="min-w-0 flex-1 rounded-md border bg-(color:--background) px-3 py-1.5 text-sm break-all text-(color:--foreground)"
+          className="min-w-0 flex-1 rounded-(--radius) border bg-(color:--background) px-3 py-1.5 mono-inline break-all text-(color:--foreground)"
         >
           {token.value}
         </code>
@@ -121,6 +122,8 @@ function NewTokenForm({
   const [name, setName] = useState('');
   const [failure, setFailure] = useState<string>();
   const validName = SERVER_NAME_PATTERN.test(name);
+  // An empty field is not an error yet: the button stays off until a name is typed.
+  const nameInvalid = name !== '' && !validName;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -146,18 +149,30 @@ function NewTokenForm({
         <form
           onSubmit={submit}
           aria-label="Nouveau Jeton"
-          className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4 md:flex-row md:items-end"
+          className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-end"
         >
           <div className="flex flex-1 flex-col gap-2">
             <Label htmlFor="new-token-name">Nom du Jeton</Label>
             <Input
               id="new-token-name"
+              className="mono-inline"
+              {...errorProps('new-token-name-error', nameInvalid)}
               autoComplete="off"
               spellCheck={false}
               placeholder="agent-ci"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
+            {nameInvalid && (
+              <p
+                id="new-token-name-error"
+                role="alert"
+                className="text-sm text-(color:--destructive)"
+              >
+                Minuscules, chiffres et tirets, en commençant par une lettre ou
+                un chiffre, 32 caractères au plus.
+              </p>
+            )}
           </div>
           <Button type="submit" disabled={!validName} working>
             Créer un Jeton
@@ -208,10 +223,10 @@ function TokenRow({
 
   return (
     <ResourceScope resource={resource}>
-      <li className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4 text-(color:--card-foreground) md:flex-row md:items-center md:gap-6">
+      <li className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) md:flex-row md:items-center md:gap-6">
         <div className="flex min-w-0 items-center gap-3 md:w-64">
-          <h3 className="truncate font-medium">{token.name}</h3>
-          {own && <Badge variant="secondary">Utilisé par cette UI</Badge>}
+          <h3 className="truncate mono-inline font-medium">{token.name}</h3>
+          {own && <Badge>Utilisé par cette UI</Badge>}
         </div>
         <dl className="grid flex-1 gap-3 text-sm md:grid-cols-2">
           <div className="flex flex-col">
@@ -307,7 +322,7 @@ function OpenapiPanel({ client, on }: { client: Client; on: boolean }) {
     <ResourceScope resource={resource}>
       <section
         aria-labelledby="openapi-title"
-        className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
         <div className="flex items-center gap-3">
           <Switch
@@ -317,7 +332,7 @@ function OpenapiPanel({ client, on }: { client: Client; on: boolean }) {
             aria-labelledby="openapi-title"
             onCheckedChange={toggle}
           />
-          <h2 id="openapi-title" className="font-semibold">
+          <h2 id="openapi-title" className="text-base font-semibold">
             Document OpenAPI
           </h2>
         </div>
@@ -329,7 +344,7 @@ function OpenapiPanel({ client, on }: { client: Client; on: boolean }) {
           <div className="flex flex-wrap items-center gap-2">
             <code
               data-testid="openapi-url"
-              className="min-w-0 flex-1 rounded-md border bg-(color:--background) px-3 py-1.5 text-sm break-all"
+              className="min-w-0 flex-1 rounded-(--radius) border bg-(color:--background) px-3 py-1.5 mono-inline break-all"
             >
               {url}
             </code>
@@ -398,9 +413,9 @@ function GlobalSettingsForm({
     <ResourceScope resource={resource}>
       <section
         aria-labelledby="global-settings-title"
-        className="flex flex-col gap-3 rounded-xl border bg-(color:--card) p-4"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
-        <h2 id="global-settings-title" className="font-semibold">
+        <h2 id="global-settings-title" className="text-base font-semibold">
           Réglages globaux
         </h2>
         <form className="flex flex-col gap-1.5" onSubmit={save}>
@@ -408,8 +423,12 @@ function GlobalSettingsForm({
           <div className="flex items-center gap-2">
             <Input
               id="idle-timeout"
+              className="mono-inline"
               value={shown}
               aria-invalid={invalid}
+              aria-describedby={
+                invalid ? 'idle-timeout-error' : 'idle-timeout-help'
+              }
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button
@@ -420,12 +439,19 @@ function GlobalSettingsForm({
               Enregistrer
             </Button>
           </div>
-          <p className="text-sm text-(color:--muted-foreground)">
+          <p
+            id="idle-timeout-help"
+            className="text-sm text-(color:--muted-foreground)"
+          >
             Une durée comme <code>10m</code> ou <code>{IDLE_NEVER}</code> pour
             garder les serveurs lancés. Une entrée qui fixe le sien le garde.
           </p>
           {invalid && (
-            <p role="alert" className="text-sm text-(color:--destructive)">
+            <p
+              id="idle-timeout-error"
+              role="alert"
+              className="text-sm text-(color:--destructive)"
+            >
               Ni une durée ni «&nbsp;{IDLE_NEVER}&nbsp;».
             </p>
           )}
@@ -515,7 +541,7 @@ export function TokensPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <h2 id="tokens-title" className="text-lg font-semibold">
+        <h2 id="tokens-title" className="text-xl font-semibold">
           Jetons
         </h2>
         <p className="text-sm text-(color:--muted-foreground)">

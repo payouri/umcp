@@ -121,7 +121,7 @@ function InstructionsEditor({
               Aucun Serveur du Profil ne donne d'instructions.
             </p>
           ) : (
-            <pre className="max-h-64 overflow-auto rounded-md bg-(color:--muted) p-3 font-mono text-xs break-words whitespace-pre-wrap">
+            <pre className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 mono-inline leading-normal break-words whitespace-pre-wrap">
               {assembled}
             </pre>
           )}
@@ -208,10 +208,10 @@ function ProfileRow({
     <li
       id={`profile-${name}`}
       tabIndex={-1}
-      className="flex flex-col gap-3 rounded-xl border border-(color:--border) p-4"
+      className="flex flex-col gap-3 rounded-(--radius-card) border border-(color:--border) p-4"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-base font-semibold break-all">{name}</h3>
+        <h3 className="font-mono text-base font-semibold break-all">{name}</h3>
         <div className="ml-auto flex gap-2">
           {confirming ? (
             <>
@@ -311,7 +311,7 @@ function ProfileRow({
         )}
         {tools.map(({ server, tools: entries }) => (
           <div key={server} className="flex flex-col gap-1">
-            <h4 className="text-sm font-medium break-all">{server}</h4>
+            <h4 className="mono-inline font-medium break-all">{server}</h4>
             {entries === undefined ? (
               <p className="text-sm text-(color:--muted-foreground)">
                 Pas encore d'Instantané : la Découverte n'a pas abouti.
@@ -332,9 +332,7 @@ function ProfileRow({
                           toggleTool(exposed, visible)
                         }
                       />
-                      <span className="font-mono text-xs break-all">
-                        {exposed}
-                      </span>
+                      <span className="mono-inline break-all">{exposed}</span>
                       {exposed !== tool && (
                         <span className="text-xs text-(color:--muted-foreground)">
                           {tool}
@@ -359,7 +357,7 @@ function ProfileRow({
             <ul className="flex flex-col gap-1">
               {unlisted.map((exposed) => (
                 <li key={exposed} className="flex items-center gap-2">
-                  <span className="font-mono text-xs break-all">{exposed}</span>
+                  <span className="mono-inline break-all">{exposed}</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -439,14 +437,14 @@ export function ProfilesSection({
       aria-busy={load.busy}
       className="flex flex-col gap-4"
     >
-      <h2 id="profiles-title" className="text-lg font-semibold">
+      <h2 id="profiles-title" className="text-xl font-semibold">
         Profils
       </h2>
 
       <ResourceScope resource={resource}>
         {loaded && (
           <>
-            <div className="flex flex-col gap-3 rounded-xl border border-(color:--border) p-4">
+            <div className="flex flex-col gap-3 rounded-(--radius-card) border border-(color:--border) p-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex min-w-48 flex-1 flex-col gap-2">
                   <Label htmlFor="default-profile">Profil par défaut</Label>

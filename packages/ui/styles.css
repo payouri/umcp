@@ -21,52 +21,125 @@
   }
 }
 
+/* The faces are added by src/fonts.ts: Bun inlines any font under 128 KiB into the
+   sheet as a data: URI, which the CSP (default-src 'self') refuses. */
+
 :root {
-  color-scheme: light;
-  --background: oklch(0.985 0.002 250);
-  --foreground: oklch(0.21 0.02 255);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.02 255);
-  --primary: oklch(0.32 0.04 255);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.955 0.005 250);
-  --secondary-foreground: oklch(0.28 0.03 255);
-  --muted: oklch(0.955 0.005 250);
-  --muted-foreground: oklch(0.5 0.02 255);
-  --accent: oklch(0.945 0.008 250);
-  --accent-foreground: oklch(0.28 0.03 255);
-  --destructive: oklch(0.52 0.2 27);
-  --success: oklch(0.5 0.13 155);
-  --warning: oklch(0.78 0.15 80);
-  --warning-foreground: oklch(0.38 0.08 70);
-  --border: oklch(0.91 0.006 250);
-  --input: oklch(0.88 0.008 250);
-  --ring: oklch(0.55 0.1 255);
+  color-scheme: dark;
+  --background: oklch(0.155 0 0);
+  --foreground: oklch(0.95 0 0);
+  --card: oklch(0.195 0 0);
+  --card-foreground: oklch(0.95 0 0);
+  --primary: oklch(0.74 0.25 345);
+  --primary-foreground: oklch(0.16 0.04 345);
+  --secondary: oklch(0.235 0 0);
+  --secondary-foreground: oklch(0.95 0 0);
+  --muted: oklch(0.235 0 0);
+  --muted-foreground: oklch(0.72 0 0);
+  --accent: oklch(0.235 0 0);
+  --accent-foreground: oklch(0.95 0 0);
+  --destructive: oklch(0.72 0.19 32);
+  --destructive-foreground: oklch(0.17 0.03 32);
+  --success: oklch(0.85 0.19 150);
+  --warning: oklch(0.86 0.16 85);
+  --warning-foreground: oklch(0.86 0.16 85);
+  --idle: oklch(0.66 0 0);
+  --border: oklch(0.3 0 0);
+  --input: oklch(0.54 0 0);
+  --ring: oklch(0.74 0.25 345);
+  --overlay: oklch(0.08 0 0 / 0.7);
+  --led-success: oklch(0.85 0.19 150);
+  --led-warning: oklch(0.86 0.16 85);
+  --led-destructive: oklch(0.72 0.19 32);
+  --led-idle: oklch(0.66 0 0);
+  --halo: 1;
+  --floating-shadow: none;
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    color-scheme: dark;
-    --background: oklch(0.17 0.012 255);
-    --foreground: oklch(0.94 0.005 250);
-    --card: oklch(0.21 0.014 255);
-    --card-foreground: oklch(0.94 0.005 250);
-    --primary: oklch(0.9 0.01 250);
-    --primary-foreground: oklch(0.2 0.02 255);
-    --secondary: oklch(0.27 0.016 255);
-    --secondary-foreground: oklch(0.94 0.005 250);
-    --muted: oklch(0.27 0.016 255);
-    --muted-foreground: oklch(0.72 0.015 255);
-    --accent: oklch(0.3 0.018 255);
-    --accent-foreground: oklch(0.94 0.005 250);
-    --destructive: oklch(0.7 0.19 25);
-    --success: oklch(0.75 0.15 155);
-    --warning: oklch(0.8 0.15 85);
-    --warning-foreground: oklch(0.88 0.1 85);
-    --border: oklch(0.3 0.016 255);
-    --input: oklch(0.34 0.018 255);
-    --ring: oklch(0.65 0.1 255);
+    color-scheme: light;
+    --background: oklch(0.975 0 0);
+    --foreground: oklch(0.2 0 0);
+    --card: oklch(0.995 0 0);
+    --card-foreground: oklch(0.2 0 0);
+    --primary: oklch(0.5 0.22 348);
+    --primary-foreground: oklch(0.99 0 0);
+    --secondary: oklch(0.955 0 0);
+    --secondary-foreground: oklch(0.2 0 0);
+    --muted: oklch(0.955 0 0);
+    --muted-foreground: oklch(0.45 0 0);
+    --accent: oklch(0.955 0 0);
+    --accent-foreground: oklch(0.2 0 0);
+    --destructive: oklch(0.53 0.19 32);
+    --destructive-foreground: oklch(0.99 0 0);
+    --success: oklch(0.47 0.13 152);
+    --warning: oklch(0.66 0.15 68);
+    --warning-foreground: oklch(0.5 0.11 70);
+    --idle: oklch(0.52 0 0);
+    --border: oklch(0.89 0 0);
+    --input: oklch(0.6 0 0);
+    --ring: oklch(0.5 0.22 348);
+    --overlay: oklch(0.2 0 0 / 0.45);
+    --led-success: oklch(0.6 0.17 150);
+    --led-warning: oklch(0.66 0.15 68);
+    --led-destructive: oklch(0.63 0.2 32);
+    --led-idle: oklch(0.6 0 0);
+    --halo: 0;
+    --floating-shadow:
+      0 1px 2px oklch(0.2 0 0 / 0.06), 0 8px 24px -8px oklch(0.2 0 0 / 0.18);
   }
+}
+
+/* Shapes and density from docs/design.md. */
+:root {
+  --radius: 2px;
+  --radius-card: 3px;
+  --radius-dialog: 4px;
+  --control-height: 2.125rem;
+  --control-height-sm: 1.875rem;
+}
+
+/* Outside any layer: the controls also carry outline-none, a utility, and the
+   utilities layer comes after components, so a layered ring would lose. */
+.focus-ring:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 calc(10px * var(--halo))
+    color-mix(in oklab, var(--ring) 60%, transparent);
+}
+
+@layer components {
+  .led::before {
+    content: "";
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--c);
+    box-shadow:
+      0 0 calc(3px * var(--halo)) var(--c),
+      0 0 calc(10px * var(--halo))
+      color-mix(in oklab, var(--c) 70%, transparent);
+  }
+  /* The header's bottom rule, with its neon halo in the dark theme. Used by the shell. */
+  .header-rule {
+    border-bottom: 1px solid var(--primary);
+    box-shadow: 0 calc(6px * var(--halo)) calc(14px * var(--halo))
+      calc(-10px * var(--halo)) var(--primary);
+  }
+
+  /* Inline monospace text: identifiers, values, tokens. */
+  .mono-inline {
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+}
+
+/* Tailwind's own font-sans and font-mono read these. */
+:root {
+  --font-sans: "Spline Sans", system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, monospace;
 }
 
 @layer base {
@@ -76,5 +149,16 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
+    font-feature-settings: "tnum";
   }
+}
+
+/* The toast from docs/design.md: --secondary surface, --border, 3px, a shadow in the light theme
+   only (--floating-shadow is none in dark). Sonner's own palette and 8px radius lose on order. */
+[data-sonner-toaster] [data-sonner-toast] {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--floating-shadow);
 }

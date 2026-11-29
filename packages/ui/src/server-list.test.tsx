@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
 import { cleanup, render, screen } from '@testing-library/react';
-import type { Problem, StateServer } from '@umcp/contracts';
+import type { Problem, ServerState, StateServer } from '@umcp/contracts';
 import { INSTANT_CLOCK } from '../test/clock.ts';
 import { ActionsProvider } from './action.tsx';
-import { ServerRow } from './server-list.tsx';
+import { Badge } from './components/ui/badge.tsx';
+import { STATE_LABELS, STATE_VARIANTS } from './labels.ts';
+import { ServerRow, StateLabel, serverRowId } from './server-list.tsx';
 
 afterEach(cleanup);
 
@@ -22,13 +24,17 @@ const problem: Problem = {
   message: 'the Secret or variable MDB_API_KEY is absent or empty',
 };
 
-function renderRow(name: string, problems: readonly Problem[]) {
+function renderRow(
+  name: string,
+  problems: readonly Problem[],
+  state: ServerState = server.state,
+) {
   render(
     <ActionsProvider clock={INSTANT_CLOCK}>
       <ul>
         <ServerRow
           name={name}
-          server={server}
+          server={{ ...server, state }}
           problems={problems}
           perform={async () => {}}
         />
@@ -57,3 +63,41 @@ test('a server name is shown in full, with a title that carries the whole name',
   const link = screen.getByRole('link', { name });
   expect(link.getAttribute('title')).toBe(name);
 });
+
+test('the Problem marker is an icon, so it does not read as a status light', () => {
+  renderRow('mongo', [problem]);
+  const marker = screen.getByRole('img', { name: '1 problème' });
+  expect(marker.classList.contains('led')).toBe(false);
+  expect(marker.classList.contains('rounded-full')).toBe(false);
+  expect(marker.querySelector('svg')).not.toBeNull();
+});
+
+test.each([
+  ['failed', true],
+  ['crashed', false],
+  ['invalid', false],
+] as const)('a %s server gets the attention frame: %p', (state, framed) => {
+  renderRow('mongo', [], state);
+  const row = document.getElementById(serverRowId('mongo'));
+  expect(row?.hasAttribute('data-attention')).toBe(framed);
+});
+
+const lightOf = (element: Element) =>
+  [...element.classList].filter((name) => name.startsWith('[--c:'));
+
+test.each(Object.keys(STATE_LABELS) as ServerState[])(
+  'a %s server has the same light in a list row and in a badge',
+  (state) => {
+    render(
+      <>
+        <StateLabel state={state} />
+        <Badge variant={STATE_VARIANTS[state]}>badge</Badge>
+      </>,
+    );
+    const label = screen.getByText(STATE_LABELS[state]);
+    const badge = screen.getByText('badge');
+    expect(lightOf(label)).toHaveLength(1);
+    expect(lightOf(label)).toEqual(lightOf(badge));
+    cleanup();
+  },
+);
