@@ -58,6 +58,47 @@ describe('serve', () => {
   });
 });
 
+describe('serve memory ceiling', () => {
+  const limitsAfterStart = async (extra: Record<string, string>) => {
+    const platform = createFakePlatform({}, { isolation: 'cgroup' });
+    let stop: (reason: string) => void = () => {};
+    const stopRequested = new Promise<string>((resolve) => {
+      stop = resolve;
+    });
+    const stdout = spyOn(process.stdout, 'write').mockImplementation(
+      () => true,
+    );
+    const done = serve([], {
+      platform,
+      env: { ...env, ...extra },
+      stopRequested,
+    });
+    for (let i = 0; i < 100 && platform.gatewayMemoryLimits.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    stop('SIGTERM');
+    await done;
+    stdout.mockRestore();
+    return platform.gatewayMemoryLimits;
+  };
+
+  test('is 1 GiB unless the test variable lowers it', async () => {
+    expect(await limitsAfterStart({})).toEqual([1024 ** 3]);
+    expect(await limitsAfterStart({ UMCP_GATEWAY_MEMORY_MAX: '64M' })).toEqual([
+      64 * 1024 * 1024,
+    ]);
+  });
+
+  test('a variable that is not a memoryMax keeps the default', async () => {
+    expect(await limitsAfterStart({ UMCP_GATEWAY_MEMORY_MAX: 'lots' })).toEqual(
+      [1024 ** 3],
+    );
+    expect(await limitsAfterStart({ UMCP_GATEWAY_MEMORY_MAX: '0' })).toEqual([
+      1024 ** 3,
+    ]);
+  });
+});
+
 describe('serve --host', () => {
   test('listens on the address it was given', async () => {
     const platform = createFakePlatform();

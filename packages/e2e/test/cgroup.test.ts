@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -13,6 +12,7 @@ import {
   type RunningBinary,
   SESSION_REVISION,
   startBinary,
+  waitFor,
 } from '../src/harness.ts';
 import { umcpBin } from '../src/umcp-bin.ts';
 
@@ -58,14 +58,6 @@ async function session(origin: string, token: string): Promise<Client> {
     }),
   );
   return client;
-}
-
-async function waitFor(check: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
-    await sleep(50);
-  }
 }
 
 test('servers live in sibling sub-cgroups, are measured, and a stop leaves none', async () => {
@@ -116,8 +108,10 @@ test('a server over memoryMax dies alone and counts as a crash', async () => {
     expect(failed).toBe(true);
 
     await waitFor(
-      () => serverCgroups().every((name) => name !== 'srv-hog'),
+      () =>
+        serverCgroups().every((name) => name !== 'srv-hog') ? true : undefined,
       'srv-hog removed',
+      { ms: 15_000, stepMs: 50 },
     );
     const health = await api.call(healthRoute);
     expect(health.servers.hog?.crashes).toBe(1);

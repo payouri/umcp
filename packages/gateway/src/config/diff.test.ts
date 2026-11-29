@@ -64,6 +64,16 @@ describe('diffConfigs', () => {
     expect(diff.retuned[0]?.callTimeoutMs).toBe(90_000);
   });
 
+  test('a new confirmTools list is retuned, not modified', () => {
+    const before = parse({ mcpServers: { a: echo } });
+    const after = parse({
+      mcpServers: { a: { ...echo, confirmTools: ['drop-collection'] } },
+    });
+    const diff = diffConfigs(before, after);
+    expect(diff.modified).toEqual([]);
+    expect(diff.retuned[0]?.confirmTools).toEqual(['drop-collection']);
+  });
+
   test('a change of the default idleTimeout retunes the entries that follow it', () => {
     const before = parse({ mcpServers: { a: echo } });
     const after = parse({

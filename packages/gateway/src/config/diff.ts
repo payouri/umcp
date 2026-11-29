@@ -12,7 +12,8 @@ export interface ConfigDiff {
   modified: string[];
   /**
    * Enabled in both with the same launch, but other options of the Gateway
-   * (delays, `memoryMax`): not a modified entry, nothing restarts.
+   * (delays, `memoryMax`, `confirmTools`): not a modified entry, nothing
+   * restarts.
    */
   retuned: ServerSpec[];
 }
@@ -31,6 +32,7 @@ const optionsKey = (spec: ServerSpec) =>
     spec.callTimeoutMs,
     spec.idleTimeoutMs,
     spec.memoryMax ?? null,
+    spec.confirmTools ?? [],
   ]);
 
 /**

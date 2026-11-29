@@ -55,6 +55,7 @@ import {
   createAggregatedServer,
 } from './servers/aggregated-server.ts';
 import { baseEnv, type Launcher } from './servers/launch.ts';
+import { memoryMaxBytes } from './servers/memory.ts';
 import {
   createRuntimeErrorLog,
   type RuntimeErrorLog,
@@ -66,9 +67,24 @@ import {
 import { createTokens } from './tokens/tokens.ts';
 import { openVault, type Vault } from './vault/vault.ts';
 import { GATEWAY_VERSION } from './version.ts';
+import { startWatchdog, type WatchdogBeat } from './watchdog.ts';
 
 /** How long the Gateway waits for the calls in flight when it stops (spec section 9.5). */
 export const DRAIN_CAP_MS = 10_000;
+
+/** The ceiling written to the `memory.max` of the `gateway` leaf (spec section 9.11). */
+export const GATEWAY_MEMORY_MAX_BYTES = 1024 ** 3;
+
+/**
+ * `UMCP_GATEWAY_MEMORY_MAX` (`"192M"`, the `memoryMax` syntax) replaces the
+ * ceiling. Only the e2e sets it, to meet the OOM without leaking a gibibyte.
+ */
+function gatewayMemoryMax(
+  env: Readonly<Record<string, string | undefined>>,
+): number {
+  const bytes = memoryMaxBytes(env.UMCP_GATEWAY_MEMORY_MAX);
+  return bytes !== undefined && bytes > 0 ? bytes : GATEWAY_MEMORY_MAX_BYTES;
+}
 
 /** The level of a Config that sets none: a setting removed from the file goes back to it. */
 const DEFAULT_LOG_LEVEL = 'info';
@@ -140,10 +156,12 @@ export function createGateway(deps: GatewayDeps): Gateway {
   const retired = new Set<AggregatedServer>();
   let snapshots: SnapshotStore | undefined;
   let watcher: ConfigWatcher | undefined;
+  let beat: WatchdogBeat | undefined;
   let reloading: Promise<void> = Promise.resolve();
   let stopped = false;
   let vault: Vault | undefined;
   let vaultError: string | undefined;
+  let memoryLimitError: string | undefined;
   const store: ConfigStore = createConfigStore(configPath(deps.env), log);
 
   const serverNamed = (name: string) =>
@@ -377,6 +395,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
         )
         .map(({ name }) => name),
       payloadsLogged: deps.logPayloads === true,
+      memoryLimitError,
     }).map((problem) => ({
       ...problem,
       message: masker.mask(problem.message),
@@ -675,10 +694,22 @@ export function createGateway(deps: GatewayDeps): Gateway {
     problems,
 
     async start() {
+      // First: a slow start is under the watchdog too.
+      beat = startWatchdog(deps.platform, (error) =>
+        log.error('watchdog.notify_failed', { message: messageOf(error) }),
+      );
       await writeConfigSchema(configDir(deps.env), log);
       await store.load();
       const config = store.config;
       log.setLevel(config.logLevel ?? DEFAULT_LOG_LEVEL);
+
+      // A failed write is a Problem, not a crash: the Gateway runs without its net.
+      try {
+        await deps.platform.limitGatewayMemory(gatewayMemoryMax(deps.env));
+      } catch (error) {
+        memoryLimitError = messageOf(error);
+        log.warn('gateway.memory_limit_failed', { message: memoryLimitError });
+      }
 
       try {
         vault = await openVault({
@@ -745,6 +776,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
       log.info('gateway.stopping', { reason });
       stopped = true;
       updateChecker.stop();
+      beat?.stop();
+      beat = undefined;
       watcher?.close();
       watcher = undefined;
       await reloading;

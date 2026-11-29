@@ -2,7 +2,11 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   LOG_LEVEL_META_KEY,
 } from '@modelcontextprotocol/client';
-import { McpServer } from '@modelcontextprotocol/server';
+import {
+  acceptedContent,
+  inputRequired,
+  McpServer,
+} from '@modelcontextprotocol/server';
 import {
   StdioServerTransport,
   serveStdio,
@@ -29,6 +33,10 @@ export interface RelayServerSpy {
    * `2025-11-25` client, one per `tools/call` envelope for a `2026-07-28` one.
    */
   capabilities: unknown[];
+  /** The `requestState` of each `confirm` call that carried one. */
+  requestStates: unknown[];
+  /** The `inputResponses` of each `confirm` call that carried some. */
+  inputResponses: unknown[];
   /** Lets the `wait` and `trickle` tools answer. */
   release(): void;
   /** While true, the server leaves every `ping` unanswered. */
@@ -46,6 +54,8 @@ export function createRelaySpy(): RelayServerSpy {
     setLevels: [],
     clientAnswers: [],
     capabilities: [],
+    requestStates: [],
+    inputResponses: [],
     // Replaced by the server, which owns the gate.
     mutePing: false,
     release: () => {},
@@ -186,6 +196,50 @@ export function createRelayServer(spy: RelayServerSpy): McpServer {
         );
       }
       return text('asked');
+    },
+  );
+  const confirmation = z.object({ confirm: z.boolean() });
+  server.registerTool(
+    'confirm',
+    {
+      description:
+        'Asks its client to confirm, then answers once the confirmation comes back.',
+      inputSchema: z.object({}),
+    },
+    (_args, ctx) => {
+      observe(ctx);
+      const state = ctx.mcpReq.requestState();
+      if (state !== undefined) spy.requestStates.push(state);
+      if (ctx.mcpReq.inputResponses !== undefined) {
+        spy.inputResponses.push(ctx.mcpReq.inputResponses);
+      }
+      const answer = ctx.mcpReq.inputResponses?.confirm;
+      if (answer === undefined) {
+        return inputRequired({
+          inputRequests: {
+            confirm: inputRequired.elicit({
+              message: 'Drop the collection?',
+              requestedSchema: confirmation,
+            }),
+          },
+          requestState: 'round-1',
+        });
+      }
+      const accepted = acceptedContent(ctx.mcpReq.inputResponses, 'confirm');
+      return text(accepted?.confirm === true ? 'confirmed' : 'declined');
+    },
+  );
+  server.registerTool(
+    'ask_roots',
+    {
+      description: 'Asks its client for its roots, in an inputRequired result.',
+      inputSchema: z.object({}),
+    },
+    (_args, ctx) => {
+      observe(ctx);
+      return inputRequired({
+        inputRequests: { roots: inputRequired.listRoots() },
+      });
     },
   );
   server.registerTool(

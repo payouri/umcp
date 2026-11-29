@@ -264,6 +264,11 @@ export function createManagedRuntimes(
 
   /** Where uv keeps the Python it installs for a package that needs one. */
   const pythonDir = join(deps.root, 'python');
+  /**
+   * The npm and uv caches of the installs. Under the sandbox of the unit, the
+   * home is read-only outside the data dir (spec section 14.2).
+   */
+  const cacheDir = join(deps.root, 'cache');
 
   const uvEnv = (uvDir: string, dir: string): Record<string, string> => ({
     ...deps.env,
@@ -272,12 +277,14 @@ export function createManagedRuntimes(
     UV_TOOL_DIR: join(dir, 'tool'),
     UV_TOOL_BIN_DIR: join(dir, 'bin'),
     UV_PYTHON_INSTALL_DIR: pythonDir,
+    UV_CACHE_DIR: join(cacheDir, 'uv'),
     UV_NO_PROGRESS: '1',
   });
 
   const runEnv = (nodeDir: string): Record<string, string> => ({
     ...deps.env,
     PATH: joinPath([join(nodeDir, 'bin')], deps.env.PATH),
+    npm_config_cache: join(cacheDir, 'npm'),
   });
 
   async function ensureRuntime(name: RuntimeName): Promise<string> {

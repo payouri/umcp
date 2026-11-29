@@ -234,7 +234,9 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
   - à la racine, `test:unit` et `test:integration` lancent `bun run --filter '*' <script>` ;
   - `test:e2e` = `bun run build && bun run --filter @umcp/e2e test`. Le paquet lit `UMCP_BIN`, ce qui permet de tester un binaire déjà construit. Il couvre le smoke test (`/health`, `umcp modules fs`, un appel MCP, l'index de `/ui/` avec sa feuille Tailwind) dans le mode de repli en groupe de process ;
   - `test:e2e:cgroup` est à part, parce qu'il passe par `sudo systemd-run -p Delegate=yes` ;
-  - `test` lance tout, sauf le mode cgroup.
+  - `test:e2e:oom` est à part aussi : il demande au manager `systemd --user` une unit transitoire avec `Restart=on-failure`, baisse le plafond de la feuille `gateway` par `UMCP_GATEWAY_MEMORY_MAX`, pousse le Gateway au-delà, et constate l'OOM, la relance et l'absence d'OOM dans les sous-cgroups des serveurs (section 9.11) ;
+  - `test:e2e:watchdog` est à part pour la même raison : il demande une unit transitoire `systemd --user` avec `WatchdogSec`, fige le Gateway par `SIGSTOP` et attend la relance par `SIGABRT` (section 14.2) ;
+  - `test` lance le smoke test de `src`, rien de ce qui touche au manager `systemd` de l'utilisateur.
 - En CI, chaque couche est un job.
 - `bun test` exécute tous les fichiers dans un seul process : les faux s'injectent par la couche `platform`, jamais par `mock.module`.
 - Les tests tournent sous un `HOME` temporaire. Bun lit `HOME` au démarrage, donc `tools/test-home.sh` le pose avant de lancer `bun`, et le preload `tools/check-test-home.ts` refuse un lancement qui ne passe pas par lui. Sans ça, un Gateway démarré par un test sans `XDG_DATA_HOME` balaie les paquets du Gateway installé.
@@ -368,7 +370,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 - **Serveur `2025-11-25`** : l'`initialize` déclare `capabilities: {}` (ni `roots`, ni `sampling`, ni `elicitation`), avec le `clientInfo` du Gateway (C4). Une requête serveur → client reçue quand même obtient une erreur JSON-RPC, sans rien relayer (C5). Ses `notifications/message` vont au journal du Gateway et aux Erreurs d'exécution, jamais aux Sessions (C7).
 - **Serveur `2026-07-28`** : le Gateway le sonde par `server/discover`, retombe sur `initialize` sinon, et garde la révision dans l'Instantané (C6). Le `_meta` de chaque requête porte le `logLevel` de la Session.
   - *Précision du spec* : sans `logLevel` de la Session, le Gateway demande `error`. Un serveur `2026-07-28` n'émet de `notifications/message` que pour une requête qui porte ce champ ; sans lui, les erreurs des Modules (section 12.3) n'atteindraient jamais l'UI.
-  - *Précision du spec* : en V1, le `_meta` ne transmet aucune capability client. La transmission de `elicitation` arrive avec son relais, en V1.2 (section 5.6). `roots` et `sampling` ne sont jamais transmis : un serveur qui en a besoin n'est pas partageable (C13).
+  - *Précision du spec* : le `_meta` ne transmet que la capability `elicitation`, et seulement quand la Session qui appelle la déclare (section 5.6). Sans elle, le serveur ne reçoit aucune capability client. `roots` et `sampling` ne sont jamais transmis : un serveur qui en a besoin n'est pas partageable (C13).
 - **Un crash** fait perdre les appels en vol de toutes les Sessions : chacune reçoit une erreur, et le serveur repart selon la supervision (C12, section 9).
 
 ### 5.3 Nom exposé
@@ -399,8 +401,14 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 ### 5.6 Relais de l'elicitation (V1.2)
 
 - `mongodb-mcp-server` exécute `drop-database`, `drop-collection`, `drop-index` et `delete-many` **sans confirmation** quand son client ne déclare pas l'elicitation. Le client de `mongo-write`, c'est le Gateway.
-- En V1.2, pour les Serveurs agrégés `2026-07-28`, le Gateway relaie l'elicitation sans garder d'état : il transmet dans le `_meta` la capability `elicitation` de la Session, renvoie à la Session le résultat `inputRequired`, et la nouvelle requête, qui porte `inputResponses`, repasse par lui vers le même serveur. Les serveurs `2025-11-25` restent sans capability client.
-- Test (e2e avec Claude Code) : un `drop-collection` sur `mongo-write`, via le Gateway, déclenche la confirmation dans Claude Code. Une fois vert, on retire `delete` des `MDB_MCP_DISABLED_TOOLS` de `mongo-write`.
+- En V1.2, pour les Serveurs agrégés `2026-07-28`, le Gateway relaie l'elicitation sans garder d'état : il transmet dans le `_meta` la capability `elicitation` de la Session, renvoie à la Session le résultat `inputRequired`, et la nouvelle requête, qui porte `inputResponses`, repasse par lui vers le même serveur. Les serveurs `2025-11-25` restent sans capability client, et leurs requêtes serveur → client reçoivent toujours une erreur JSON-RPC (C5).
+  - *Précision du spec* : le client du Gateway rend le résultat `inputRequired` tel quel (`allowInputRequired`), sans le remplir lui-même. `inputResponses` et `requestState` de la Session repartent sans changement vers le serveur, `requestState` octet pour octet, sur un nouvel id de requête. Le retour va au même serveur parce que le tool porte la même route.
+  - *Précision du spec* : un `inputRequired` qui revient pour une Session sans la capability `elicitation`, ou qui demande autre chose qu'une `elicitation/create` (roots, sampling), n'atteint jamais la Session : elle reçoit une erreur du Gateway (`server_failed`). La ligne `tool.call` porte `outcome: input_required` quand le résultat est relayé.
+- **Refus côté Gateway**. Le Gateway ne voit jamais de demande de confirmation quand il ne déclare pas la capability : le serveur exécute directement. Il lui faut donc savoir d'avance quels tools refuser. Chaque entrée les liste dans `confirmTools` (section 6.3), sous le nom que leur donne le serveur (`drop-collection`, pas `mongo-write_drop-collection`). Le Gateway refuse un tool de cette liste dans deux cas : la Session ne déclare pas `elicitation` dans le `_meta` de sa requête, ou le serveur ne parle que `2025-11-25`, qui ne reçoit jamais de capability client. Dans le premier cas, le serveur n'est même pas lancé. Dans le second, le Gateway ne connaît la version qu'une fois le serveur lancé : un serveur endormi démarre, mais ne reçoit pas l'appel. La Session reçoit une erreur JSON-RPC `-32600` dont `data.errorCode` vaut `confirmation_required`, et la ligne `tool.call` porte `outcome: confirmation_refused`, en `info`, puisque la cause tient à l'appelant ou à la Config. Une Session qui déclare `elicitation`, face à un serveur `2026-07-28`, voit la confirmation comme avant.
+  - *Précision du spec* : la liste se tient à la main, et un tool oublié passe sans confirmation. Elle marche quelle que soit la version du serveur, ce que ne ferait pas une capability `elicitation` déclarée d'office à tout serveur `2026-07-28`. Elle se change à chaud, sans relancer le serveur (section 6.8).
+- Test d'intégration (`server-protocol.test.ts`, serveur de test `relay-server.ts`) : un client qui déclare l'elicitation reçoit la confirmation et sa réponse atteint le serveur ; un client qui ne la déclare pas ne la voit jamais. Pour un tool de `confirmTools`, un client sans elicitation reçoit le refus du Gateway et le serveur ne voit pas l'appel ; le même client appelle les autres tools sans changement ; un serveur `2025-11-25` refuse même à un client qui déclare l'elicitation.
+- Test (e2e avec Claude Code) : un `drop-collection` sur `mongo-write`, via le Gateway, déclenche la confirmation dans Claude Code.
+- **Condition de réactivation de `delete`.** Le test vert ne suffit pas. La confirmation n'existe que si la Session déclare `elicitation` dans le `_meta` de sa requête et que le serveur négocie `2026-07-28`. Dans tous les autres cas, le Gateway n'envoie aucune capability client (son `Client` déclare `capabilities: {}`), et `mongodb-mcp-server` prend cette absence pour un accord : la collection part sans confirmation. Une seule Session suffit, sur le Gateway partagé : un script Agent SDK, un client HTTP `2025-11-25`, ou un client qui omet la capability. On ne retire donc `delete` des `MDB_MCP_DISABLED_TOOLS` de `mongo-write` que si les deux conditions tiennent : `mongo-write` négocie `2026-07-28`, et toutes les Sessions des Profils qui l'exposent déclarent l'elicitation. Le Gateway ne vérifie ni l'une ni l'autre. Sinon, `delete` reste coupé, jusqu'à ce que le Gateway refuse lui-même, pour une Session sans `elicitation`, les tools qui demandent une confirmation. Ce refus existe désormais : `delete` peut revenir sur `mongo-write` dès que son entrée liste dans `confirmTools` les quatre tools ci-dessus.
 
 ## 6. La Config (livrable 4)
 
@@ -437,17 +445,18 @@ Toutes les clés sont facultatives.
 
 ### 6.3 Entrée
 
-- **Le format `mcpServers`** (`command`, `args`, `env`), plus des options à plat : `idleTimeout`, `startupTimeout`, `callTimeout`, `memoryMax`, `disabled`. Claude Code accepte ces clés sans avertissement ; une entrée de la Config se recolle donc chez lui (`claude mcp add-json` les supprime sans rien dire).
+- **Le format `mcpServers`** (`command`, `args`, `env`), plus des options à plat : `idleTimeout`, `startupTimeout`, `callTimeout`, `memoryMax`, `confirmTools`, `disabled`. Claude Code accepte ces clés sans avertissement ; une entrée de la Config se recolle donc chez lui (`claude mcp add-json` les supprime sans rien dire).
 - **`env`** : `Record<string, string | Record<string, string>>`. Une valeur objet est **plate**, et le Gateway la sérialise en JSON au lancement. Cas d'usage : `MDB_MCP_CONNECTION_STRINGS`, une seule variable qui contient `{nom: uri}`, avec un Secret par connexion. mongodb-mcp-server 3.4.0 la lit ; la 3.2.2 l'ignore et ne connaît qu'une connexion, par `MDB_MCP_CONNECTION_STRING`. Chaque valeur, à plat ou dans un objet, est soit en clair, soit une référence `${secret:<nom>}` **entière** (section 10.2).
 - **`"type": "stdio"`** est accepté et ignoré. `"http"` et `"sse"` sont des erreurs d'entrée : le Gateway n'agrège que du stdio.
 - **Clés connues de Claude Code** (`timeout`, `alwaysLoad`, `bareElicitationCapability`) : acceptées et ignorées, sans Problème.
+- **`confirmTools`** : la liste des tools, sous le nom que leur donne le serveur, que le Gateway refuse quand la confirmation ne peut pas être demandée (section 5.6). Un doublon écrit à la main est retiré ; une valeur qui n'est pas une liste de noms non vides rend l'entrée invalide.
 - **Entrée désactivée** : `"disabled": true`. Clé absente : activée. Pour réactiver, `PATCH /api/servers/:name` supprime la clé, il n'écrit pas `false`. Claude Code ignore cette clé : recollée chez lui, l'entrée serait lancée.
 
 ### 6.4 Durées, mémoire et valeurs par défaut
 
 - **Durées** : un nombre et une unité (`ms`, `s`, `m`, `h`) : `"60s"`, `"5m"`, `"90m"`. Composés (`"1h30m"`) et nombres nus refusés. `idleTimeout` accepte aussi `"never"`.
 - **`memoryMax`** : syntaxe systemd, en base 1024 (`"512M"`, `"1G"`), recopiée dans `memory.max`.
-- **Défauts** : `idleTimeout` reprend `settings.idleTimeout` ; `startupTimeout` 60 s ; `callTimeout` 5 min ; `memoryMax` sans défaut (pas de limite).
+- **Défauts** : `idleTimeout` reprend `settings.idleTimeout` ; `startupTimeout` 60 s ; `callTimeout` 5 min ; `memoryMax` sans défaut (pas de limite) ; `confirmTools` vide.
 - **La Config ne contient que les écarts.** L'UI affiche toutes les options avec leur défaut, mais n'écrit que celles qu'on a modifiées. Une entrée suit donc un changement de défaut apporté par une release.
 
 ### 6.5 Noms
@@ -498,7 +507,7 @@ Toutes les clés sont facultatives.
 
   Ensuite, le Gateway notifie `list_changed` (section 5.4), puis fait le ménage du magasin (section 8.4).
 - **Démarrage avec un fichier illisible** : le Gateway démarre quand même, sans aucun Serveur agrégé, avec l'UI, `/health` et l'alerte. Il ne plante pas, ce qui évite une boucle de `Restart=`.
-- *Précision du spec* : une modification des seules options du Gateway (délais, `memoryMax`) n'est pas une « entrée modifiée » au sens du tableau. Les délais s'appliquent aux appels suivants ; `memoryMax` s'applique au prochain démarrage du serveur.
+- *Précision du spec* : une modification des seules options du Gateway (délais, `memoryMax`, `confirmTools`) n'est pas une « entrée modifiée » au sens du tableau. Les délais et `confirmTools` s'appliquent aux appels suivants ; `memoryMax` s'applique au prochain démarrage du serveur.
 
 ### 6.9 Schéma
 
@@ -737,7 +746,7 @@ Source : [ADR 0004](adr/0004-le-gateway-interprete-npx-et-uvx.md).
 ### 8.4 Magasin et runtimes
 
 - **Runtimes** : chaque release du Gateway fixe une version de node (npm inclus) et d'uv, avec leurs SHA-256, dans `runtimes.json`. Le Gateway les télécharge au premier besoin, depuis nodejs.org et les releases GitHub d'uv, vérifie l'empreinte et les range dans `$XDG_DATA_HOME/universal-mcp/runtimes/`. uv installe lui-même un Python géré si un paquet en demande un. node, npm et uv ne sont plus des prérequis du poste.
-- **Paquets** : `$XDG_DATA_HOME/universal-mcp/packages/`, un dossier par paquet et par version, partagé entre les entrées. Installation par `npm install --prefix` ou un venv par paquet, avec les runtimes gérés : le résultat est celui de npx, scripts d'installation compris.
+- **Paquets** : `$XDG_DATA_HOME/universal-mcp/packages/`, un dossier par paquet et par version, partagé entre les entrées. Installation par `npm install --prefix` ou un venv par paquet, avec les runtimes gérés : le résultat est celui de npx, scripts d'installation compris. Les caches de npm et d'uv de ces installations sont dans `$XDG_DATA_HOME/universal-mcp/cache/` (`npm_config_cache`, `UV_CACHE_DIR`) : sous le sandbox de l'unit, `~/.npm` et `~/.cache/uv` sont en lecture seule (section 14.2).
 - **Détails d'installation** : l'archive de node est un `.tar.gz`, défait par le `tar` du poste. Un dossier de paquet ou de runtime porte un fichier `.umcp-installed`, écrit en dernier : sans lui, le dossier est une installation interrompue et on la refait. Les paquets d'une entrée s'installent l'un après l'autre. `pkg` et `pkg@latest` suivent `defaultVersions`. Si la Config n'a pas de ligne pour le paquet, `npm view` résout `latest` à la première installation et la version est écrite dans `defaultVersions` : un redémarrage relance la même version, sans réseau. La vérification quotidienne part 24 h après le démarrage du Gateway, puis toutes les 24 h.
 - **Détails PyPI** : un paquet PyPI s'installe par `uv tool install nom==version`, dans `packages/pypi/<nom>@<version>/` (nom normalisé PEP 503), avec `UV_TOOL_DIR` et `UV_TOOL_BIN_DIR` dans ce dossier : un venv par paquet et par version, dont les exécutables sont dans `bin/`. uv y installe un Python géré sous `$XDG_DATA_HOME/universal-mcp/python/` quand le paquet en demande un. Chaque paquet de `--from` et `--with` a son venv, et l'exécutable à lancer doit se trouver dans l'un d'eux. Sans version, le paquet suit `defaultVersions.pypi` ; si la Config n'a pas de ligne pour lui, `uv pip compile` résout `latest` et la version est écrite dans `defaultVersions.pypi`. Le Python géré n'est pas nettoyé par le ménage.
 - **Quand** : à la Découverte d'une entrée nouvelle ou modifiée, ou au lancement si le dossier manque. Une fois installé, un lancement ne touche plus au réseau.
@@ -904,6 +913,10 @@ Deux routes de l'API d'admin, protégées par le bearer, sans bouton dans l'UI. 
 
 - Aucune limite par défaut.
 - `memoryMax` par entrée s'écrit dans le `memory.max` de la sous-cgroup. Un dépassement tue ce serveur seul et compte comme un crash. En mode groupe de process, le réglage est ignoré et un Problème le signale. Une entrée docker fait exception : `memoryMax` passe en `-m` (section 8.8), que dockerd applique dans les deux modes, sans Problème.
+- **Filet sur le Gateway lui-même** : au démarrage, en mode cgroup, le Gateway écrit `1073741824` (1 Gio) dans le `memory.max` de sa feuille `gateway` (`packages/platform`, `cgroup.ts`), et `0` dans `memory.swap.max`, pour qu'une fuite finisse en OOM au lieu de partir en swap. Les Serveurs agrégés sont dans des sous-cgroups voisines : le plafond ne les touche pas. Une fuite du Gateway finit en OOM du MainPID, puis en relance par systemd (`Restart=on-failure`, section 9.10). Un `MemoryMax=` dans l'unit couvrirait aussi les serveurs, et un `MemoryHigh=` ralentirait la fuite sans l'arrêter : ni l'un ni l'autre n'est utilisé.
+- En mode groupe de process, il n'y a pas de feuille : rien n'est écrit, et `/health` indique `isolation: "process-group"`.
+- Une écriture qui échoue lève le Problème `gateway_memory_limit_failed` (avertissement, porté par le Gateway) et n'empêche pas le démarrage.
+- La variable `UMCP_GATEWAY_MEMORY_MAX` remplace le plafond. Seul l'e2e `test:e2e:oom` s'en sert, pour atteindre l'OOM sans fuir un gibioctet.
 - Pas de `pids.max`.
 
 ## 10. Coffre, Secrets et Jetons
@@ -1194,10 +1207,10 @@ Pour `auth_rejected`, `unreachable`, `upstream_error` et `contract_mismatch`, le
 - **Règle pour classer tout nouvel événement** :
   - `error` : quelque chose est cassé et attend une action humaine, ou le Gateway ne rend plus un service (crash, serveur En échec, Config illisible, installation ratée, erreur interne) ;
   - `warn` : le service continue mais il est dégradé, ou une requête a échoué ou a été refusée pour une cause qui ne tient pas à l'appelant (Problème apparu, Erreur d'exécution, entrée écartée, Jeton refusé, `Host`/`Origin` interdit, lignes de stderr abandonnées, `tool.call` en `protocol_error` ou `gateway_error`) ;
-  - `info` : un changement d'état du Gateway ou d'un serveur, ou une action qui modifie quelque chose (démarrage et arrêt avec la raison, Découverte, rechargement, Problème résolu, écriture de l'UI, Secret ou Jeton créé, modifié ou révoqué avec son nom seulement, sauvegarde, version proposée), et chaque `tool.call` en `ok` ou `tool_error`. En usage normal, quelques lignes par minute hors appels ;
+  - `info` : un changement d'état du Gateway ou d'un serveur, ou une action qui modifie quelque chose (démarrage et arrêt avec la raison, Découverte, rechargement, Problème résolu, écriture de l'UI, Secret ou Jeton créé, modifié ou révoqué avec son nom seulement, sauvegarde, version proposée), et chaque `tool.call` en `ok`, `tool_error` ou `confirmation_refused`. En usage normal, quelques lignes par minute hors appels ;
   - `debug` : le trafic qui se répète (polling `/api/state`, `ping`, `tools/list`, `subscriptions/listen`, requêtes HTTP de l'UI et de l'API, `tool.call.start`), et ce qui ne sert qu'à déboguer.
   - Ni l'ouverture ni la fermeture d'une Session ne sont journalisées.
-- **Appel de tool** : une ligne `tool.call` à la fin de l'appel, avec `ts`, `level`, `event`, `requestId`, `token`, `session` (s'il existe), `profile`, `tool` (Nom exposé), `server`, `durationMs`, `outcome` (`ok`, `tool_error`, `protocol_error`, `gateway_error`), `errorCode` (`timeout`, `server_failed`, `config_missing`, `crashed`, `unknown_tool`, ou un code commun d'un Module), `argsBytes` et `resultBytes`.
+- **Appel de tool** : une ligne `tool.call` à la fin de l'appel, avec `ts`, `level`, `event`, `requestId`, `token`, `session` (s'il existe), `profile`, `tool` (Nom exposé), `server`, `durationMs`, `outcome` (`ok`, `tool_error`, `input_required`, `confirmation_refused`, `protocol_error`, `gateway_error`), `errorCode` (`timeout`, `server_failed`, `config_missing`, `crashed`, `unknown_tool`, `confirmation_required`, ou un code commun d'un Module), `argsBytes` et `resultBytes`.
 - **Payloads** : par défaut, seule leur taille. `umcp serve --log-payloads` les journalise en `debug`, masqués et tronqués à 4 Kio ; tant qu'il est actif, le Problème « Payloads journalisés » reste levé. L'unit installée ne passe jamais ce drapeau.
 - **Stderr des Serveurs agrégés** : relié par un pipe et réémis à raison d'une ligne de log par ligne, en `info`, avec `server` et `source: "stderr"`, masqué et tronqué à 4 Kio. Limite : 200 lignes par 10 s et par serveur ; au-delà, un `warn` donne le nombre de lignes abandonnées. Une ligne JSON qui porte un `level` (celles des Modules) est réémise avec ses champs et son niveau, plus `server`. La fin de stderr gardée après un crash est un tampon à part.
 - **Masquage** : le logger est le seul point de sortie, et masque chaque valeur du Coffre (section 10.5) avant l'écriture.
@@ -1221,6 +1234,8 @@ Description=Gateway MCP universel
 
 [Service]
 Type=exec
+WatchdogSec=30s
+NotifyAccess=all
 ExecStart=%h/.local/bin/umcp serve --port 7337
 LoadCredentialEncrypted=universal-mcp-key
 Delegate=yes
@@ -1230,13 +1245,75 @@ Restart=on-failure
 RestartSec=1s
 TimeoutStopSec=20s
 
+# Sandboxing. Every Aggregated Server is a child of the Gateway and inherits it.
+# Only directives that a --user service really applies are kept (a user manager
+# has no CAP_SYS_ADMIN: it builds the mount namespace in a user namespace).
+# Left out on purpose:
+#   CapabilityBoundingSet=, AmbientCapabilities=: dropping any capability makes
+#     /proc/<pid>/smaps_rollup unreadable, and the RAM measure (spec 9.1) with it.
+#   ProtectControlGroups=: it makes /sys/fs/cgroup read-only, and the Gateway
+#     creates one sub-cgroup per server there (Delegate=).
+#   ProtectHome=: servers read their CLIs' config and credentials in the home.
+#   ProcSubset=pid: node and uv read /proc/meminfo and /proc/cpuinfo.
+#   MemoryDenyWriteExecute=: Bun and node JIT need writable executable memory.
+#   RestrictNamespaces=: docker and browser-based servers create namespaces.
+# No new privileges through setuid binaries or file capabilities.
+NoNewPrivileges=yes
+# The whole file system is read-only, except the ReadWritePaths= below.
+ProtectSystem=strict
+# Private /tmp and /var/tmp, and a minimal /dev: no hardware for a child.
+PrivateTmp=yes
+PrivateDevices=yes
+# Other users' processes are hidden from /proc. Own children stay readable.
+ProtectProc=invisible
+# Kernel knobs, logs and modules are out of reach.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+# Files made by the Gateway and its children are private to the user.
+UMask=0077
+# State dir: $XDG_STATE_HOME/universal-mcp (Snapshots, server state). systemd 254 and
+# later make it here; older user managers map StateDirectory= to $XDG_CONFIG_HOME, so
+# the ReadWritePaths= line below keeps it writable on those too.
+StateDirectory=universal-mcp
+# What the Gateway and its servers write. `umcp install` creates each of them before
+# it starts the unit: a path missing at start is skipped ("-"), and its read-only
+# parent would keep anyone from creating it later.
+#   Config, Vault, state, managed runtimes and packages with their npm and uv caches
+#   heroku CLI (cache, config), docker CLI contexts, mongodb-mcp-server (logs, exports)
+# Nothing the user's own shell executes from is listed (~/.npm, ~/.cache/uv,
+# ~/.local/share/uv, ~/.local/share/heroku, ~/.docker/cli-plugins, ~/.docker/config.json):
+# a server writing there would run its code outside the sandbox at the next command.
+ReadWritePaths=-%h/.config/universal-mcp
+ReadWritePaths=-%h/.local/share/universal-mcp
+ReadWritePaths=-%h/.local/state/universal-mcp
+ReadWritePaths=-%h/.cache/heroku
+ReadWritePaths=-%h/.config/heroku
+ReadWritePaths=-%h/.docker/contexts
+ReadWritePaths=-%h/.mongodb/mongodb-mcp
+
 [Install]
 WantedBy=default.target
 ```
 
-- **`Type=exec`, sans watchdog** : Bun n'a pas de `sd_notify`. Un Gateway figé se voit tout de suite dans les Sessions, et la doc donne `systemctl --user restart umcp`. Le watchdog arrive en V1.2.
+- **`Type=exec` et `WatchdogSec=30s`** : systemd relance un Gateway figé. Bun n'a pas de `sd_notify` et ne sait pas écrire sur un socket Unix en datagramme. La méthode `watchdog.notify()` de `Platform` lance donc `systemd-notify WATCHDOG=1`, avec `$NOTIFY_SOCKET` dans son environnement. Ce processus enfant n'est pas le MainPID : l'unit pose `NotifyAccess=all`, qui accepte tout processus de son cgroup, sous-cgroup `gateway` compris. Un essai avec `systemd-run --user -p WatchdogSec=4 -p NotifyAccess=all` a confirmé qu'un envoi régulier garde l'unit en vie et qu'un arrêt des envois la fait tuer par `SIGABRT`, puis relancer par `Restart=on-failure`. La piste suivante, une unit `umcp-watchdog.timer` qui interroge `/health`, n'a pas été nécessaire.
+- **Le Gateway envoie `WATCHDOG=1` toutes les `WatchdogSec/2`**, soit 15 s, depuis un timer de la boucle principale (`Platform.setTimer`), dès le début de `start`. Une boucle bloquée n'arme plus rien et n'envoie plus rien : systemd relance après 30 s. Le Gateway n'envoie qu'avec `$WATCHDOG_USEC` et `$NOTIFY_SOCKET` définis, et `$WATCHDOG_PID` égal à son pid quand il l'est. Hors systemd (dev, CI, groupe de process, launchd, Docker), `watchdog.intervalMs` est indéfini : aucun timer, aucun envoi, aucune erreur. Un envoi qui échoue est un battement manqué, jamais une exception.
+- **Mise à jour** : `umcp install` réécrit l'unit et relance le service s'il tourne (14.4), ce qui apporte le watchdog aux installations existantes.
 - **`TimeoutStopSec=20s`** : 10 s de vidage, ~4 s pour la séquence d'arrêt menée en parallèle, et une marge.
-- **Ni filet mémoire ni sandboxing en V1** : ils arrivent en V1.2. Pas de capabilities non plus : elles rendraient `smaps_rollup` illisible pour la mesure.
+- **Sandboxing** : `systemd-analyze --user security umcp` passe de 9.2 (UNSAFE) à 6.3 (MEDIUM) sur l'unit seule, mesuré hors ligne. Le sandboxing s'applique aussi aux enfants, donc aux Serveurs agrégés. Seules les directives qu'un service `--user` applique sans CAP_SYS_ADMIN sont retenues : le manager d'utilisateur monte les espaces de noms dans un espace de noms utilisateur. Chacune est justifiée en commentaire dans l'unit.
+- **Hors de l'unit, volontairement** : `CapabilityBoundingSet=` et `AmbientCapabilities=` (retirer une capability rend `/proc/<pid>/smaps_rollup` illisible, donc la mesure de RAM de la section 9.1), `ProtectControlGroups=` (le Gateway crée un sous-cgroup par serveur), `ProtectHome=` (les serveurs lisent dans le home la configuration et les identifiants de leurs CLI), `ProcSubset=pid`, `MemoryDenyWriteExecute=` et `RestrictNamespaces=`.
+- **Dossiers en écriture** : `ProtectSystem=strict` rend tout le reste en lecture seule. Restent écrits : `~/.config/universal-mcp` (Config), `~/.local/share/universal-mcp` (Coffre, runtimes et paquets gérés, Python géré, caches npm et uv des installations, section 8.4), `~/.local/state/universal-mcp` (Snapshots), `~/.cache/heroku`, `~/.config/heroku`, `~/.docker/contexts` et `~/.mongodb/mongodb-mcp` (journaux et exports de mongodb-mcp-server). `StateDirectory=` ne suffit pas pour l'état : avant systemd 254, un manager d'utilisateur le place sous `$XDG_CONFIG_HOME`, d'où sa ligne `ReadWritePaths=`. `umcp install` crée chacun de ces dossiers avant de démarrer l'unit : systemd ignore une ligne `-` dont le chemin manque, et son parent en lecture seule empêche ensuite de le créer. Un dossier supprimé après coup revient au prochain `umcp install`. Les chemins par défaut sont écrits en dur : une Config qui déplace les `XDG_*` demande d'ajuster l'unit. Un serveur qui écrit ailleurs dans le home échoue en lecture seule : on ajoute un `ReadWritePaths=`.
+- **Dossiers d'où le shell exécute** : `~/.npm`, `~/.cache/uv`, `~/.local/share/uv`, `~/.local/share/heroku`, `~/.docker/cli-plugins` et `~/.docker/config.json` restent en lecture seule. Un serveur qui y écrirait ferait tourner son code hors du sandbox à la prochaine commande `npx`, `uvx`, `heroku` ou `docker` tapée par l'utilisateur. Une entrée lancée avec son wrapper (section 8.1) a donc besoin d'un `ReadWritePaths=` ajouté à la main (`~/.npm/_npx` pour npx, `~/.cache/uv` pour uvx), qui rouvre cette porte.
+- **Fuites connues** : le sandbox protège le système de fichiers, pas plus. Un serveur qui atteint le socket docker lance un conteneur qui monte le home en écriture. Un contexte réécrit dans `~/.docker/contexts` change le démon que vise le `docker` de l'utilisateur.
+- **`PrivateTmp=yes`** : le `/tmp` du Gateway est privé. Un serveur docker qui monte un chemin de `/tmp` (`-v /tmp/x:/x`) le résout côté dockerd, donc sur le `/tmp` de l'hôte.
+- **Mise à jour** : `umcp install` réécrit l'unit puis redémarre le Gateway (section 14.4) : une unit déjà installée reçoit le sandboxing sans autre geste.
+- **Pas de `MemoryMax=` ni de `MemoryHigh=`** : l'unit couvrirait aussi les Serveurs agrégés. Le filet de 1 Gio est écrit par le Gateway sur sa seule feuille `gateway` (section 9.11).
 - **Logs** : stdout et stderr vont à journald (section 13).
 - **Redémarrage** : `Restart=on-failure`, `RestartSec=1s` (section 9.10).
 
@@ -1401,14 +1478,14 @@ S'y ajoutent l'e2e vert avec Claude Code et `docs/branchement.md` complète.
 
 ### 15.4 V1.2 : durcissement
 
-**Contenu** : watchdog systemd ; filet `memory.max` de 1 Gio que le Gateway écrit sur sa propre feuille `gateway` (un `MemoryMax=` dans l'unit couvrirait aussi les Serveurs agrégés, et `MemoryHigh=` ralentirait une fuite sans l'arrêter) ; sandboxing de l'unit ; relais de l'elicitation `2026-07-28` et son test (section 5.6), puis réactivation de `delete` sur `mongo-write`. Jusque-là, `delete` reste coupé.
+**Contenu** : watchdog systemd ; filet `memory.max` de 1 Gio que le Gateway écrit sur sa propre feuille `gateway` (un `MemoryMax=` dans l'unit couvrirait aussi les Serveurs agrégés, et `MemoryHigh=` ralentirait une fuite sans l'arrêter) ; sandboxing de l'unit ; relais de l'elicitation `2026-07-28` et son test (section 5.6), puis réactivation de `delete` sur `mongo-write` si sa condition tient (section 5.6). Jusque-là, `delete` reste coupé.
 
 **Recette**
 
 - Un Gateway figé par `SIGSTOP` est relancé par le watchdog.
 - Un dépassement de `memory.max` sur la feuille `gateway` finit en OOM puis en relance, sans toucher aux Serveurs agrégés.
 - Le score de `systemd-analyze security umcp` est noté avant et après le sandboxing, et l'e2e reste vert sous sandbox.
-- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code, puis `delete` est réactivé.
+- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code. `delete` n'est réactivé que si la condition de la section 5.6 tient.
 
 ### 15.5 V1.3 : collecteur OTEL (candidat)
 

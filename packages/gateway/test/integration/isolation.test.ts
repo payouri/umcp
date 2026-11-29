@@ -185,3 +185,38 @@ test('a server that is not docker does not claim the page cache', async () => {
   const body = await health();
   expect(body.servers.echo?.memory_includes_page_cache).toBeUndefined();
 });
+
+test('in cgroup mode the Gateway caps its own leaf at 1 GiB when it starts', async () => {
+  harness = await startHarness({}, {}, { platform: { isolation: 'cgroup' } });
+  expect(harness.platform.gatewayMemoryLimits).toEqual([1024 ** 3]);
+  expect(
+    harness.gateway.problems().map((problem) => problem.code),
+  ).not.toContain('gateway_memory_limit_failed');
+});
+
+test('in process-group mode no ceiling is written', async () => {
+  harness = await startHarness({});
+  expect(harness.platform.gatewayMemoryLimits).toEqual([]);
+});
+
+test('a ceiling that cannot be written is a Problem and the Gateway still serves', async () => {
+  harness = await startHarness({ echo: entry }, undefined, {
+    platform: { isolation: 'cgroup', gatewayMemoryLimitError: 'EACCES' },
+  });
+  expect(
+    harness.gateway
+      .problems()
+      .find((problem) => problem.code === 'gateway_memory_limit_failed'),
+  ).toMatchObject({ severity: 'warning', carrier: { kind: 'gateway' } });
+  // A degraded but serving Gateway logs a warning, not an error (spec 13).
+  expect(
+    harness.logs.find((line) => line.event === 'gateway.memory_limit_failed'),
+  ).toMatchObject({ level: 'warn' });
+  expect((await health()).config.state).toBe('ok');
+  const client = await harness.connect();
+  const result = await client.callTool({
+    name: 'echo_twice',
+    arguments: { text: 'a' },
+  });
+  expect(result.isError).not.toBe(true);
+});

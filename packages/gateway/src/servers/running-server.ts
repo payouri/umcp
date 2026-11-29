@@ -1,6 +1,9 @@
 import {
   type CallToolResult,
+  CLIENT_CAPABILITIES_META_KEY,
   Client,
+  type ClientCapabilities,
+  type InputRequiredResult,
   isJSONRPCRequest,
   type JSONRPCMessage,
   LOG_LEVEL_META_KEY,
@@ -35,6 +38,14 @@ export class ServerCallError extends Error {
   ) {
     super(message);
   }
+}
+
+/**
+ * A call to a tool listed in `confirmTools` that the Gateway refuses, because
+ * the confirmation cannot be asked (spec section 5.6). Not the server's fault.
+ */
+export class ConfirmationRefusedError extends Error {
+  static readonly errorCode = 'confirmation_required';
 }
 
 /** Why an instance ended without being asked to. */
@@ -96,6 +107,23 @@ export interface CallOptions {
    * `notifications/message` for a request that carries one. `error` by default.
    */
   logLevel?: LoggingLevel;
+  /**
+   * The `elicitation` capability of the Session, when it declares one. Only a
+   * `2026-07-28` server is told, in the `_meta` of the request: it may then
+   * answer `inputRequired` (spec section 5.6). Left out, the server is told
+   * no client capability.
+   */
+  elicitation?: ClientCapabilities['elicitation'];
+  /**
+   * The tool is listed in `confirmTools`. Only a `2026-07-28` server can ask
+   * for the confirmation: any other gets no call, and `call` rejects with a
+   * `ConfirmationRefusedError`.
+   */
+  needsConfirmation?: boolean;
+  /** The `inputResponses` of a Session's retry, sent on to a `2026-07-28` server as they came. */
+  inputResponses?: Record<string, unknown>;
+  /** The `requestState` of a Session's retry, echoed byte for byte. */
+  requestState?: string;
   /** Every `notifications/progress` of the server, with the client's own token already removed. */
   onProgress?(progress: CallProgress): void;
   /**
@@ -159,7 +187,7 @@ export interface RunningServer {
     tool: string,
     args: Record<string, unknown> | undefined,
     options?: CallOptions,
-  ): Promise<CallToolResult>;
+  ): Promise<CallToolResult | InputRequiredResult>;
   stop(): Promise<void>;
 }
 
@@ -458,6 +486,11 @@ export async function startRunningServer(
       if (crashed) {
         throw new ServerCallError('crashed', `server ${spec.name} has exited`);
       }
+      if (options.needsConfirmation === true && !modern) {
+        throw new ConfirmationRefusedError(
+          `tool ${tool} needs a confirmation, and server ${spec.name} speaks ${client.getNegotiatedProtocolVersion()}, which cannot ask for one`,
+        );
+      }
       const key = nextCallKey++;
       let cause: 'session' | 'timeout' | 'server' | undefined;
       let serverReason: string | undefined;
@@ -513,15 +546,32 @@ export async function startRunningServer(
             params: {
               name: tool,
               arguments: args,
+              // A `2025-11-25` server has no `inputRequired` vocabulary.
+              ...(modern &&
+                options.inputResponses !== undefined && {
+                  inputResponses: options.inputResponses,
+                }),
+              ...(modern &&
+                options.requestState !== undefined && {
+                  requestState: options.requestState,
+                }),
               _meta: {
                 [CALL_KEY]: key,
                 ...(modern && {
                   [LOG_LEVEL_META_KEY]: options.logLevel ?? DEFAULT_LOG_LEVEL,
+                  ...(options.elicitation !== undefined && {
+                    [CLIENT_CAPABILITIES_META_KEY]: {
+                      elicitation: options.elicitation,
+                    },
+                  }),
                 }),
               },
             },
           },
           {
+            // An `inputRequired` result goes back to the Session, which
+            // answers it: the Gateway keeps no state in between.
+            allowInputRequired: true,
             timeout: spec.callTimeoutMs,
             resetTimeoutOnProgress: true,
             signal: controller.signal,

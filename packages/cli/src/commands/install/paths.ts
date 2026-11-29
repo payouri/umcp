@@ -3,6 +3,7 @@ import { join } from 'node:path';
 /** Where `umcp install` puts things: fixed under the home directory (spec section 14). */
 export function installPaths(home: string) {
   return {
+    home,
     binary: join(home, '.local', 'bin', 'umcp'),
     unit: join(home, '.config', 'systemd', 'user', UNIT_NAME),
     plist: join(home, 'Library', 'LaunchAgents', `${AGENT_LABEL}.plist`),

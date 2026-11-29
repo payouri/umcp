@@ -159,6 +159,10 @@ export {
   type Response200,
 } from './client.ts';
 export {
+  type ElicitationCapability,
+  ElicitationCapabilitySchema,
+} from './client-capabilities.ts';
+export {
   convertVariables,
   ENTRY_OPTION_KEYS,
   type EntryOptionKey,

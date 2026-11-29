@@ -52,6 +52,8 @@ export interface FakePlatformOptions {
   isolation?: Isolation;
   /** What `gatewayPssBytes` reports. */
   gatewayPssBytes?: number;
+  /** The message `limitGatewayMemory` rejects with: it succeeds by default. */
+  gatewayMemoryLimitError?: string;
   /** What `cgroupMemoryOfPid` reports per pid: nothing by default. */
   containerMemory?: Readonly<Record<string, number>>;
   /** What `run` does: succeeds with no output by default. */
@@ -64,6 +66,8 @@ export interface FakePlatformOptions {
   claudeEntries?: readonly string[];
   /** The units that are running: none by default. */
   activeUnits?: readonly string[];
+  /** `WatchdogSec` in milliseconds: no watchdog by default. */
+  watchdogIntervalMs?: number;
 }
 
 /** What a stop did to a fake process, in order. */
@@ -78,6 +82,8 @@ export interface FakePlatform extends Platform {
   readonly runs: RunOptions[];
   /** One entry per `download`, in order. */
   readonly downloads: DownloadOptions[];
+  /** The bytes of each `limitGatewayMemory` that was applied, in order. */
+  readonly gatewayMemoryLimits: number[];
   /** What `cgroupMemoryOfPid` reports, by pid. Tests set it. */
   readonly containerMemory: Record<string, number>;
   /** Number of fake processes that have not ended. */
@@ -92,6 +98,8 @@ export interface FakePlatform extends Platform {
   readonly systemdCalls: string[];
   /** Every `launchd` call, in order, as `bootstrap <plist>` or `bootout <label>`. */
   readonly launchdCalls: string[];
+  /** Number of `WATCHDOG=1` sent so far. */
+  readonly watchdogPings: number;
   /** Whether the Keychain holds the master key now. */
   keychainHasKey: boolean;
   /** Every MCP entry `claude` was asked to add, in order. */
@@ -164,6 +172,7 @@ export function createFakePlatform(
   let nextPid = 1000;
   let clock = 0;
   let nextSeq = 0;
+  let watchdogPings = 0;
   const timers = new Set<PendingTimer>();
   const systemdCalls: string[] = [];
   const claudeAdded: ClaudeMcpHttpEntry[] = [];
@@ -171,6 +180,7 @@ export function createFakePlatform(
   const activeUnits = new Set(settings.activeUnits);
   const sealedPaths: string[] = [];
   const launchdCalls: string[] = [];
+  const gatewayMemoryLimits: number[] = [];
   const containerMemory: Record<string, number> = {
     ...settings.containerMemory,
   };
@@ -178,6 +188,15 @@ export function createFakePlatform(
   const platform: FakePlatform = {
     os: settings.os ?? 'linux',
     isolation: settings.isolation ?? 'process-group',
+    limitGatewayMemory(bytes) {
+      if (platform.isolation !== 'cgroup') return Promise.resolve();
+      if (settings.gatewayMemoryLimitError !== undefined) {
+        return Promise.reject(new Error(settings.gatewayMemoryLimitError));
+      }
+      gatewayMemoryLimits.push(bytes);
+      return Promise.resolve();
+    },
+    gatewayMemoryLimits,
     gatewayPssBytes: () => Promise.resolve(settings.gatewayPssBytes),
     cgroupMemoryOfPid: (pid) =>
       Promise.resolve(
@@ -221,6 +240,16 @@ export function createFakePlatform(
     deleteKeychainMasterKey() {
       platform.keychainHasKey = false;
       return Promise.resolve();
+    },
+    watchdog: {
+      intervalMs: settings.watchdogIntervalMs,
+      notify() {
+        watchdogPings += 1;
+        return Promise.resolve();
+      },
+    },
+    get watchdogPings() {
+      return watchdogPings;
     },
     launchd: {
       bootstrap(plistPath) {

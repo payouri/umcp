@@ -293,6 +293,30 @@ describe('entries', () => {
     expect(config.servers.map((s) => s.name)).toEqual(['b']);
   });
 
+  test('confirmTools is deduplicated, and absent when it lists nothing', () => {
+    const config = parsed({
+      mcpServers: {
+        a: { command: 'x', confirmTools: ['drop', 'delete', 'drop'] },
+        b: { command: 'y' },
+      },
+    });
+    expect(config.servers.map((s) => s.confirmTools)).toEqual([
+      ['drop', 'delete'],
+      undefined,
+    ]);
+  });
+
+  test('a confirmTools that is not a list of names invalidates its entry alone', () => {
+    const config = parsed({
+      mcpServers: {
+        a: { command: 'x', confirmTools: 'drop' },
+        b: { command: 'x', confirmTools: [''] },
+        c: { command: 'x', confirmTools: [] },
+      },
+    });
+    expect(config.servers.map((s) => s.name)).toEqual(['c']);
+  });
+
   test('converts durations and applies the defaults', () => {
     const config = parsed({
       mcpServers: {

@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import type { HostOs, Isolation, Platform } from '../platform.ts';
-import { type CgroupOptions, detectCgroupParent } from './cgroup.ts';
+import {
+  type CgroupOptions,
+  detectCgroupParent,
+  limitLeafMemory,
+} from './cgroup.ts';
 import { cgroupMemoryOfPid } from './container.ts';
 import { download } from './download.ts';
 import {
@@ -20,6 +24,7 @@ import {
   sealMasterKey,
   unsealMasterKey,
 } from './system.ts';
+import { createWatchdog } from './watchdog.ts';
 
 export interface BunPlatformOptions {
   /** Where to look for a cgroup delegation: tests point it at a temporary tree. */
@@ -60,6 +65,10 @@ export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
     run,
     download,
     spawn: (spawnOptions) => spawn(spawnOptions, cgroupParent),
+    limitGatewayMemory: async (bytes) => {
+      if (cgroupParent !== undefined)
+        await limitLeafMemory(cgroupParent, bytes);
+    },
     gatewayPssBytes: ownPssBytes,
     cgroupMemoryOfPid: (pid) => cgroupMemoryOfPid(pid, options.cgroup),
     now: () => Date.now(),
@@ -72,6 +81,7 @@ export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
     keychainMasterKey: () => ensureKeychainKey(secrets()),
     deleteKeychainMasterKey: () => deleteKeychainKey(secrets()),
     systemd: createSystemd(env),
+    watchdog: createWatchdog(env),
     launchd: createLaunchd(env),
     claude: createClaudeCli(env),
     sealMasterKey: (key, path) => sealMasterKey(env, key, path),

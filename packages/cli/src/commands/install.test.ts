@@ -42,7 +42,49 @@ describe('the embedded unit', () => {
     expect(unit).toContain('LoadCredentialEncrypted=universal-mcp-key');
     expect(unit).toContain('ExecStart=%h/.local/bin/umcp serve --port 7337');
     expect(unit).toContain('Type=exec');
+    expect(unit).toContain('WatchdogSec=30s');
+    expect(unit).toContain('NotifyAccess=all');
     expect(unit).toContain('WantedBy=default.target');
+  });
+
+  // Spec 14.2: a capability dropped from the bounding set makes smaps_rollup unreadable.
+  test('sandboxes the service without touching capabilities or cgroups', () => {
+    const directives = unit
+      .split('\n')
+      .filter((line) => line !== '' && !line.startsWith('#'));
+    expect(directives).toContain('NoNewPrivileges=yes');
+    expect(directives).toContain('ProtectSystem=strict');
+    // Older user managers map StateDirectory= to $XDG_CONFIG_HOME: the state dir needs its own line.
+    expect(directives).toContain(
+      'ReadWritePaths=-%h/.local/state/universal-mcp',
+    );
+    // mongodb-mcp-server writes its logs and exports there, and exits when it cannot.
+    expect(directives).toContain('ReadWritePaths=-%h/.mongodb/mongodb-mcp');
+    // The user's shell executes code from these: a server writing there leaves the sandbox.
+    const writable = directives.filter((line) =>
+      line.startsWith('ReadWritePaths='),
+    );
+    for (const execPath of [
+      '%h/.npm',
+      '%h/.cache',
+      '%h/.cache/uv',
+      '%h/.local/share/uv',
+      '%h/.local/share/heroku',
+      '%h/.docker',
+      '%h/.mongodb',
+    ]) {
+      expect(writable).not.toContain(`ReadWritePaths=-${execPath}`);
+      expect(writable).not.toContain(`ReadWritePaths=${execPath}`);
+    }
+    for (const forbidden of [
+      'CapabilityBoundingSet=',
+      'AmbientCapabilities=',
+      'ProtectControlGroups=',
+      'ProtectHome=',
+      'MemoryDenyWriteExecute=',
+    ]) {
+      expect(directives.some((line) => line.startsWith(forbidden))).toBe(false);
+    }
   });
 });
 

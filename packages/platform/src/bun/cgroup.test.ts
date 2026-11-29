@@ -3,13 +3,18 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServerCgroup, detectCgroupParent } from './cgroup.ts';
+import {
+  createServerCgroup,
+  detectCgroupParent,
+  limitLeafMemory,
+} from './cgroup.ts';
 import { createBunPlatform } from './index.ts';
 
 let root: string;
@@ -108,5 +113,67 @@ describe('a server cgroup', () => {
     const group = createServerCgroup(parent(), 'fs', undefined);
     writeFileSync(join(group.dir, 'memory.current'), '4096\n');
     expect(await group.memoryBytes()).toBe(4096);
+  });
+});
+
+describe('the memory ceiling of the gateway leaf', () => {
+  const treeRoot = () => join(root, 'tree');
+  const leaf = () => join(root, 'tree/umcp.service/gateway');
+  const delegated = () => ({
+    root: treeRoot(),
+    selfFile: selfFile('/umcp.service/gateway'),
+  });
+
+  test('is written to the memory.max of the leaf, with no swap', async () => {
+    writeFileSync(join(leaf(), 'memory.swap.max'), 'max\n');
+    await limitLeafMemory(join(root, 'tree/umcp.service'), 1024 ** 3);
+    expect(readFileSync(join(leaf(), 'memory.max'), 'utf8')).toBe('1073741824');
+    expect(readFileSync(join(leaf(), 'memory.swap.max'), 'utf8')).toBe('0');
+  });
+
+  test('a kernel without swap accounting only gets memory.max', async () => {
+    await limitLeafMemory(join(root, 'tree/umcp.service'), 4096);
+    expect(readFileSync(join(leaf(), 'memory.max'), 'utf8')).toBe('4096');
+    // No file is created where the kernel shows none.
+    expect(existsSync(join(leaf(), 'memory.swap.max'))).toBe(false);
+  });
+
+  test('a memory.swap.max that refuses the write rejects', async () => {
+    // EISDIR stands in for EACCES or EROFS: it fails even under root.
+    mkdirSync(join(leaf(), 'memory.swap.max'));
+    const error = await limitLeafMemory(join(root, 'tree/umcp.service'), 4096)
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    expect((error as NodeJS.ErrnoException).code).toBe('EISDIR');
+  });
+
+  test('the cgroup platform writes it, and leaves the server sub-cgroups alone', async () => {
+    await createBunPlatform({ cgroup: delegated() }).limitGatewayMemory(4096);
+    expect(readFileSync(join(leaf(), 'memory.max'), 'utf8')).toBe('4096');
+    expect(
+      readdirSync(join(root, 'tree/umcp.service')).filter((name) =>
+        name.startsWith('srv-'),
+      ),
+    ).toEqual([]);
+  });
+
+  test('the process-group platform writes nothing', async () => {
+    const platform = createBunPlatform({
+      cgroup: {
+        root: treeRoot(),
+        selfFile: selfFile('/umcp.service/app-1.scope'),
+      },
+    });
+    await platform.limitGatewayMemory(4096);
+    expect(existsSync(join(leaf(), 'memory.max'))).toBe(false);
+  });
+
+  test('a write that fails rejects', async () => {
+    const platform = createBunPlatform({ cgroup: delegated() });
+    rmSync(leaf(), { recursive: true });
+    const error = await platform
+      .limitGatewayMemory(4096)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
   });
 });

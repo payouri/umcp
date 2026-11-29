@@ -34,6 +34,8 @@ export interface ProblemInput {
   memoryMaxApplied: boolean;
   shortSecrets: readonly string[];
   payloadsLogged: boolean;
+  /** Why the `memory.max` of the Gateway's leaf could not be written. */
+  memoryLimitError?: string;
 }
 
 /**
@@ -159,6 +161,15 @@ export function collectProblems(input: ProblemInput): Problem[] {
       carrier: { kind: 'gateway' },
       message:
         'the arguments and results of every tool call are written to the log (--log-payloads), masked and cut to 4 KiB',
+    });
+  }
+
+  if (input.memoryLimitError !== undefined) {
+    problems.push({
+      code: 'gateway_memory_limit_failed',
+      severity: 'warning',
+      carrier: { kind: 'gateway' },
+      message: `the memory.max of the gateway cgroup could not be written, so a leak is not capped: ${input.memoryLimitError}`,
     });
   }
 

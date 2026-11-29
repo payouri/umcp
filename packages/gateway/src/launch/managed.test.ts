@@ -372,6 +372,8 @@ describe('prepare', () => {
     ]);
     expect(first?.command).toBe(join(nodeBin(), 'npm'));
     expect(first?.env.PATH).toBe(`${nodeBin()}:/gateway/bin`);
+    // Spec 14.2: ~/.npm is read-only under the sandbox of the unit.
+    expect(first?.env.npm_config_cache).toBe(join(root, 'cache', 'npm'));
     expect(prepared).toEqual({
       command: join(
         bins('@heroku/mcp-server@1.2.13')[0] as string,
@@ -675,6 +677,7 @@ describe('prepare, uvx', () => {
       UV_TOOL_DIR: join(venv('mcp-thing@1.2.3'), 'tool'),
       UV_TOOL_BIN_DIR: join(venv('mcp-thing@1.2.3'), 'bin'),
       UV_PYTHON_INSTALL_DIR: join(root, 'python'),
+      UV_CACHE_DIR: join(root, 'cache', 'uv'),
     });
     expect(prepared).toEqual({
       command: join(venv('mcp-thing@1.2.3'), 'bin', 'mcp-thing'),

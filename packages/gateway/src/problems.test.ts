@@ -163,6 +163,15 @@ describe('collectProblems', () => {
     expect(codes(input())).not.toContain('payloads_logged:gateway');
   });
 
+  test('a memory.max that could not be written is a warning of the Gateway', () => {
+    expect(
+      collectProblems(input({ memoryLimitError: 'EACCES' })).find(
+        (p) => p.code === 'gateway_memory_limit_failed',
+      ),
+    ).toMatchObject({ severity: 'warning', carrier: { kind: 'gateway' } });
+    expect(codes(input())).not.toContain('gateway_memory_limit_failed:gateway');
+  });
+
   test('an unreadable file is an error of the Config, with its position', () => {
     const problems = collectProblems(
       input({

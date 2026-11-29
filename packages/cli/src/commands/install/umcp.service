@@ -3,6 +3,8 @@ Description=Gateway MCP universel
 
 [Service]
 Type=exec
+WatchdogSec=30s
+NotifyAccess=all
 ExecStart=%h/.local/bin/umcp serve --port 7337
 LoadCredentialEncrypted=universal-mcp-key
 Delegate=yes
@@ -11,6 +13,59 @@ KillMode=mixed
 Restart=on-failure
 RestartSec=1s
 TimeoutStopSec=20s
+
+# Sandboxing. Every Aggregated Server is a child of the Gateway and inherits it.
+# Only directives that a --user service really applies are kept (a user manager
+# has no CAP_SYS_ADMIN: it builds the mount namespace in a user namespace).
+# Left out on purpose:
+#   CapabilityBoundingSet=, AmbientCapabilities=: dropping any capability makes
+#     /proc/<pid>/smaps_rollup unreadable, and the RAM measure (spec 9.1) with it.
+#   ProtectControlGroups=: it makes /sys/fs/cgroup read-only, and the Gateway
+#     creates one sub-cgroup per server there (Delegate=).
+#   ProtectHome=: servers read their CLIs' config and credentials in the home.
+#   ProcSubset=pid: node and uv read /proc/meminfo and /proc/cpuinfo.
+#   MemoryDenyWriteExecute=: Bun and node JIT need writable executable memory.
+#   RestrictNamespaces=: docker and browser-based servers create namespaces.
+# No new privileges through setuid binaries or file capabilities.
+NoNewPrivileges=yes
+# The whole file system is read-only, except the ReadWritePaths= below.
+ProtectSystem=strict
+# Private /tmp and /var/tmp, and a minimal /dev: no hardware for a child.
+PrivateTmp=yes
+PrivateDevices=yes
+# Other users' processes are hidden from /proc. Own children stay readable.
+ProtectProc=invisible
+# Kernel knobs, logs and modules are out of reach.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+# Files made by the Gateway and its children are private to the user.
+UMask=0077
+# State dir: $XDG_STATE_HOME/universal-mcp (Snapshots, server state). systemd 254 and
+# later make it here; older user managers map StateDirectory= to $XDG_CONFIG_HOME, so
+# the ReadWritePaths= line below keeps it writable on those too.
+StateDirectory=universal-mcp
+# What the Gateway and its servers write. `umcp install` creates each of them before
+# it starts the unit: a path missing at start is skipped ("-"), and its read-only
+# parent would keep anyone from creating it later.
+#   Config, Vault, state, managed runtimes and packages with their npm and uv caches
+#   heroku CLI (cache, config), docker CLI contexts, mongodb-mcp-server (logs, exports)
+# Nothing the user's own shell executes from is listed (~/.npm, ~/.cache/uv,
+# ~/.local/share/uv, ~/.local/share/heroku, ~/.docker/cli-plugins, ~/.docker/config.json):
+# a server writing there would run its code outside the sandbox at the next command.
+ReadWritePaths=-%h/.config/universal-mcp
+ReadWritePaths=-%h/.local/share/universal-mcp
+ReadWritePaths=-%h/.local/state/universal-mcp
+ReadWritePaths=-%h/.cache/heroku
+ReadWritePaths=-%h/.config/heroku
+ReadWritePaths=-%h/.docker/contexts
+ReadWritePaths=-%h/.mongodb/mongodb-mcp
 
 [Install]
 WantedBy=default.target

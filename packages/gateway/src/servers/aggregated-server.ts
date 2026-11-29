@@ -1,4 +1,8 @@
-import type { CallToolResult, Tool } from '@modelcontextprotocol/client';
+import type {
+  CallToolResult,
+  InputRequiredResult,
+  Tool,
+} from '@modelcontextprotocol/client';
 import type { ServerState, Snapshot } from '@umcp/contracts';
 import type { Platform, Timer } from '@umcp/platform';
 import type { ServerSpec } from '../config/parse.ts';
@@ -100,6 +104,8 @@ export interface AggregatedServer {
   readonly name: string;
   /** From the Snapshot: empty until the server has been discovered. */
   readonly tools: readonly Tool[];
+  /** Whether the entry lists this tool, under the server's name, in `confirmTools`. */
+  needsConfirmation(tool: string): boolean;
   /** From the Snapshot: what the server said of itself, if anything. */
   readonly instructions: string | undefined;
   /** Whether a Snapshot exists, read from disk or written by a start. */
@@ -151,10 +157,11 @@ export interface AggregatedServer {
     tool: string,
     args: Record<string, unknown> | undefined,
     options?: CallOptions,
-  ): Promise<CallToolResult>;
+  ): Promise<CallToolResult | InputRequiredResult>;
   /**
-   * Applies the options of the Gateway of a changed entry: the delays reach
-   * the next calls and starts, `memoryMax` the next start. Nothing restarts.
+   * Applies the options of the Gateway of a changed entry: the delays and
+   * `confirmTools` reach the next calls and starts, `memoryMax` the next
+   * start. Nothing restarts.
    */
   setOptions(options: ServerSpec): void;
   /**
@@ -734,6 +741,7 @@ export async function createAggregatedServer(
 
   return {
     name: spec.name,
+    needsConfirmation: (tool) => spec.confirmTools?.includes(tool) ?? false,
     get tools() {
       return snapshot?.tools ?? [];
     },
@@ -862,6 +870,8 @@ export async function createAggregatedServer(
       spec.idleTimeoutMs = options.idleTimeoutMs;
       if (options.memoryMax === undefined) delete spec.memoryMax;
       else spec.memoryMax = options.memoryMax;
+      if (options.confirmTools === undefined) delete spec.confirmTools;
+      else spec.confirmTools = options.confirmTools;
     },
 
     useEnv(next) {

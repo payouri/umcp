@@ -97,6 +97,11 @@ export const ServerEntrySchema = z.object({
       description:
         'Memory ceiling of the server, in the systemd syntax (base 1024): "512M", "1G". No limit when absent.',
     }),
+  confirmTools: z.array(z.string().min(1)).optional().meta({
+    description:
+      'The tools of this server, under its own names (`drop-collection`, not `mongo-write_drop-collection`), that must be confirmed by the user. The Gateway refuses them to a Session that does not declare elicitation, and on a server that does not speak 2026-07-28.',
+    default: [],
+  }),
 });
 export type ServerEntry = z.infer<typeof ServerEntrySchema>;
 

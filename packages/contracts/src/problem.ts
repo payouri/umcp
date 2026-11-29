@@ -37,6 +37,7 @@ export const ProblemCodeSchema = z.enum([
   'launched_with_wrapper',
   'docker_name_replaced',
   'docker_memory_replaced',
+  'gateway_memory_limit_failed',
 ]);
 export type ProblemCode = z.infer<typeof ProblemCodeSchema>;
 

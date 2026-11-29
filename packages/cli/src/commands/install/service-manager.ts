@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, rm } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Platform } from '@umcp/platform';
 import { DEFAULT_PORT } from '../serve.ts';
 import { writeFileAtomic } from './files.ts';
@@ -33,10 +33,28 @@ const exists = (path: string): Promise<boolean> =>
     () => false,
   );
 
+/**
+ * The `ReadWritePaths=` of the unit, under `home`. systemd skips one that is
+ * missing at start, and the sandbox keeps its parent read-only (spec 14.2).
+ */
+export function writablePaths(unitText: string, home: string): string[] {
+  const paths: string[] = [];
+  for (const line of unitText.split('\n')) {
+    const match = /^ReadWritePaths=-?%h\/(.+)$/.exec(line.trim());
+    if (match?.[1] !== undefined) paths.push(join(home, match[1]));
+  }
+  return paths;
+}
+
 function systemdService(platform: Platform, paths: Paths): ServiceManager {
   return {
     readsEnvironmentD: true,
-    write: () => writeFileAtomic(paths.unit, unit, 0o644),
+    async write() {
+      for (const dir of writablePaths(unit, paths.home)) {
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+      }
+      await writeFileAtomic(paths.unit, unit, 0o644);
+    },
     async masterKey(print) {
       if (!(await exists(paths.sealedKey))) {
         await mkdir(dirname(paths.sealedKey), { recursive: true, mode: 0o700 });

@@ -127,6 +127,24 @@ export interface Systemd {
   enableLinger(): Promise<void>;
 }
 
+/**
+ * The systemd watchdog (spec section 14.2). Outside a unit with `WatchdogSec=`
+ * (dev, CI, a process group, macOS, Docker) there is none, and nothing is sent.
+ */
+export interface Watchdog {
+  /**
+   * `WatchdogSec` in milliseconds, from `$WATCHDOG_USEC`. Undefined when the
+   * process is not under a watchdog. Detected once, when the platform is made.
+   */
+  readonly intervalMs: number | undefined;
+  /**
+   * Sends `WATCHDOG=1` to the manager. Rejects when the send fails (no
+   * `systemd-notify`, a socket that cannot be written): the caller decides
+   * what to do with a missed beat, and systemd what it costs.
+   */
+  notify(): Promise<void>;
+}
+
 /** The `launchd` user domain (`gui/<uid>`), as `umcp install` and `umcp uninstall` drive it on macOS. */
 export interface Launchd {
   /** `launchctl bootstrap`: loads the agent from its plist and, with `RunAtLoad`, starts it. */
@@ -171,6 +189,12 @@ export interface Platform {
   run(options: RunOptions): Promise<RunResult>;
   /** Downloads a file and checks its SHA-256. Rejects on a network error or a mismatch. */
   download(options: DownloadOptions): Promise<void>;
+  /**
+   * Writes `bytes` into the `memory.max` of the Gateway's own `gateway` leaf,
+   * so that a leak ends in an OOM of the Gateway alone. Does nothing in
+   * process-group mode, where there is no leaf. Rejects when the write fails.
+   */
+  limitGatewayMemory(bytes: number): Promise<void>;
   /** The PSS of the Gateway's own process, or undefined where it cannot be read. */
   gatewayPssBytes(): Promise<number | undefined>;
   /**
@@ -190,6 +214,7 @@ export interface Platform {
    */
   masterKey(): Promise<Uint8Array>;
   readonly systemd: Systemd;
+  readonly watchdog: Watchdog;
   readonly launchd: Launchd;
   /**
    * The master key of the Keychain item `universal-mcp/universal-mcp-key`, made

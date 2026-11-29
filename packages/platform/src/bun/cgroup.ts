@@ -1,4 +1,10 @@
-import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import {
+  constants,
+  mkdirSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { readFile, rmdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -50,6 +56,30 @@ export function detectCgroupParent(
     return parent;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Caps the memory of the `gateway` leaf, the Gateway's own cgroup. The servers
+ * sit in sibling sub-cgroups, so the cap never reaches them.
+ */
+export async function limitLeafMemory(
+  parent: string,
+  bytes: number,
+): Promise<void> {
+  const leaf = join(parent, GATEWAY_LEAF);
+  await writeFile(join(leaf, 'memory.max'), `${bytes}`);
+  try {
+    // Swap would let a leak sit past its ceiling instead of dying at it. The
+    // file is opened without O_CREAT: on cgroupfs, creating a missing file
+    // fails with EACCES, which would hide a missing file behind a real refusal.
+    await writeFile(join(leaf, 'memory.swap.max'), '0', {
+      flag: constants.O_WRONLY | constants.O_TRUNC,
+    });
+  } catch (error) {
+    // No swap accounting on this kernel: nothing to keep out. Any other
+    // failure leaves swap open, and the caller raises the Problem.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 }
 

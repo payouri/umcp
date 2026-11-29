@@ -1,5 +1,9 @@
-import type { CallToolResult } from '@modelcontextprotocol/client';
 import {
+  type CallToolResult,
+  CLIENT_CAPABILITIES_META_KEY,
+  type ClientCapabilities,
+  type InputRequiredResult,
+  isInputRequiredResult,
   LOG_LEVEL_META_KEY,
   type LoggingLevel,
 } from '@modelcontextprotocol/client';
@@ -12,7 +16,11 @@ import {
   Server,
   type Tool,
 } from '@modelcontextprotocol/server';
-import { exposedName, MAX_EXPOSED_NAME_LENGTH } from '@umcp/contracts';
+import {
+  ElicitationCapabilitySchema,
+  exposedName,
+  MAX_EXPOSED_NAME_LENGTH,
+} from '@umcp/contracts';
 import type { Logger } from '../log/logger.ts';
 import type { Masker } from '../log/masker.ts';
 import { truncateBytes } from '../log/truncate.ts';
@@ -20,6 +28,7 @@ import type { AggregatedServer } from '../servers/aggregated-server.ts';
 import {
   CallCancelledError,
   type CallProgress,
+  ConfirmationRefusedError,
   ServerCallError,
   ServerCancelledError,
 } from '../servers/running-server.ts';
@@ -119,11 +128,48 @@ const LOGGING_LEVELS: readonly LoggingLevel[] = [
   'emergency',
 ];
 
+/** A reserved key of the Session's request envelope, whatever its shape. */
+function envelopeValue(envelope: unknown, key: string): unknown {
+  return typeof envelope === 'object' && envelope !== null
+    ? Reflect.get(envelope, key)
+    : undefined;
+}
+
 /** The Session's `logLevel`, when its request carries a valid one. */
 function sessionLogLevel(envelope: unknown): LoggingLevel | undefined {
-  if (typeof envelope !== 'object' || envelope === null) return undefined;
-  const level: unknown = Reflect.get(envelope, LOG_LEVEL_META_KEY);
+  const level = envelopeValue(envelope, LOG_LEVEL_META_KEY);
   return LOGGING_LEVELS.find((known) => known === level);
+}
+
+/**
+ * The `elicitation` capability of the Session, when its request declares one.
+ * A malformed declaration is no declaration, and is never forwarded to the
+ * server.
+ */
+function sessionElicitation(
+  envelope: unknown,
+): ClientCapabilities['elicitation'] {
+  const capabilities = envelopeValue(envelope, CLIENT_CAPABILITIES_META_KEY);
+  const parsed = ElicitationCapabilitySchema.safeParse(
+    envelopeValue(capabilities, 'elicitation'),
+  );
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Only an elicitation the Session said it can answer goes back to it:
+ * `roots` and `sampling` are never relayed (spec section 5.6).
+ */
+function isRelayableInput(
+  result: InputRequiredResult,
+  elicitation: ClientCapabilities['elicitation'],
+): boolean {
+  return (
+    elicitation !== undefined &&
+    Object.values(result.inputRequests ?? {}).every(
+      (request) => request.method === 'elicitation/create',
+    )
+  );
 }
 
 const byteLength = (value: unknown) =>
@@ -248,6 +294,36 @@ export function createRelay(
           .catch(() => {});
       };
 
+      const elicitation = sessionElicitation(ctx.mcpReq.envelope);
+      const requestState = ctx.mcpReq.requestState();
+
+      // The Session lacks a capability: not a degraded service, so `info`.
+      const refuse = (message: string) => {
+        const errorCode = ConfirmationRefusedError.errorCode;
+        log.info(
+          'tool.call',
+          line({
+            server: route.server.name,
+            outcome: 'confirmation_refused',
+            errorCode,
+          }),
+        );
+        return new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          masker.mask(message),
+          { errorCode },
+        );
+      };
+
+      // Without the capability, the server would take the silence for a yes
+      // (spec section 5.6): the call never reaches it.
+      const needsConfirmation = route.server.needsConfirmation(route.tool);
+      if (needsConfirmation && elicitation === undefined) {
+        throw refuse(
+          `tool ${request.params.name} needs a confirmation, and this Session does not declare the elicitation capability`,
+        );
+      }
+
       try {
         const result = await route.server.call(
           route.tool,
@@ -256,20 +332,50 @@ export function createRelay(
             signal: ctx.mcpReq.signal,
             ...(tokenName !== undefined && { token: tokenName }),
             logLevel: sessionLogLevel(ctx.mcpReq.envelope),
+            ...(needsConfirmation && { needsConfirmation }),
+            ...(elicitation !== undefined && { elicitation }),
+            ...(ctx.mcpReq.inputResponses !== undefined && {
+              inputResponses: ctx.mcpReq.inputResponses,
+            }),
+            ...(typeof requestState === 'string' && { requestState }),
             ...(progressToken !== undefined && {
               onProgress: toSession,
               onHeartbeat: toSession,
             }),
           },
         );
-        // A server's error can print its env: only what is not an error goes out as is.
-        const relayed = result.isError ? masker.maskDeep(result) : result;
-        const errorCode = result.isError ? moduleErrorCode(relayed) : undefined;
+        // A server's error can print its env: only what is not an error goes
+        // out as is. `requestState` is opaque and goes back byte for byte.
+        let relayed: CallToolResult | InputRequiredResult;
+        let outcome: 'ok' | 'tool_error' | 'input_required';
+        let errorCode: string | undefined;
+        if (isInputRequiredResult(result)) {
+          if (!isRelayableInput(result, elicitation)) {
+            throw new ServerCallError(
+              'server_failed',
+              `server ${route.server.name} asked for input that the Session did not offer`,
+            );
+          }
+          outcome = 'input_required';
+          relayed = {
+            ...result,
+            ...(result.inputRequests !== undefined && {
+              inputRequests: masker.maskDeep(result.inputRequests),
+            }),
+          };
+        } else if (result.isError) {
+          outcome = 'tool_error';
+          relayed = masker.maskDeep(result);
+          errorCode = moduleErrorCode(relayed);
+        } else {
+          outcome = 'ok';
+          relayed = result;
+        }
         log.info(
           'tool.call',
           line({
             server: route.server.name,
-            outcome: result.isError ? 'tool_error' : 'ok',
+            outcome,
             ...(errorCode !== undefined && { errorCode }),
             resultBytes: byteLength(result),
           }),
@@ -283,6 +389,9 @@ export function createRelay(
         }
         return relayed;
       } catch (error) {
+        if (error instanceof ConfirmationRefusedError) {
+          throw refuse(error.message);
+        }
         if (error instanceof CallCancelledError) {
           log.info(
             'tool.call',

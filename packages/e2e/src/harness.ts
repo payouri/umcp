@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { ClientOptions } from '@modelcontextprotocol/client';
 import { umcpBin } from './umcp-bin.ts';
 import { seedVault } from './vault-seed.ts';
@@ -101,7 +102,8 @@ export interface StartOptions {
   allowDegraded?: boolean;
 }
 
-async function freePort(): Promise<number> {
+/** A port nobody listens on right now. The caller binds it soon, so the race is short. */
+export async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address();
@@ -110,6 +112,26 @@ async function freePort(): Promise<number> {
     throw new Error('no free port');
   }
   return address.port;
+}
+
+/**
+ * Polls `check` until it returns something other than `undefined`. A check
+ * that throws counts as not ready yet.
+ */
+export async function waitFor<T>(
+  check: () => T | undefined | Promise<T | undefined>,
+  what: string,
+  { ms = 20_000, stepMs = 25 }: { ms?: number; stepMs?: number } = {},
+): Promise<T> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const found = await Promise.resolve()
+      .then(check)
+      .catch(() => undefined);
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await sleep(stepMs);
+  }
 }
 
 /** Starts the compiled binary on a free port and waits until it has discovered its servers. */

@@ -50,6 +50,11 @@ export interface ServerSpec {
   idleTimeoutMs: number | typeof IDLE_NEVER;
   /** Systemd syntax, base 1024. Absent: no limit. */
   memoryMax?: string;
+  /**
+   * The server's own names of the tools that need a confirmation: refused
+   * when it cannot be asked (spec section 5.6). Deduplicated. Absent: none.
+   */
+  confirmTools?: string[];
 }
 
 /**
@@ -444,6 +449,10 @@ export function parseConfig(text: string): ParseResult {
         entry.data.idleTimeout ?? settings.idleTimeout,
       ),
       memoryMax: entry.data.memoryMax,
+      ...(entry.data.confirmTools !== undefined &&
+        entry.data.confirmTools.length > 0 && {
+          confirmTools: [...new Set(entry.data.confirmTools)],
+        }),
     };
     entries.push({ name, state: 'enabled', spec });
     servers.push(spec);
