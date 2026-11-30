@@ -35,7 +35,11 @@ import { Switch } from './components/ui/switch.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
-import { tokenResource } from './resource-keys.ts';
+import {
+  settingsResource,
+  tokenCreateResource,
+  tokenResource,
+} from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
 
 const NEVER_USED = 'pas encore utilisé depuis le démarrage';
@@ -118,7 +122,7 @@ function NewTokenForm({
   onDismiss: () => void;
 }) {
   const create = useCreateToken(client);
-  const resource = useResource('tokens:new');
+  const resource = useResource(tokenCreateResource);
   const [name, setName] = useState('');
   const [failure, setFailure] = useState<string>();
   const validName = SERVER_NAME_PATTERN.test(name);
@@ -301,11 +305,10 @@ const LOG_LEVEL_DEFAULT = 'info';
  * The three global settings are one resource: they write through the same
  * route, so an action on one blocks the other two.
  */
-const SETTINGS_RESOURCE = 'settings';
 
 function OpenapiPanel({ client, on }: { client: Client; on: boolean }) {
   const set = useSetOpenapi(client);
-  const resource = useResource(SETTINGS_RESOURCE);
+  const resource = useResource(settingsResource);
   const [failed, setFailed] = useState(false);
   const url = `${window.location.origin}${OPENAPI_PATH}`;
 
@@ -372,7 +375,7 @@ function GlobalSettingsForm({
   settings: Settings;
 }) {
   const set = useSetSettings(client);
-  const resource = useResource(SETTINGS_RESOURCE);
+  const resource = useResource(settingsResource);
   const [draft, setDraft] = useState<string>();
   const [failed, setFailed] = useState(false);
   const idle = settings.idleTimeout ?? DEFAULT_IDLE_TIMEOUT;

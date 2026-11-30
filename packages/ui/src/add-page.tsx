@@ -28,6 +28,7 @@ import {
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
 import { errorProps } from './field-state.ts';
+import { addImportResource, addReadResource } from './resource-keys.ts';
 import { secretStates } from './server-page.tsx';
 import { Shell } from './shell.tsx';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
@@ -63,10 +64,8 @@ const READ_FAILED = "Impossible de lire l'entrée à remplacer.";
 
 // Reading an entry to replace and the import block each other: an import must
 // not start on an ETag still being read. The import alone blocks the fields.
-const READ_RESOURCE = 'add:read';
-const IMPORT_RESOURCE = 'add:import';
-const BLOCKED_BY_IMPORT = [IMPORT_RESOURCE];
-const BLOCKED_BY_READ = [READ_RESOURCE];
+const BLOCKED_BY_IMPORT = [addImportResource];
+const BLOCKED_BY_READ = [addReadResource];
 
 const isRefused = (error: unknown) =>
   error instanceof ApiError && error.status === 401;
@@ -97,11 +96,13 @@ export function AddPage({
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   const [items, setItems] = useState<Item[]>([]);
-  const reading = useResource(READ_RESOURCE, { blockedBy: BLOCKED_BY_IMPORT });
-  const importing = useResource(IMPORT_RESOURCE, {
+  const reading = useResource(addReadResource, {
+    blockedBy: BLOCKED_BY_IMPORT,
+  });
+  const importing = useResource(addImportResource, {
     blockedBy: BLOCKED_BY_READ,
   });
-  const fields = useResource(IMPORT_RESOURCE);
+  const fields = useResource(addImportResource);
 
   const refusedOnError = (error: unknown) => {
     if (isRefused(error)) onRefused();

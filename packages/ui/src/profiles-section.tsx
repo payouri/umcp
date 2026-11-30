@@ -37,6 +37,13 @@ import {
   profilesQueryOptions,
   useProfileAction,
 } from './profiles-state.ts';
+import {
+  deleteProfileLabel,
+  hideToolLabel,
+  memberLabel,
+  type ProfileLabel,
+  profilesResource,
+} from './resource-keys.ts';
 import { CONFIG_NOT_RELOADED_TEXT, ConfigNotReloaded } from './state-query.ts';
 
 const PLACEHOLDER = '';
@@ -80,7 +87,7 @@ function InstructionsEditor({
   id: string;
   instructions: string | undefined;
   assembled: string | undefined;
-  working: (key: string) => boolean;
+  working: (label: ProfileLabel) => boolean;
   onSave: (text: string | undefined) => void;
   onReset: () => void;
 }) {
@@ -170,8 +177,8 @@ function ProfileRow({
   instructions: string | undefined;
   servers: Record<string, StateServer>;
   problems: Problem[];
-  working: (key: string) => boolean;
-  onAction: (key: string, action: ProfileAction) => void;
+  working: (label: ProfileLabel) => boolean;
+  onAction: (label: ProfileLabel, action: ProfileAction) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const instructionsId = useId();
@@ -180,14 +187,14 @@ function ProfileRow({
     ...Object.keys(servers),
     ...members.filter((member) => servers[member] === undefined),
   ];
-  const deleteKey = `delete:${name}`;
+  const deleteLabel = deleteProfileLabel(name);
   const tools = memberTools(members, servers);
   const unlisted = unlistedHidden(hide, tools);
   const assembled = assembledInstructions(members, servers);
 
   // Every write sends the whole Profile: the Config keeps no field the UI omits.
-  const write = (key: string, change: ProfileChange) =>
-    onAction(key, {
+  const write = (label: ProfileLabel, change: ProfileChange) =>
+    onAction(label, {
       kind: 'write',
       name,
       etag,
@@ -198,7 +205,7 @@ function ProfileRow({
     });
 
   const toggleTool = (exposed: string, visible: boolean) =>
-    write(`hide:${name}:${exposed}`, {
+    write(hideToolLabel(name, exposed), {
       hide: visible
         ? hide.filter((entry) => entry !== exposed)
         : [...hide, exposed],
@@ -218,9 +225,9 @@ function ProfileRow({
               <Button
                 variant="destructive"
                 size="sm"
-                working={working(deleteKey)}
+                working={working(deleteLabel)}
                 onClick={() =>
-                  onAction(deleteKey, { kind: 'delete', name, etag })
+                  onAction(deleteLabel, { kind: 'delete', name, etag })
                 }
               >
                 Confirmer la suppression
@@ -268,14 +275,14 @@ function ProfileRow({
         {names.map((server) => {
           const note = memberNote(servers[server]?.state);
           const absent = servers[server] === undefined;
-          const key = `members:${name}:${server}`;
+          const label = memberLabel(name, server);
           return (
             <Label key={server} className="flex items-center gap-2 font-normal">
               <Checkbox
                 checked={members.includes(server)}
-                working={working(key)}
+                working={working(label)}
                 onChange={(event) =>
-                  write(key, {
+                  write(label, {
                     servers: toggleMember(
                       members,
                       server,
@@ -327,7 +334,7 @@ function ProfileRow({
                     <Label className="flex items-center gap-2 font-normal">
                       <Switch
                         checked={!hide.includes(exposed)}
-                        working={working(`hide:${name}:${exposed}`)}
+                        working={working(hideToolLabel(name, exposed))}
                         onCheckedChange={(visible) =>
                           toggleTool(exposed, visible)
                         }
@@ -362,7 +369,7 @@ function ProfileRow({
                     variant="outline"
                     size="sm"
                     aria-label={`Retirer ${exposed} du masque`}
-                    working={working(`hide:${name}:${exposed}`)}
+                    working={working(hideToolLabel(name, exposed))}
                     onClick={() => toggleTool(exposed, true)}
                   >
                     Retirer du masque
@@ -400,7 +407,7 @@ export function ProfilesSection({
 }) {
   const profiles = useQuery(profilesQueryOptions(client));
   const write = useProfileAction(client);
-  const resource = useResource('profiles');
+  const resource = useResource(profilesResource);
   const load = useInitialLoad(profiles.isPending);
   const [failure, setFailure] = useState<{ error: unknown }>();
   const [draft, setDraft] = useState('');
@@ -413,10 +420,14 @@ export function ProfilesSection({
   const current = state.default_profile;
   const loaded = profiles.data !== undefined && !load.busy;
 
-  const perform = (key: string, action: ProfileAction, done?: () => void) => {
+  const perform = (
+    label: ProfileLabel,
+    action: ProfileAction,
+    done?: () => void,
+  ) => {
     setFailure(undefined);
     void resource.run(() => write(action), {
-      label: key,
+      label,
       onSuccess: () => done?.(),
       onError: (error) => setFailure({ error }),
     });

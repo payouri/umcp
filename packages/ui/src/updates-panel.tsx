@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ResourceScope, useResource } from './action.tsx';
 import { DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { updateResource, updatesCheckResource } from './resource-keys.ts';
 import {
   CONFIG_NOT_RELOADED_TEXT,
   ConfigNotReloaded,
@@ -19,8 +20,7 @@ const publishedOn = (iso: string) => iso.slice(0, 10);
 
 const updateId = ({ registry, package: name }: Update) => `${registry}:${name}`;
 
-const CHECK_RESOURCE = 'updates:check';
-const BLOCKED_BY_CHECK = [CHECK_RESOURCE];
+const BLOCKED_BY_CHECK = [updatesCheckResource];
 
 /** One proposal. Its button is blocked by its own action and by the check. */
 function UpdateRow({
@@ -30,7 +30,7 @@ function UpdateRow({
   update: Update;
   accept: (update: Update) => Promise<void>;
 }) {
-  const resource = useResource(`update:${updateId(update)}`, {
+  const resource = useResource(updateResource(updateId(update)), {
     blockedBy: BLOCKED_BY_CHECK,
   });
   const [failed, setFailed] = useState<{ error: unknown }>();
@@ -92,7 +92,7 @@ export function UpdatesPanel({
 }) {
   const check = useCheckVersions(client);
   const accept = useAcceptVersion(client);
-  const checking = useResource(CHECK_RESOURCE);
+  const checking = useResource(updatesCheckResource);
   const [checkFailed, setCheckFailed] = useState(false);
 
   const onCheck = () => {

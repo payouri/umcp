@@ -9,8 +9,9 @@ import {
   DialogFooter,
   DialogTitle,
 } from './components/ui/dialog.tsx';
+import type { ConfirmLabel, ResourceKey } from './resource-keys.ts';
 
-const CONFIRM = 'confirm';
+const CONFIRM: ConfirmLabel = 'confirm';
 
 /**
  * A confirmation that runs one task on its own resource. Until the task ends,
@@ -27,7 +28,7 @@ export function ConfirmDialog({
   onDone,
   onClose,
 }: {
-  resourceKey: string;
+  resourceKey: ResourceKey<ConfirmLabel>;
   title: string;
   description: ReactNode;
   confirmLabel: string;

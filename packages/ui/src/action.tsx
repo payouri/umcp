@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { ResourceKey } from './resource-keys.ts';
 
 /**
  * The delays of an action and the scheduler that counts them. `App` takes it
@@ -106,26 +107,26 @@ interface ActionHandlers<T> {
   onError?: (error: unknown) => void;
 }
 
-interface RunOptions<T> extends ActionHandlers<T> {
+interface RunOptions<T, L extends string = never> extends ActionHandlers<T> {
   /** Names the control that starts the action, for `working`. */
-  label?: string;
+  label?: L;
 }
 
-export interface Resource {
+export interface Resource<L extends string = never> {
   blocked: boolean;
   pending: boolean;
   /** Whether the running action was started by the control with this label. */
-  working: (label: string) => boolean;
+  working: (label: L) => boolean;
   /**
    * Runs a task on the resource. A call made while the resource is blocked is
    * ignored. The handlers and the unblocking come together, once the task
    * is done, the queries it invalidates are read again and the indicator, if
    * it showed, has stayed its minimum.
    */
-  run<T>(task: () => Promise<T>, options?: RunOptions<T>): Promise<void>;
+  run<T>(task: () => Promise<T>, options?: RunOptions<T, L>): Promise<void>;
 }
 
-const NO_KEYS: readonly string[] = [];
+const NO_KEYS: readonly ResourceKey[] = [];
 
 /**
  * The state of one resource, and the way to act on it. `blockedBy` names the
@@ -135,10 +136,10 @@ const NO_KEYS: readonly string[] = [];
  * names only its controls. Pass `blockedBy` as a constant so `run` keeps its
  * identity.
  */
-export function useResource(
-  key: string,
-  { blockedBy = NO_KEYS }: { blockedBy?: readonly string[] } = {},
-): Resource {
+export function useResource<L extends string = never>(
+  key: ResourceKey<L>,
+  { blockedBy = NO_KEYS }: { blockedBy?: readonly ResourceKey[] } = {},
+): Resource<L> {
   const { clock, store } = useActions();
   const status = useSyncExternalStore(store.subscribe, () =>
     store.statusOf([key, ...blockedBy]),
@@ -146,7 +147,7 @@ export function useResource(
   const label = useSyncExternalStore(store.subscribe, () => store.label(key));
 
   const run = useCallback(
-    async <T,>(task: () => Promise<T>, options: RunOptions<T> = {}) => {
+    async <T,>(task: () => Promise<T>, options: RunOptions<T, L> = {}) => {
       if (store.statusOf([key, ...blockedBy]) !== 'idle') return;
       store.set(key, 'blocked', options.label);
       let shown: Promise<void> | undefined;
@@ -172,7 +173,7 @@ export function useResource(
   return {
     blocked: status !== 'idle',
     pending: status === 'pending',
-    working: (of: string) => label === of,
+    working: (of: L) => label === of,
     run,
   };
 }

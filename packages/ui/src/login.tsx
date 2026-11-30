@@ -13,6 +13,7 @@ import {
 } from './components/ui/card.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
+import { loginResource } from './resource-keys.ts';
 
 export function Login({
   clientFor,
@@ -25,7 +26,7 @@ export function Login({
 }) {
   const [token, setToken] = useState('');
   const [error, setError] = useState<string>();
-  const connecting = useResource('login');
+  const connecting = useResource(loginResource);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

@@ -28,7 +28,7 @@ import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
-import { secretResource } from './resource-keys.ts';
+import { type SecretLabel, secretResource } from './resource-keys.ts';
 import { Shell } from './shell.tsx';
 import { ValueField } from './value-field.tsx';
 
@@ -140,7 +140,7 @@ function ReplaceForm({
 }: {
   client: Client;
   name: string;
-  resource: Resource;
+  resource: Resource<SecretLabel>;
   onDone: () => void;
 }) {
   const write = useWriteSecret(client);

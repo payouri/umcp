@@ -21,6 +21,10 @@ import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Radio } from './components/ui/radio.tsx';
 import { errorProps } from './field-state.ts';
+import {
+  backupExportResource,
+  backupRestoreResource,
+} from './resource-keys.ts';
 import { Shell } from './shell.tsx';
 
 const failureText = (error: unknown, fallback: string) =>
@@ -50,7 +54,7 @@ const failureOf = (error: unknown, fallback: string) =>
 
 function ExportForm({ client }: { client: Client }) {
   const exporting = useExportBackup(client);
-  const resource = useResource('backup:export');
+  const resource = useResource(backupExportResource);
   const [passphrase, setPassphrase] = useState('');
   const [again, setAgain] = useState('');
   const [failure, setFailure] = useState<string>();
@@ -197,7 +201,7 @@ function RestoreForm({ client }: { client: Client }) {
   const restore = useRestoreBackup(client);
   // The read and the restoration share the file, the passphrase and the
   // choices: one resource, so either blocks the whole form.
-  const resource = useResource('backup:restore');
+  const resource = useResource(backupRestoreResource);
   const [file, setFile] = useState<File>();
   const [passphrase, setPassphrase] = useState('');
   const [inspection, setInspection] = useState<BackupInspection>();

@@ -34,7 +34,11 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
-import { serverResource } from './resource-keys.ts';
+import {
+  moveLabel,
+  type ServerLabel,
+  serverResource,
+} from './resource-keys.ts';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
 
 export const secretStates = (
@@ -43,9 +47,6 @@ export const secretStates = (
   secrets === undefined
     ? undefined
     : new Map(secrets.map(({ name, state }) => [name, state]));
-
-/** The move to the Coffre writes every plain value, but only the button clicked shows it. */
-const moveLabel = (lineId: number) => `move:${lineId}`;
 
 function Editing({
   client,
@@ -68,7 +69,7 @@ function Editing({
   warnings: string[];
   notice: string | undefined;
   onNotice: (text: string | undefined) => void;
-  resource: Resource;
+  resource: Resource<ServerLabel>;
 }) {
   const queryClient = useQueryClient();
   const secrets = useQuery(secretsQueryOptions(client));
