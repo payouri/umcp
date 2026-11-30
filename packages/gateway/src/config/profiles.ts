@@ -1,5 +1,6 @@
 import {
   type DefaultProfile,
+  INSTRUCTIONS_LIMIT,
   ProfileNameSchema,
   RESERVED_PROFILE_NAME,
   type Settings,
@@ -78,6 +79,26 @@ function memberFaults(
   return faults;
 }
 
+/** The limit holds for a new text: the value the Profile already holds can be written back as it is. */
+function instructionsFaults(
+  next: string | undefined,
+  held: string | undefined,
+): ValidationError['errors'] {
+  if (
+    next === undefined ||
+    next.length <= INSTRUCTIONS_LIMIT ||
+    next === held
+  ) {
+    return [];
+  }
+  return [
+    {
+      path: 'instructions',
+      message: `Too big: expected a string of at most ${INSTRUCTIONS_LIMIT} characters, unless it is the text the Profile already holds`,
+    },
+  ];
+}
+
 /** Each setting stands alone: a hand-written value the schema refuses drops only itself (spec section 6.6). */
 function heldSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
@@ -138,14 +159,12 @@ export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
       serial(async () => {
         const text = await read();
         refuse(nameFaults(name));
-        checkIfMatch(
-          ifMatch,
-          profileFingerprint(existing(text, name)),
-          'Profile',
-        );
+        const current = existing(text, name);
+        checkIfMatch(ifMatch, profileFingerprint(current), 'Profile');
         refuse([
           ...memberFaults(profile.servers, 'servers'),
           ...memberFaults(profile.hide, 'hide'),
+          ...instructionsFaults(profile.instructions, current.instructions),
         ]);
         await written(writeProfile(text, name, profile), 'replace', name);
         return stored(profile);

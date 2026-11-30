@@ -475,7 +475,7 @@ Toutes les clés sont facultatives.
   - un Profil invalide (nom hors règle, valeur qui n'est ni une liste ni un objet `servers` / `hide` bien formé) est écarté seul ;
   - un doublon dans `servers` ou `hide` écrit à la main est dédoublonné (l'API, elle, répond 422) ;
   - une clé inconnue dans un Profil en objet est ignorée, avec un Problème « clé inconnue » ;
-  - le champ `instructions` d'un Profil écrit à la main qui n'est pas une chaîne écarte le Profil, comme un `hide` mal formé ; au-delà de 4 096 caractères il est tronqué, avec le Problème `instructions_truncated` (section 7.4). L'API, elle, répond 422 au-delà de 4 096 ;
+  - le champ `instructions` d'un Profil écrit à la main qui n'est pas une chaîne écarte le Profil, comme un `hide` mal formé ; au-delà de 4 096 caractères il est tronqué, avec le Problème `instructions_truncated` (section 7.4). L'API, elle, répond 422 au-delà de 4 096 pour un texte nouveau (section 7.4) ;
   - un `defaultProfile` mal formé est traité comme absent ;
   - une version non exacte dans `defaultVersions` fait écarter sa ligne, et le paquet sera résolu de nouveau ;
   - une entrée invalide est écartée seule et passe à l'état `invalid` ; tout le reste s'applique.
@@ -684,7 +684,7 @@ Notes sur l'exemple :
 - Le Gateway assemble le champ `instructions` d'un Profil depuis les Instantanés de ses Serveurs agrégés, dans l'ordre des entrées de la Config. Chaque bloc commence par l'en-tête `## <entrée> (tools préfixés <entrée>_)`.
 - **Au-delà de 4 096 caractères** (ce que Claude Code charge), le Gateway lève un Problème sur le Profil et tronque lui-même : il laisse tomber les derniers blocs entiers et finit par une ligne qui signale la coupe.
 - Un Profil en objet peut porter son propre champ `instructions` (une chaîne), écrit par `PUT /api/profiles/:name`. Quand il est présent, l'`initialize` du Profil le renvoie tel quel : il remplace tout le texte assemblé. Sans lui, le texte assemblé reste. `/mcp/all` n'a pas de champ propre et garde toujours le texte assemblé.
-- **Au-delà de 4 096 caractères**, l'API répond 422. Écrit à la main, le champ est tronqué par le Gateway, qui finit par une ligne signalant la coupe et lève le même Problème `instructions_truncated` que pour le texte assemblé.
+- **Au-delà de 4 096 caractères**, l'API répond 422 pour un texte nouveau. La limite ne vaut que pour un texte nouveau : une valeur identique aux `instructions` déjà stockées passe, de sorte qu'un texte lu dans la Config (ou rendu par un `GET`) se réécrit tel quel. Écrit à la main, le champ est tronqué par le Gateway, qui finit par une ligne signalant la coupe et lève le même Problème `instructions_truncated` que pour le texte assemblé.
 - Le `POST /api/profiles` ne prend pas `instructions` : un Profil les reçoit par `PUT`. L'`ETag` les couvre.
 
 ### 7.5 Références cassées et Profil vide
@@ -1048,7 +1048,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 | `POST` | `/api/prewarm` | Préchauffer (mesure) |
 | `POST` | `/api/stop-all` | Arrêter tout (mesure) |
 | `GET` / `POST` | `/api/profiles` | Lister, créer |
-| `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer |
+| `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer. Le `PUT` refuse en 422 des `instructions` de plus de 4 096 caractères, sauf si elles sont identiques à celles stockées (section 7.4) |
 | `PUT` | `/api/default-profile` | Profil par défaut et son interrupteur |
 | `GET` / `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `logLevel`) |
 | `GET` | `/api/secrets` | Lister, jamais de valeur |

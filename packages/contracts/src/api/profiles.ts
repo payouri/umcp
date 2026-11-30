@@ -27,9 +27,9 @@ const HIDDEN = z.array(z.string().min(1)).meta({
 /** What Claude Code loads of a server's `instructions` (spec section 7.4). */
 export const INSTRUCTIONS_LIMIT = 4096;
 
-const INSTRUCTIONS = z.string().max(INSTRUCTIONS_LIMIT).meta({
+const INSTRUCTIONS = z.string().meta({
   description:
-    'The `instructions` of the Profile, which replace all the text the Gateway assembles from the Snapshots. 4096 characters at most.',
+    'The `instructions` of the Profile, which replace all the text the Gateway assembles from the Snapshots. The Gateway checks the limit of 4096 characters against the stored value (see the PUT route).',
 });
 
 /** The body of a Profile write. Strict: an unknown field is a mistake. */
@@ -164,6 +164,8 @@ export const getProfileRoute = {
 export const putProfileRoute = {
   method: 'put',
   path: '/api/profiles/{name}',
+  description:
+    'Replaces the Profile. `instructions` may not pass 4096 characters when the text is new: a longer value is refused with 422 unless it is identical to the `instructions` the Profile already holds. A text read from the Config can therefore always be written back as it is, and the Gateway still cuts it when it serves it.',
   security: [{ bearer: [] }],
   request: {
     params: ProfileNameParamSchema,

@@ -167,6 +167,21 @@ test('a tool switched off in a Profile is written to its hide list', async () =>
   );
 }, 15_000);
 
+test('a tool can be switched off on a Profile whose hand-written instructions are over the limit', async () => {
+  const long = 'x'.repeat(5000);
+  const started = await open({
+    profiles: { workspace: { servers: ['echo'], instructions: long } },
+  });
+  const row = await profileRow('workspace');
+  fireEvent.click(await row.findByRole('switch', { name: /echo_ping/ }));
+  await waitFor(async () =>
+    expect(await readFile(configFile(started.dir), 'utf8')).toContain(
+      '"echo_ping"',
+    ),
+  );
+  expect(await readFile(configFile(started.dir), 'utf8')).toContain(long);
+}, 15_000);
+
 test('a hidden name no switch shows can still be taken out of the mask', async () => {
   const started = await open({
     profiles: { workspace: { servers: ['echo'], hide: ['echo_gone'] } },

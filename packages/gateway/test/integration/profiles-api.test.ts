@@ -244,6 +244,35 @@ describe('PUT /api/profiles/:name', () => {
     expect((await onDisk(harness)).profiles).toMatchObject({ work: ['echo'] });
   });
 
+  test('instructions over the limit are accepted when they equal the stored ones, refused otherwise', async () => {
+    const long = 'x'.repeat(5000);
+    harness = await start(
+      CONFIG.replace(
+        '"work": ["echo", "other"], // the daily one',
+        `"work": { "servers": ["echo"], "instructions": "${long}" },`,
+      ),
+    );
+    const put = async (body: unknown) =>
+      call(harness as Harness, 'PUT', '/api/profiles/work', {
+        body,
+        ifMatch: await etagOf(harness as Harness, 'work'),
+      });
+    const same = await put({
+      servers: ['echo', 'other'],
+      hide: ['echo_fail'],
+      instructions: long,
+    });
+    expect(same.status).toBe(200);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: { servers: ['echo', 'other'], instructions: long },
+    });
+    const other = await put({ servers: ['echo'], instructions: `${long}y` });
+    expect(other.status).toBe(422);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: { instructions: long },
+    });
+  });
+
   test('the mask is part of the ETag', async () => {
     harness = await start();
     const before = await etagOf(harness, 'work');
