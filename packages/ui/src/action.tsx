@@ -30,10 +30,10 @@ export const DEFAULT_CLOCK: Clock = {
 };
 
 /** `blocked`: clicks are ignored. `pending`: the indicator and the disabled look show. */
-export type ResourceStatus = 'idle' | 'blocked' | 'pending';
+type ResourceStatus = 'idle' | 'blocked' | 'pending';
 
 /** What the resources of the screen are doing, by key. */
-export class ResourceStore {
+class ResourceStore {
   private readonly runs = new Map<
     string,
     { status: Exclude<ResourceStatus, 'idle'>; label: string | undefined }
@@ -101,18 +101,17 @@ function useActions(): Actions {
   return actions;
 }
 
-export interface ActionHandlers<T> {
+interface ActionHandlers<T> {
   onSuccess?: (value: T) => void;
   onError?: (error: unknown) => void;
 }
 
-export interface RunOptions<T> extends ActionHandlers<T> {
+interface RunOptions<T> extends ActionHandlers<T> {
   /** Names the control that starts the action, for `working`. */
   label?: string;
 }
 
 export interface Resource {
-  status: ResourceStatus;
   blocked: boolean;
   pending: boolean;
   /** Whether the running action was started by the control with this label. */
@@ -171,7 +170,6 @@ export function useResource(
   );
 
   return {
-    status,
     blocked: status !== 'idle',
     pending: status === 'pending',
     working: (of: string) => label === of,

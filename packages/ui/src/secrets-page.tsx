@@ -288,7 +288,6 @@ function DeleteDialog({
   const { name, entries } = secret;
   return (
     <ConfirmDialog
-      open
       resourceKey={secretResource(name)}
       title={`Supprimer ${name} ?`}
       description={

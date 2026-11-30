@@ -283,7 +283,6 @@ function RevokeOwnDialog({
 
   return (
     <ConfirmDialog
-      open
       resourceKey={tokenResource(name)}
       title={`Révoquer le Jeton ${name} ?`}
       description="C'est le Jeton que cette UI utilise. Une fois révoqué, le Gateway la refusera et vous reviendrez à la page de connexion."

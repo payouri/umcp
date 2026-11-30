@@ -18,7 +18,6 @@ const CONFIRM = 'confirm';
  * no caller has to remember it.
  */
 export function ConfirmDialog({
-  open,
   resourceKey,
   title,
   description,
@@ -28,7 +27,6 @@ export function ConfirmDialog({
   onDone,
   onClose,
 }: {
-  open: boolean;
   resourceKey: string;
   title: string;
   description: ReactNode;
@@ -44,47 +42,45 @@ export function ConfirmDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(next) => {
         if (!next && !resource.blocked) onClose();
       }}
     >
       <DialogContent>
-        {open && (
-          <ResourceScope resource={resource}>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription asChild>
-              <div>{description}</div>
-            </DialogDescription>
-            {failed && (
-              <Alert variant="destructive" role="alert">
-                {failureText}
-              </Alert>
-            )}
-            <DialogFooter>
-              <Button variant="ghost" onClick={onClose}>
-                Annuler
-              </Button>
-              <Button
-                variant="destructive"
-                working={resource.working(CONFIRM)}
-                onClick={() => {
-                  setFailed(false);
-                  void resource.run(task, {
-                    label: CONFIRM,
-                    onSuccess: () => {
-                      onDone?.();
-                      onClose();
-                    },
-                    onError: () => setFailed(true),
-                  });
-                }}
-              >
-                {confirmLabel}
-              </Button>
-            </DialogFooter>
-          </ResourceScope>
-        )}
+        <ResourceScope resource={resource}>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription asChild>
+            <div>{description}</div>
+          </DialogDescription>
+          {failed && (
+            <Alert variant="destructive" role="alert">
+              {failureText}
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={onClose}>
+              Annuler
+            </Button>
+            <Button
+              variant="destructive"
+              working={resource.working(CONFIRM)}
+              onClick={() => {
+                setFailed(false);
+                void resource.run(task, {
+                  label: CONFIRM,
+                  onSuccess: () => {
+                    onDone?.();
+                    onClose();
+                  },
+                  onError: () => setFailed(true),
+                });
+              }}
+            >
+              {confirmLabel}
+            </Button>
+          </DialogFooter>
+        </ResourceScope>
       </DialogContent>
     </Dialog>
   );
