@@ -6,7 +6,7 @@ Le vocabulaire (Gateway, Session, Serveur agrégé, Profil, Jeton, Coffre, Confi
 
 ## Prérequis
 
-- Linux x86-64 (`systemd --user` et `systemd-creds`), macOS arm64 (LaunchAgent launchd et Keychain) ou Docker. `bun run build` compile `bun-linux-x64` et `bun-darwin-arm64` : le binaire de la machine qui construit sort dans `dist/umcp`, l'autre dans `dist/umcp-<cible>`. [docs/branchement.md](docs/branchement.md) décrit l'installation sur Linux et sur macOS, [docs/docker.md](docs/docker.md) le conteneur.
+- Linux x86-64 (`systemd --user` et `systemd-creds`), macOS arm64 (LaunchAgent launchd et Keychain) ou Docker. `bun run build` compile `bun-linux-x64` et `bun-darwin-arm64` : le binaire de la machine qui construit sort dans `dist/umcp`, l'autre dans `dist/umcp-<cible>`. `bun run build --target bun-linux-arm64` ne construit que cette cible. [docs/branchement.md](docs/branchement.md) décrit l'installation sur Linux et sur macOS, [docs/docker.md](docs/docker.md) le conteneur.
 - Bun 1.4.4, la version de `packageManager`. Le preload `tools/check-bun-version.ts` refuse toute autre version, y compris le Bun 1.3.5 d'un paquet de distribution. Installez-le dans `~/.bun/bin` et mettez-le en tête du `PATH` :
 
 ```sh
