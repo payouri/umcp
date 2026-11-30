@@ -131,9 +131,9 @@ function NewTokenForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validName || resource.blocked) return;
-    setFailure(undefined);
+    if (!validName) return;
     void resource.run(() => create.mutateAsync(name), {
+      onStart: () => setFailure(undefined),
       onSuccess: (token) => {
         onCreated(token);
         setName('');
@@ -385,13 +385,11 @@ function GlobalSettingsForm({
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (!parsed.success || parsed.data === undefined || resource.blocked) {
-      return;
-    }
-    setFailed(false);
+    if (!parsed.success || parsed.data === undefined) return;
     const idleTimeout = parsed.data;
     void resource.run(() => set.mutateAsync({ idleTimeout }), {
       label: 'idle-timeout',
+      onStart: () => setFailed(false),
       onSuccess: () => {
         setDraft(undefined);
         toast.success("Délai d'inactivité enregistré.");
@@ -402,10 +400,10 @@ function GlobalSettingsForm({
 
   const changeLevel = (event: ChangeEvent<HTMLSelectElement>) => {
     const level = LogLevelSchema.safeParse(event.target.value);
-    if (!level.success || resource.blocked) return;
-    setFailed(false);
+    if (!level.success) return;
     void resource.run(() => set.mutateAsync({ logLevel: level.data }), {
       label: 'log-level',
+      onStart: () => setFailed(false),
       onSuccess: () => toast.success('Niveau de journal enregistré.'),
       onError: () => setFailed(true),
     });

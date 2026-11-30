@@ -58,10 +58,10 @@ function NewSecretForm({ client }: { client: Client }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validName || resource.blocked) return;
-    setFailed(undefined);
+    if (!validName) return;
     void resource.run(() => write.mutateAsync({ name, value }), {
       label: 'create',
+      onStart: () => setFailed(undefined),
       onSuccess: () => {
         toast.success(`Secret ${name} enregistré.`);
         setName('');

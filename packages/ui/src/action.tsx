@@ -108,6 +108,8 @@ interface ActionHandlers<T> {
 }
 
 interface RunOptions<T, L extends string = never> extends ActionHandlers<T> {
+  /** Called when the task starts, never for a call that `run` ignores. */
+  onStart?: () => void;
   /** Names the control that starts the action, for `working`. */
   label?: L;
 }
@@ -150,6 +152,7 @@ export function useResource<L extends string = never>(
     async <T,>(task: () => Promise<T>, options: RunOptions<T, L> = {}) => {
       if (store.statusOf([key, ...blockedBy]) !== 'idle') return;
       store.set(key, 'blocked', options.label);
+      options.onStart?.();
       let shown: Promise<void> | undefined;
       const showTimer = clock.setTimeout(() => {
         store.set(key, 'pending');

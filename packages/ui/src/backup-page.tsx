@@ -63,9 +63,9 @@ function ExportForm({ client }: { client: Client }) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!ready || resource.blocked) return;
-    setFailure(undefined);
+    if (!ready) return;
     void resource.run(() => exporting.mutateAsync(passphrase), {
+      onStart: () => setFailure(undefined),
       onSuccess: ({ file, headers }) => {
         const filename = exportFilename(headers.get('content-disposition'));
         saveFile(file, filename);
@@ -220,9 +220,7 @@ function RestoreForm({ client }: { client: Client }) {
   // Reading the file is part of the action: the button is blocked from the click on.
   const submitInspect = (event: FormEvent) => {
     event.preventDefault();
-    if (file === undefined || passphrase === '' || resource.blocked) return;
-    setReadFailure(undefined);
-    setRestored(undefined);
+    if (file === undefined || passphrase === '') return;
     void resource.run(
       async () => {
         const encoded = await encodeFile(file);
@@ -230,6 +228,10 @@ function RestoreForm({ client }: { client: Client }) {
       },
       {
         label: 'read',
+        onStart: () => {
+          setReadFailure(undefined);
+          setRestored(undefined);
+        },
         onSuccess: (body) => {
           setInspection(body);
           setChoices({});
@@ -241,8 +243,7 @@ function RestoreForm({ client }: { client: Client }) {
   };
 
   const submitRestore = () => {
-    if (file === undefined || resource.blocked) return;
-    setRestoreFailure(undefined);
+    if (file === undefined) return;
     void resource.run(
       async () => {
         const encoded = await encodeFile(file);
@@ -250,6 +251,7 @@ function RestoreForm({ client }: { client: Client }) {
       },
       {
         label: 'restore',
+        onStart: () => setRestoreFailure(undefined),
         onSuccess: (body) => {
           setRestored(body);
           reset();

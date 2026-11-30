@@ -136,9 +136,9 @@ function Editing({
   });
 
   const submit = (current: EditorState) => {
-    onNotice(undefined);
     void resource.run(() => write.mutateAsync(current), {
       label: 'save',
+      onStart: () => onNotice(undefined),
       onSuccess: (found) => {
         setFaults(found);
         setMessage(undefined);
@@ -187,7 +187,6 @@ function Editing({
         className="flex flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (resource.blocked) return;
           submit(state);
         }}
       >

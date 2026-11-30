@@ -31,9 +31,9 @@ export function Login({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = token.trim();
-    if (value === '' || connecting.blocked) return;
-    setError(undefined);
+    if (value === '') return;
     void connecting.run(() => clientFor(value).call(whoamiRoute), {
+      onStart: () => setError(undefined),
       onSuccess: () => onLogin(value),
       onError: (failure) =>
         setError(

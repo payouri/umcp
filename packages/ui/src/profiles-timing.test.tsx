@@ -257,3 +257,26 @@ test('a refused action shows its error in the section until it is closed', async
   );
   expect(screen.queryByText(/L'écriture a échoué/)).toBeNull();
 }, 15_000);
+
+test('a submit while a create finishes does not call the new name taken', async () => {
+  const clock = createFakeClock();
+  await openProfiles(clock);
+  await waitFor(() => expect(defaultSelect().value).toBe('workspace'));
+  fireEvent.change(newName(), { target: { value: 'coolify' } });
+  const create = createButton();
+  fireEvent.click(create);
+  act(() => clock.advance(clock.delay));
+  await waitFor(() =>
+    expect(document.getElementById('profile-coolify')).not.toBeNull(),
+  );
+  expect(create.getAttribute('aria-disabled')).toBe('true');
+  expect((newName() as HTMLInputElement).value).toBe('coolify');
+
+  const form = newName().closest('form');
+  if (form === null) throw new Error('the create form is missing');
+  fireEvent.submit(form);
+  expect(screen.queryByText('Un Profil porte déjà ce nom.')).toBeNull();
+
+  act(() => clock.advance(clock.minDuration));
+  await waitFor(() => expect((newName() as HTMLInputElement).value).toBe(''));
+}, 15_000);

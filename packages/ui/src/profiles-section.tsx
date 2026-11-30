@@ -425,9 +425,9 @@ export function ProfilesSection({
     action: ProfileAction,
     done?: () => void,
   ) => {
-    setFailure(undefined);
     void resource.run(() => write(action), {
       label,
+      onStart: () => setFailure(undefined),
       onSuccess: () => done?.(),
       onError: (error) => setFailure({ error }),
     });
@@ -435,6 +435,8 @@ export function ProfilesSection({
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // The draft is checked before `run`: once a create has reread the list but
+    // not yet cleared the field, the name it just wrote would read as taken.
     if (resource.blocked) return;
     const error = profileNameError(draft, names);
     setDraftError(error);

@@ -37,10 +37,9 @@ function UpdateRow({
   const change = `${shortVersion(update.current)} → ${shortVersion(update.latest)}`;
 
   const onAccept = () => {
-    if (resource.blocked) return;
-    setFailed(undefined);
     void resource.run(() => accept(update), {
       label: 'accept',
+      onStart: () => setFailed(undefined),
       onError: (error) => setFailed({ error }),
     });
   };
@@ -96,9 +95,10 @@ export function UpdatesPanel({
   const [checkFailed, setCheckFailed] = useState(false);
 
   const onCheck = () => {
-    if (checking.blocked) return;
-    setCheckFailed(false);
-    void checking.run(check, { onError: () => setCheckFailed(true) });
+    void checking.run(check, {
+      onStart: () => setCheckFailed(false),
+      onError: () => setCheckFailed(true),
+    });
   };
 
   return (
