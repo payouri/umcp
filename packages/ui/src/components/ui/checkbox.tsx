@@ -1,8 +1,8 @@
 import type * as React from 'react';
-import { useResourceScope } from '../../action.tsx';
 import { cn } from '../../lib/utils.ts';
 import { PendingStatus } from './pending-status.tsx';
 import { PENDING_DIM, PENDING_PULSE } from './pending-style.ts';
+import { useResourceControl } from './use-resource-control.ts';
 
 /**
  * A native checkbox. Inside a `ResourceScope` it ignores changes while the
@@ -20,24 +20,20 @@ function Checkbox({
   working?: boolean;
   label?: React.ReactNode;
 }) {
-  const { blocked, pending } = useResourceScope();
+  const { pending, attrs, guard } = useResourceControl();
   const pulsing = working && pending;
   const inputProps = {
     type: 'checkbox',
     'data-slot': 'checkbox',
-    'data-pending': pending ? '' : undefined,
+    ...attrs,
     'data-working': pulsing ? '' : undefined,
-    'aria-disabled': blocked ? true : undefined,
     className: cn(
       'size-4 accent-(color:--primary) outline-none focus-ring disabled:cursor-not-allowed disabled:opacity-50',
       PENDING_DIM,
       PENDING_PULSE,
       className,
     ),
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-      if (blocked) return;
-      onChange?.(event);
-    },
+    onChange: guard(onChange),
     ...props,
   } as const;
   const status = pulsing && <PendingStatus />;
@@ -53,10 +49,7 @@ function Checkbox({
     <label className="flex items-center gap-2 text-sm font-normal">
       <input {...inputProps} />
       {status}
-      <span
-        data-pending={pending ? '' : undefined}
-        className="data-pending:opacity-50"
-      >
+      <span data-pending={attrs['data-pending']} className={PENDING_DIM}>
         {label}
       </span>
     </label>

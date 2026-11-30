@@ -1,6 +1,7 @@
 import type * as React from 'react';
-import { useResourceScope } from '../../action.tsx';
 import { cn } from '../../lib/utils.ts';
+import { PENDING_DIM } from './pending-style.ts';
+import { useResourceControl } from './use-resource-control.ts';
 
 /**
  * A native radio button. Inside a `ResourceScope` it ignores changes while the
@@ -12,21 +13,18 @@ function Radio({
   onChange,
   ...props
 }: Omit<React.ComponentProps<'input'>, 'type'>) {
-  const { blocked, pending } = useResourceScope();
+  const { attrs, guard } = useResourceControl();
   return (
     <input
       type="radio"
       data-slot="radio"
-      data-pending={pending ? '' : undefined}
-      aria-disabled={blocked ? true : undefined}
+      {...attrs}
       className={cn(
-        'size-4 accent-(color:--primary) outline-none focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-pending:opacity-50',
+        'size-4 accent-(color:--primary) outline-none focus-ring disabled:cursor-not-allowed disabled:opacity-50',
+        PENDING_DIM,
         className,
       )}
-      onChange={(event) => {
-        if (blocked) return;
-        onChange?.(event);
-      }}
+      onChange={guard(onChange)}
       {...props}
     />
   );

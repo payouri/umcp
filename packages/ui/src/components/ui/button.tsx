@@ -1,12 +1,13 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
 import type * as React from 'react';
-import { useResourceScope } from '../../action.tsx';
 import { cn } from '../../lib/utils.ts';
+import { PENDING_DIM } from './pending-style.ts';
 import { Spinner } from './spinner.tsx';
+import { useResourceControl } from './use-resource-control.ts';
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-(--radius) text-sm font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-ring disabled:pointer-events-none disabled:opacity-50 data-pending:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-(--radius) text-sm font-medium whitespace-nowrap transition-colors duration-150 outline-none focus-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -51,7 +52,7 @@ function Button({
     working?: boolean;
     icon?: React.ReactNode;
   }) {
-  const { blocked, pending } = useResourceScope();
+  const { pending, attrs, guard } = useResourceControl();
   const spinning = working && pending;
   const Comp = asChild ? Slot.Root : 'button';
   const content = (
@@ -72,19 +73,15 @@ function Button({
   return (
     <Comp
       data-slot="button"
-      data-pending={pending ? '' : undefined}
-      aria-disabled={blocked ? true : undefined}
+      {...attrs}
       className={cn(
         buttonVariants({ variant, size, className }),
+        PENDING_DIM,
         spinning && icon === undefined && 'relative',
       )}
-      onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
-        if (blocked) {
-          event.preventDefault();
-          return;
-        }
-        onClick?.(event);
-      }}
+      onClick={guard(onClick, (event: React.MouseEvent<HTMLButtonElement>) =>
+        event.preventDefault(),
+      )}
       {...props}
     >
       {asChild ? children : content}

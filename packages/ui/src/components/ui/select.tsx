@@ -1,7 +1,8 @@
 import type * as React from 'react';
-import { useResourceScope } from '../../action.tsx';
 import { cn } from '../../lib/utils.ts';
 import { PendingStatus } from './pending-status.tsx';
+import { PENDING_DIM } from './pending-style.ts';
+import { useResourceControl } from './use-resource-control.ts';
 
 /**
  * A native drop-down list. Inside a `ResourceScope` it ignores changes, and
@@ -22,27 +23,20 @@ function Select({
 }: Omit<React.ComponentProps<'select'>, 'multiple' | 'size'> & {
   working?: boolean;
 }) {
-  const { blocked, pending } = useResourceScope();
+  const { blocked, pending, attrs, guard } = useResourceControl();
   const bar = working && pending;
   return (
     <span className="relative flex w-full">
       <select
         data-slot="select"
-        data-pending={pending ? '' : undefined}
-        aria-disabled={blocked ? true : undefined}
+        {...attrs}
         className={cn(
           'h-(--control-height) w-full rounded-(--radius) border border-(color:--input) bg-transparent px-3 text-sm transition-colors duration-150 outline-none hover:border-(color:--muted-foreground) focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(color:--destructive)',
-          'data-pending:opacity-50',
+          PENDING_DIM,
           className,
         )}
-        onChange={(event) => {
-          if (blocked) return;
-          onChange?.(event);
-        }}
-        onMouseDown={(event) => {
-          if (blocked) event.preventDefault();
-          else onMouseDown?.(event);
-        }}
+        onChange={guard(onChange)}
+        onMouseDown={guard(onMouseDown, (event) => event.preventDefault())}
         onKeyDown={(event) => {
           if (blocked && event.key !== 'Tab') event.preventDefault();
           else onKeyDown?.(event);
