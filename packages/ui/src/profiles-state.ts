@@ -1,8 +1,4 @@
-import {
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { type QueryKey, queryOptions } from '@tanstack/react-query';
 import {
   type Client,
   createProfileRoute,
@@ -12,8 +8,12 @@ import {
   putProfileRoute,
 } from '@umcp/contracts';
 import { useCallback } from 'react';
-import { useClock } from './action.tsx';
-import { STATE_KEY, STATE_POLL_MS, stateShows } from './state-query.ts';
+import {
+  STATE_KEY,
+  STATE_POLL_MS,
+  type StateCheck,
+  useStateWrite,
+} from './state-query.ts';
 
 export const PROFILES_KEY = ['profiles'] as const;
 
@@ -88,27 +88,25 @@ async function perform(client: Client, action: ProfileAction) {
  * state shows it: the controls never fall back on the old value.
  */
 export function useProfileAction(client: Client) {
-  const queryClient = useQueryClient();
-  const clock = useClock();
-  const { mutateAsync } = useMutation({
-    mutationFn: (action: ProfileAction) => perform(client, action),
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: PROFILES_KEY }),
-        queryClient.invalidateQueries({ queryKey: STATE_KEY }),
-      ]),
-  });
-  return useCallback(
-    async (action: ProfileAction) => {
-      await mutateAsync(action);
-      if (action.kind === 'default') {
-        const { name, enabled } = action;
-        await stateShows(queryClient, clock, (state) => {
-          const current = state?.default_profile;
-          return current?.name === name && current.enabled === enabled;
-        });
-      }
-    },
-    [mutateAsync, queryClient, clock],
+  const write = useCallback(
+    (action: ProfileAction) => perform(client, action),
+    [client],
   );
+  return useStateWrite({
+    write,
+    shows: defaultShows,
+    invalidates: PROFILE_INVALIDATES,
+  });
+}
+
+const PROFILE_INVALIDATES: readonly QueryKey[] = [PROFILES_KEY, STATE_KEY];
+
+/** The Default Profile lives in `/api/state`: its write waits until the state shows it. */
+function defaultShows(action: ProfileAction): StateCheck | undefined {
+  if (action.kind !== 'default') return undefined;
+  const { name, enabled } = action;
+  return (state) => {
+    const current = state?.default_profile;
+    return current?.name === name && current.enabled === enabled;
+  };
 }

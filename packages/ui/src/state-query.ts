@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   type QueryClient,
+  type QueryKey,
   queryOptions,
   useMutation,
   useQueryClient,
@@ -77,16 +78,19 @@ export class ConfigNotReloaded extends Error {
 export const CONFIG_NOT_RELOADED_TEXT =
   "L'écriture est faite, mais la Config ne s'est pas rechargée à temps.";
 
+/** What `/api/state` must show before a write counts as done. */
+export type StateCheck = (state: State | undefined) => boolean;
+
 /**
  * Resolves once `/api/state` shows what the write put in the Config, and
  * rejects with `ConfigNotReloaded` when the wait runs out first. The Gateway
  * reloads the Config after the write answers, so the first read still brings
  * the old value: the poll brings the new one.
  */
-export function stateShows(
+function stateShows(
   queryClient: QueryClient,
   clock: Clock,
-  reached: (state: State | undefined) => boolean,
+  reached: StateCheck,
 ): Promise<void> {
   const shown = () => reached(queryClient.getQueryData<State>(STATE_KEY));
   return new Promise((resolve, reject) => {
@@ -107,6 +111,61 @@ export function stateShows(
   });
 }
 
+const STATE_INVALIDATES: readonly QueryKey[] = [STATE_KEY];
+
+/**
+ * The sequence every write to the Gateway follows: the write, then a fresh
+ * read of each `invalidates` key whatever came of it, then, when `shows`
+ * gives a check for this input, a wait until `/api/state` shows the write.
+ * Returns the function to hand to `run`. Each call is its own mutation, so
+ * two writes can go at once. `write` and `shows` must be stable across
+ * renders (module-level or `useCallback`), or the returned function changes
+ * with them.
+ */
+export function useStateWrite<I>({
+  write,
+  shows,
+  invalidates = STATE_INVALIDATES,
+}: {
+  write: (input: I) => Promise<unknown>;
+  shows: (input: I) => StateCheck | undefined;
+  invalidates?: readonly QueryKey[];
+}) {
+  const queryClient = useQueryClient();
+  const clock = useClock();
+  const { mutateAsync } = useMutation({
+    mutationFn: write,
+    onSettled: () =>
+      Promise.all(
+        invalidates.map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
+  });
+  return useCallback(
+    async (input: I) => {
+      await mutateAsync(input);
+      const check = shows(input);
+      if (check !== undefined) await stateShows(queryClient, clock, check);
+    },
+    [mutateAsync, queryClient, clock, shows],
+  );
+}
+
+function serverShows({ name, kind }: ServerAction): StateCheck | undefined {
+  if (kind !== 'enable' && kind !== 'disable') return undefined;
+  // An `invalid` entry never shows as `disabled`: the write is in the
+  // Config all the same, and the entry's Problem says why it cannot run.
+  return (state) => {
+    const server = state?.servers[name];
+    return (
+      server === undefined ||
+      server.state === 'invalid' ||
+      (server.state === 'disabled') === (kind === 'disable')
+    );
+  };
+}
+
 /**
  * An action on one server, then a fresh `/api/state` whatever came of it. A
  * toggle goes on until the state shows the new value, so the Switch never
@@ -114,31 +173,11 @@ export function stateShows(
  * two servers can act at once.
  */
 export function useServerAction(client: Client) {
-  const queryClient = useQueryClient();
-  const clock = useClock();
-  const { mutateAsync } = useMutation({
-    mutationFn: (action: ServerAction) => perform(client, action),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
-  });
-  return useCallback(
-    async (action: ServerAction) => {
-      await mutateAsync(action);
-      const { name, kind } = action;
-      if (kind === 'enable' || kind === 'disable') {
-        // An `invalid` entry never shows as `disabled`: the write is in the
-        // Config all the same, and the entry's Problem says why it cannot run.
-        await stateShows(queryClient, clock, (state) => {
-          const server = state?.servers[name];
-          return (
-            server === undefined ||
-            server.state === 'invalid' ||
-            (server.state === 'disabled') === (kind === 'disable')
-          );
-        });
-      }
-    },
-    [mutateAsync, queryClient, clock],
+  const write = useCallback(
+    (action: ServerAction) => perform(client, action),
+    [client],
   );
+  return useStateWrite({ write, shows: serverShows });
 }
 
 /**
@@ -164,33 +203,25 @@ export function useCheckVersions(client: Client) {
  * never comes back with the same proposal.
  */
 export function useAcceptVersion(client: Client) {
-  const queryClient = useQueryClient();
-  const clock = useClock();
-  const { mutateAsync } = useMutation({
-    mutationFn: ({ registry, package: name, latest }: Update) =>
+  const write = useCallback(
+    ({ registry, package: name, latest }: Update) =>
       client.call(acceptVersionRoute, {
         params: { registry, package: name },
         body: { version: latest },
       }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
-  });
-  return useCallback(
-    async (update: Update) => {
-      await mutateAsync(update);
-      await stateShows(
-        queryClient,
-        clock,
-        (state) =>
-          !(state?.updates ?? []).some(
-            ({ registry, package: name, current }) =>
-              registry === update.registry &&
-              name === update.package &&
-              current === update.current,
-          ),
-      );
-    },
-    [mutateAsync, queryClient, clock],
+    [client],
   );
+  return useStateWrite({ write, shows: acceptShows });
+}
+
+function acceptShows(update: Update): StateCheck {
+  return (state) =>
+    !(state?.updates ?? []).some(
+      ({ registry, package: name, current }) =>
+        registry === update.registry &&
+        name === update.package &&
+        current === update.current,
+    );
 }
 
 /**
