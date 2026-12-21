@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakePlatform } from '@umcp/platform';
 import { UsageError } from '../usage.ts';
+import { install } from './install.ts';
 import { AGENT_LABEL, installPaths } from './install/paths.ts';
 import { renderPlist } from './install/plist.ts';
-import { install } from './install.ts';
 import { uninstall } from './uninstall.ts';
 
 describe('the LaunchAgent plist', () => {

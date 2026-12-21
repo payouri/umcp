@@ -1,7 +1,4 @@
-export {
-  type BunPlatformOptions,
-  createBunPlatform,
-} from './bun/index.ts';
+export { type BunPlatformOptions, createBunPlatform } from './bun/index.ts';
 export { KEY_SOURCE_VARIABLE } from './bun/master-key.ts';
 export {
   createFakePlatform,

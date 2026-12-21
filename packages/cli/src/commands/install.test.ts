@@ -13,9 +13,9 @@ import { dirname, join } from 'node:path';
 import { fingerprint } from '@umcp/gateway';
 import { createFakePlatform, type FakePlatform } from '@umcp/platform';
 import { CommandError, UsageError } from '../usage.ts';
+import { install, parseInstallArgs } from './install.ts';
 import { installPaths } from './install/paths.ts';
 import unit from './install/umcp.service' with { type: 'text' };
-import { install, parseInstallArgs } from './install.ts';
 
 describe('parseInstallArgs', () => {
   test('defaults', () => {

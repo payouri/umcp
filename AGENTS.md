@@ -18,7 +18,7 @@ Gateway MCP local : un seul process lance les serveurs MCP partageables et les e
 **Demander d'abord**
 
 - Ajouter une dépendance. Elle entre au catalog, en version exacte.
-- Modifier `.github/workflows/`, `biome.json`, `.oxlintrc.json`, `bunfig.toml`, ou un ADR de `docs/adr/`.
+- Modifier `.github/workflows/`, `.oxfmtrc.json`, `biome.json`, `.oxlintrc.json`, `bunfig.toml`, ou un ADR de `docs/adr/`.
 - Modifier ce qui fait tenir le lint et la porte : `tools/lint/`, `tools/check-lint-directives.ts`, `tools/check-workspace.ts`, et les scripts `lint`, `check` et `test:unit` de `package.json`.
 - Modifier les hooks Claude Code : `.claude/settings.json` et `tools/claude-hook.*`.
 

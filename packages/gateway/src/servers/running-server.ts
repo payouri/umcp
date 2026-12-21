@@ -25,7 +25,10 @@ import { PlatformStdioTransport } from './stdio-transport.ts';
 
 /** The `errorCode` values of the `tool.call` log line that a server causes. */
 export type ServerErrorCode =
-  'timeout' | 'server_failed' | 'config_missing' | 'crashed';
+  | 'timeout'
+  | 'server_failed'
+  | 'config_missing'
+  | 'crashed';
 
 /** A call that failed because of the aggregated server, not of the caller. */
 export class ServerCallError extends Error {

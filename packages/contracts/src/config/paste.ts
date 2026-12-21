@@ -40,7 +40,8 @@ export interface PastedEntry {
 }
 
 export type PasteResult =
-  { ok: true; entries: PastedEntry[] } | { ok: false; error: string };
+  | { ok: true; entries: PastedEntry[] }
+  | { ok: false; error: string };
 
 const VARIABLE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
 

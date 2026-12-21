@@ -6,13 +6,7 @@
     "useIgnoreFile": true
   },
   "formatter": {
-    "enabled": true,
-    "indentStyle": "space"
-  },
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "single"
-    }
+    "enabled": false
   },
   "markdown": {
     "formatter": {
@@ -20,11 +14,7 @@
     }
   },
   "assist": {
-    "actions": {
-      "source": {
-        "organizeImports": "on"
-      }
-    }
+    "enabled": false
   },
   "linter": {
     "enabled": true,
@@ -148,12 +138,6 @@
             }
           }
         }
-      }
-    },
-    {
-      "includes": ["examples/**"],
-      "formatter": {
-        "enabled": false
       }
     }
   ],

@@ -2,7 +2,10 @@ import type { z } from 'zod';
 
 /** The four codes that every Module shares and that raise an alert (spec 12.3). */
 export type CommonReason =
-  'unreachable' | 'auth_rejected' | 'upstream_error' | 'contract_mismatch';
+  | 'unreachable'
+  | 'auth_rejected'
+  | 'upstream_error'
+  | 'contract_mismatch';
 
 /** What a Module tells its Gateway: `tool` is only set for `contract_mismatch`. */
 export interface Alert {

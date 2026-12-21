@@ -55,28 +55,42 @@ export function checkoutOf(path: string, checkouts: string[]) {
     .sort((a, b) => b.length - a.length)[0];
 }
 
-export function afterEdit(input: HookInput, deps: Deps): HookOutcome {
-  if (input.file_path === undefined) return pass;
-  const file = resolve(input.cwd ?? '', input.file_path);
-  // Biome panics on a path outside its root, and CI never sees such a file.
-  const root = checkoutOf(file, deps.checkouts());
-  if (root === undefined || !deps.fileExists(file)) return pass;
-  // Without `bun install` there is no Biome to ask. The stop gate says so.
-  const biome = join(root, 'node_modules', '.bin', 'biome');
-  if (!deps.fileExists(biome)) return pass;
-  const result = deps.run(
-    process.execPath,
+/**
+ * What the lint script checks, run on one file: format first, so the linter
+ * sees the code as it will be committed. A tool exits 0 on a file its config
+ * ignores, as the lint script skips it too.
+ */
+function fileSteps(root: string, file: string): string[][] {
+  const bin = (name: string) => join(root, 'node_modules', '.bin', name);
+  return [
+    [bin('oxfmt'), '--write', '--no-error-on-unmatched-pattern', file],
     [
-      biome,
-      'check',
-      '--write',
+      bin('biome'),
+      'lint',
       '--error-on-warnings',
       '--no-errors-on-unmatched',
       file,
     ],
-    root,
-  );
-  return result.status === 0 ? pass : fail(result.output);
+  ];
+}
+
+export function afterEdit(input: HookInput, deps: Deps): HookOutcome {
+  if (input.file_path === undefined) return pass;
+  const file = resolve(input.cwd ?? '', input.file_path);
+  // The tools panic or wander on a path outside their root, and CI never
+  // sees such a file.
+  const root = checkoutOf(file, deps.checkouts());
+  if (root === undefined || !deps.fileExists(file)) return pass;
+  const steps = fileSteps(root, file);
+  // Without `bun install` there are no tools to ask. The stop gate says so.
+  if (!steps.every(([tool]) => tool !== undefined && deps.fileExists(tool))) {
+    return pass;
+  }
+  for (const args of steps) {
+    const result = deps.run(process.execPath, args, root);
+    if (result.status !== 0) return fail(result.output);
+  }
+  return pass;
 }
 
 export function onStop(input: HookInput, deps: Deps): HookOutcome {

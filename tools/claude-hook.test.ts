@@ -18,6 +18,7 @@ const repo = '/repo';
 const worktree = '/repo/.worktrees/wt';
 
 function fakeDeps(results: {
+  oxfmt?: CommandResult;
   biome?: CommandResult;
   git?: CommandResult;
   gate?: CommandResult;
@@ -29,6 +30,9 @@ function fakeDeps(results: {
       calls.push({ command, args, cwd });
       if (command === 'git') return results.git ?? { status: 0, output: '' };
       if (args[0] === 'run') return results.gate ?? { status: 0, output: '' };
+      if (args[0]?.endsWith('/oxfmt')) {
+        return results.oxfmt ?? { status: 0, output: '' };
+      }
       return results.biome ?? { status: 0, output: '' };
     },
     fileExists: results.exists ?? (() => true),
@@ -40,31 +44,50 @@ function fakeDeps(results: {
 const edit = { cwd: repo, file_path: '/repo/a.ts' };
 
 describe('afterEdit', () => {
-  test('runs the checkout own biome, failing on warnings like the lint script', () => {
+  test('formats the file with the checkout own oxfmt, then lints it', () => {
     const { deps, calls } = fakeDeps({});
     expect(afterEdit(edit, deps)).toEqual({ code: 0, stderr: '' });
-    expect(calls[0]?.command).toBe(process.execPath);
-    expect(calls[0]?.args[0]).toBe('/repo/node_modules/.bin/biome');
-    expect(calls[0]?.args).toContain('--write');
-    expect(calls[0]?.args).toContain('--error-on-warnings');
-    expect(calls[0]?.args.at(-1)).toBe('/repo/a.ts');
-    expect(calls[0]?.cwd).toBe(repo);
+    expect(calls.map((c) => c.args[0])).toEqual([
+      '/repo/node_modules/.bin/oxfmt',
+      '/repo/node_modules/.bin/biome',
+    ]);
+    const [format, lint] = calls;
+    expect(format?.command).toBe(process.execPath);
+    expect(format?.args).toContain('--write');
+    expect(format?.args.at(-1)).toBe('/repo/a.ts');
+    expect(lint?.args).toContain('lint');
+    expect(lint?.args).toContain('--error-on-warnings');
+    expect(lint?.args.at(-1)).toBe('/repo/a.ts');
+    expect(calls.every((c) => c.cwd === repo)).toBe(true);
   });
 
-  test('checks a worktree file with the worktree biome, whatever the session cwd', () => {
+  test('checks a worktree file with the worktree tools, whatever the session cwd', () => {
     const { deps, calls } = fakeDeps({});
     afterEdit({ cwd: '/tmp/x', file_path: `${worktree}/b.ts` }, deps);
-    expect(calls[0]?.args[0]).toBe(`${worktree}/node_modules/.bin/biome`);
-    expect(calls[0]?.cwd).toBe(worktree);
+    expect(calls.map((c) => c.args[0])).toEqual([
+      `${worktree}/node_modules/.bin/oxfmt`,
+      `${worktree}/node_modules/.bin/biome`,
+    ]);
+    expect(calls.every((c) => c.cwd === worktree)).toBe(true);
   });
 
-  test('exits 2 with the diagnostic on stderr when biome fails', () => {
+  test('exits 2 with the diagnostic on stderr when the linter fails', () => {
     const { deps } = fakeDeps({
       biome: { status: 1, output: 'a.ts:1 lint/suspicious/noExplicitAny' },
     });
     const outcome = afterEdit(edit, deps);
     expect(outcome.code).toBe(2);
     expect(outcome.stderr).toContain('noExplicitAny');
+  });
+
+  test('exits 2 without linting when oxfmt cannot parse the file', () => {
+    const { deps, calls } = fakeDeps({
+      oxfmt: { status: 2, output: 'x Unexpected token' },
+    });
+    const outcome = afterEdit(edit, deps);
+    expect(outcome.code).toBe(2);
+    expect(outcome.stderr).toContain('Unexpected token');
+    expect(calls).toHaveLength(1);
   });
 
   test('passes when the input names no file or the file is gone', () => {
@@ -85,7 +108,7 @@ describe('afterEdit', () => {
     expect(calls).toEqual([]);
   });
 
-  test('passes without running anything when biome is not installed', () => {
+  test('passes without running anything when the tools are not installed', () => {
     const { deps, calls } = fakeDeps({
       exists: (path) => !path.includes('node_modules'),
     });

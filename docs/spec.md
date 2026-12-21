@@ -109,7 +109,8 @@ Le nom de l'entrée sert de préfixe aux tools (section 5.3) : la règle « pas 
 ```
 package.json            workspaces, catalog, overrides zod, packageManager bun@1.4.4, scripts test:* et build
 bunfig.toml             linker isolated, exact, minimumReleaseAge, plugin tailwind, preload de test
-biome.json              format et lint, avec les règles maison du 4.3, dont celle qui confine Bun (3.5)
+.oxfmtrc.json           format et tri des imports (4.3)
+biome.json              lint, avec les règles maison du 4.3, dont celle qui confine Bun (3.5)
 .oxlintrc.json          règles TypeScript typées, plus ban-ts-comment (4.3)
 tsconfig.base.json      strict, verbatimModuleSyntax
 bun.lock
@@ -124,7 +125,7 @@ tools/tailwind-version.ts    vérifie que le catalog épingle le Tailwind du plu
 tools/check-workspace.ts     vérifie les dépendances entre paquets contre le tableau ci-dessous (test unitaire)
 tools/check-lint-directives.ts  étape de lint : refuse une suppression oxlint sans raison (4.3)
 tools/lint/no-mock-module.grit  plugin GritQL de Biome qui interdit mock.module (4.3)
-tools/claude-hook.ts         hooks Claude Code : biome check sur le fichier édité, porte de fin à l'arrêt
+tools/claude-hook.ts         hooks Claude Code : oxfmt puis biome lint sur le fichier édité, porte de fin à l'arrêt
 tools/claude-hook.sh         lance claude-hook.ts avec le Bun de ~/.bun, depuis la racine du projet
 .claude/settings.json   branche ces hooks, facultatifs : la CI reste la porte
 docs/spec.md  docs/adr/  docs/branchement.md
@@ -279,7 +280,7 @@ Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
 
 - **Tests** : `bun test` partout, UI comprise, avec happy-dom et Testing Library, sans vitest ni mode navigateur.
 - **Front** : React, bundlé par Bun, sans Vite. Le serveur importe `index.html` ; en dev, `Bun.serve` le sert avec le rechargement à chaud ; en prod, `--compile` embarque le JS et le CSS (*full-stack executable*). Détail de l'UI : section 11.
-- **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. Biome porte aussi les règles maison : le confinement de Bun (3.5), `any`, `console` (le logger est la seule sortie, section 13), `export default`, `hono/client` dans `ui`, et le plugin GritQL `tools/lint/no-mock-module.grit`. oxlint tourne en `--type-aware` : il trouve `tsrs-lint`, livré par `tsrs`, et s'en sert comme moteur des règles typées. Toutes ses catégories sont coupées et ses règles s'activent une à une, toutes dans le plugin `typescript`. La plupart sont typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. Une seule règle syntaxique s'y ajoute, `ban-ts-comment`, qui interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance Biome avec `--error-on-warnings`, donc un avertissement le fait échouer, puis oxlint et `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `biome.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
+- **Lint et format** : oxfmt fait le format (guillemets simples, sauf en CSS) et trie les imports. Il laisse de côté `docs/`, `examples/` et le YAML. Biome fait le lint, règles React comprises. Biome porte aussi les règles maison : le confinement de Bun (3.5), `any`, `console` (le logger est la seule sortie, section 13), `export default`, `hono/client` dans `ui`, et le plugin GritQL `tools/lint/no-mock-module.grit`. oxlint tourne en `--type-aware` : il trouve `tsrs-lint`, livré par `tsrs`, et s'en sert comme moteur des règles typées. Toutes ses catégories sont coupées et ses règles s'activent une à une, toutes dans le plugin `typescript`. La plupart sont typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. Une seule règle syntaxique s'y ajoute, `ban-ts-comment`, qui interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance `oxfmt --check`, puis Biome avec `--error-on-warnings`, donc un avertissement le fait échouer, puis oxlint et `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `.oxfmtrc.json`, `biome.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
 - **HTTP** : Hono. `/mcp` est servi par `createMcpHandler` de `@modelcontextprotocol/server`, monté tel quel avec `app.all`, sans adaptateur Hono. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
 - **Validation** : zod 4.6.7, en une seule copie forcée par `overrides` à la racine. Le SDK v2 accepte `^4.2.0`.
 - **Typage** : `tsrs`, le portage en Rust de `tsc` 7 par oxc. Il sert à `tsrs --noEmit`, qui vérifie les programmes tsconfig entiers, et fournit à oxlint son moteur typé.
@@ -309,6 +310,7 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | Icônes, toasts | `lucide-react` / `sonner` | 1.70.0 / 2.0.8 |
 | Types | `tsrs` | 7.1.0 |
 | Lint et format | `@biomejs/biome` | 2.6.6 |
+| | `oxfmt` | 0.83.0 |
 | | `oxlint` | 1.98.0 |
 | Tests de l'UI | `happy-dom`, `@happy-dom/global-registrator` | 21.0.4 |
 | | `@testing-library/react` / `/dom` | 16.3.3 / 10.4.2 |

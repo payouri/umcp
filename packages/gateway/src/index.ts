@@ -1,8 +1,4 @@
-export {
-  createGateway,
-  type Gateway,
-  type GatewayDeps,
-} from './gateway.ts';
+export { createGateway, type Gateway, type GatewayDeps } from './gateway.ts';
 export {
   createImageRegistry,
   type ImageRegistry,

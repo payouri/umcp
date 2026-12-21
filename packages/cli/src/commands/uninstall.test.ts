@@ -4,8 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakePlatform } from '@umcp/platform';
-import { installPaths } from './install/paths.ts';
 import { install } from './install.ts';
+import { installPaths } from './install/paths.ts';
 import { parseUninstallArgs, uninstall } from './uninstall.ts';
 
 describe('parseUninstallArgs', () => {

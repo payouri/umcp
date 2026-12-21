@@ -96,7 +96,8 @@ export interface FileError {
 }
 
 export type ParseResult =
-  { ok: true; config: ParsedConfig } | { ok: false; error: FileError };
+  | { ok: true; config: ParsedConfig }
+  | { ok: false; error: FileError };
 
 export const EMPTY_PARSED: ParsedConfig = {
   settings: {

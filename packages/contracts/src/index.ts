@@ -244,11 +244,7 @@ export {
   type ProblemSeverity,
   ProblemSeveritySchema,
 } from './problem.ts';
-export {
-  SNAPSHOT_FORMAT,
-  type Snapshot,
-  SnapshotSchema,
-} from './snapshot.ts';
+export { SNAPSHOT_FORMAT, type Snapshot, SnapshotSchema } from './snapshot.ts';
 export {
   type VaultFile,
   VaultFileSchema,

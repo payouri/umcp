@@ -67,7 +67,9 @@ describe('an npx entry through the Gateway', () => {
       { dir },
     );
     harnesses.push(harness);
-    await (await harness.connect()).callTool({
+    await (
+      await harness.connect()
+    ).callTool({
       name: 'heroku_echo',
       arguments: { text: 'x' },
     });
@@ -128,7 +130,9 @@ describe('an npx entry through the Gateway', () => {
 
     // Another start of the same store: the Snapshots exist, a call launches.
     const before = harness.platform.runs.length;
-    await (await harness.connect()).callTool({
+    await (
+      await harness.connect()
+    ).callTool({
       name: 'a_echo',
       arguments: { text: 'x' },
     });
@@ -444,7 +448,9 @@ describe('a uvx entry through the Gateway', () => {
       },
     );
     harnesses.push(harness);
-    await (await harness.connect()).callTool({
+    await (
+      await harness.connect()
+    ).callTool({
       name: 'git_echo',
       arguments: { text: 'x' },
     });
