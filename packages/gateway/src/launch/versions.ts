@@ -132,7 +132,7 @@ export function createUpdateChecker(deps: UpdateCheckerDeps): UpdateChecker {
         .map((name) => ({ registry, name })),
     );
     const keys = asked.map(({ registry, name }) => keyOf(registry, name));
-    for (const key of [...seen.keys()]) {
+    for (const key of seen.keys()) {
       if (!keys.includes(key)) seen.delete(key);
     }
     // One after the other: npm shares a cache that it locks.

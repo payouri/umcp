@@ -9,7 +9,7 @@ import {
   stateRoute,
 } from '@umcp/contracts';
 import type { FakeProgram } from '@umcp/platform';
-import { PORT, startHarness, TOKEN } from './helpers.ts';
+import { PORT, startHarness, TOKEN, urlOf } from './helpers.ts';
 
 let harness: Awaited<ReturnType<typeof startHarness>> | undefined;
 afterEach(async () => {
@@ -23,7 +23,7 @@ const clientOf = (token = TOKEN): Client =>
     fetch: Object.assign(
       (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
         (harness as NonNullable<typeof harness>).gateway.fetch(
-          new Request(`http://127.0.0.1:${PORT}${String(input)}`, init),
+          new Request(`http://127.0.0.1:${PORT}${urlOf(input)}`, init),
         ),
       { preconnect: () => {} },
     ),

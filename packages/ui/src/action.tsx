@@ -191,15 +191,16 @@ export function useInitialLoad(loading: boolean) {
   const [held, setHeld] = useState(false);
 
   useEffect(() => {
-    if (!loading) {
-      setShown(false);
-      return;
-    }
+    if (!loading) return;
     const timer = clock.setTimeout(() => {
       setShown(true);
       setHeld(true);
     }, clock.delay);
-    return () => clock.clearTimeout(timer);
+    // The load ends: the next one waits its delay again before it shows.
+    return () => {
+      clock.clearTimeout(timer);
+      setShown(false);
+    };
   }, [loading, clock]);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { urlOf } from './fetch-input.ts';
 
 type Fetch = typeof globalThis.fetch;
 type Inner = (
@@ -25,7 +25,7 @@ export function holdingFetch(
   const held: Array<{ url: string; resolve: () => void }> = [];
   let open = false;
   const wrapped = async (input: Parameters<Fetch>[0], init?: RequestInit) => {
-    const request = new Request(new URL(String(input), 'http://x'), init);
+    const request = new Request(new URL(urlOf(input), 'http://x'), init);
     // The hold is registered before the request goes out, so a release that
     // follows the request being recorded still reaches it.
     const gate =
@@ -52,6 +52,10 @@ export function holdingFetch(
   };
 }
 
-/** The "En cours" indicators on screen. */
-export const spinners = () =>
-  screen.queryAllByRole('img', { name: 'En cours' });
+/**
+ * The "En cours" indicators inside `container`. The icon hides itself from
+ * screen readers, which hear the hidden text next to it.
+ */
+export const spinners = (container: ParentNode = document) => [
+  ...container.querySelectorAll('[data-slot="spinner"]'),
+];

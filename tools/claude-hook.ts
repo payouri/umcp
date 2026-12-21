@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import {
   delimiter,
@@ -64,13 +64,7 @@ function fileSteps(root: string, file: string): string[][] {
   const bin = (name: string) => join(root, 'node_modules', '.bin', name);
   return [
     [bin('oxfmt'), '--write', '--no-error-on-unmatched-pattern', file],
-    [
-      bin('biome'),
-      'lint',
-      '--error-on-warnings',
-      '--no-errors-on-unmatched',
-      file,
-    ],
+    [bin('oxlint'), '--type-aware', '--deny-warnings', file],
   ];
 }
 
@@ -132,7 +126,7 @@ export function parseInput(raw: string): HookInput {
   return input;
 }
 
-function toResult(r: ReturnType<typeof spawnSync>): CommandResult {
+function toResult(r: SpawnSyncReturns<string>): CommandResult {
   return {
     status: r.status ?? 1,
     output: `${r.stdout}${r.stderr}${r.error ? String(r.error) : ''}`,

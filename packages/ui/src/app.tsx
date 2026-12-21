@@ -1,11 +1,6 @@
-import {
-  MutationCache,
-  QueryCache,
-  QueryClient,
-  QueryClientProvider,
-} from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError, createClient } from '@umcp/contracts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Route, Switch } from 'wouter';
 import { ActionsProvider, type Clock, DEFAULT_CLOCK } from './action.tsx';
 import { AddPage } from './add-page.tsx';
@@ -28,18 +23,8 @@ export function App({
 }) {
   const [token, setToken] = useState(readToken);
   const [notice, setNotice] = useState<string>();
-  const onError = useRef<(error: unknown) => void>(() => {});
   const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        queryCache: new QueryCache({
-          onError: (error) => onError.current(error),
-        }),
-        mutationCache: new MutationCache({
-          onError: (error) => onError.current(error),
-        }),
-        defaultOptions: { queries: { retry: false } },
-      }),
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
 
   const clientFor = useCallback(
@@ -60,11 +45,26 @@ export function App({
     },
     [queryClient],
   );
+  // A refused Jeton, from any query or mutation, sends back to the login page.
   useEffect(() => {
-    onError.current = (error) => {
+    const refused = (error: unknown) => {
       if (error instanceof ApiError && error.status === 401) logout(REFUSED);
     };
-  }, [logout]);
+    const queries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') {
+        refused(event.action.error);
+      }
+    });
+    const mutations = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') {
+        refused(event.action.error);
+      }
+    });
+    return () => {
+      queries();
+      mutations();
+    };
+  }, [queryClient, logout]);
 
   const login = (
     <Login

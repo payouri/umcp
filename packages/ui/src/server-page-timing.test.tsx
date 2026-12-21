@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { Router } from 'wouter';
 import { createFakeClock, type FakeClock } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
@@ -116,7 +117,7 @@ test('a failed read of the runtime errors shows an alert in the page, not an emp
   const wrap = (inner: typeof fetch): typeof fetch =>
     Object.assign(
       async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        const request = new Request(new URL(String(input), 'http://x'), init);
+        const request = new Request(new URL(urlOf(input), 'http://x'), init);
         if (request.url.endsWith('/api/state')) {
           const response = await inner(input, init);
           const body = (await response.text()).replace(

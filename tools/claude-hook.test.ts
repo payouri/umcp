@@ -19,7 +19,7 @@ const worktree = '/repo/.worktrees/wt';
 
 function fakeDeps(results: {
   oxfmt?: CommandResult;
-  biome?: CommandResult;
+  oxlint?: CommandResult;
   git?: CommandResult;
   gate?: CommandResult;
   exists?: (path: string) => boolean;
@@ -33,7 +33,7 @@ function fakeDeps(results: {
       if (args[0]?.endsWith('/oxfmt')) {
         return results.oxfmt ?? { status: 0, output: '' };
       }
-      return results.biome ?? { status: 0, output: '' };
+      return results.oxlint ?? { status: 0, output: '' };
     },
     fileExists: results.exists ?? (() => true),
     checkouts: () => [repo, worktree],
@@ -49,14 +49,14 @@ describe('afterEdit', () => {
     expect(afterEdit(edit, deps)).toEqual({ code: 0, stderr: '' });
     expect(calls.map((c) => c.args[0])).toEqual([
       '/repo/node_modules/.bin/oxfmt',
-      '/repo/node_modules/.bin/biome',
+      '/repo/node_modules/.bin/oxlint',
     ]);
     const [format, lint] = calls;
     expect(format?.command).toBe(process.execPath);
     expect(format?.args).toContain('--write');
     expect(format?.args.at(-1)).toBe('/repo/a.ts');
-    expect(lint?.args).toContain('lint');
-    expect(lint?.args).toContain('--error-on-warnings');
+    expect(lint?.args).toContain('--type-aware');
+    expect(lint?.args).toContain('--deny-warnings');
     expect(lint?.args.at(-1)).toBe('/repo/a.ts');
     expect(calls.every((c) => c.cwd === repo)).toBe(true);
   });
@@ -66,18 +66,18 @@ describe('afterEdit', () => {
     afterEdit({ cwd: '/tmp/x', file_path: `${worktree}/b.ts` }, deps);
     expect(calls.map((c) => c.args[0])).toEqual([
       `${worktree}/node_modules/.bin/oxfmt`,
-      `${worktree}/node_modules/.bin/biome`,
+      `${worktree}/node_modules/.bin/oxlint`,
     ]);
     expect(calls.every((c) => c.cwd === worktree)).toBe(true);
   });
 
   test('exits 2 with the diagnostic on stderr when the linter fails', () => {
     const { deps } = fakeDeps({
-      biome: { status: 1, output: 'a.ts:1 lint/suspicious/noExplicitAny' },
+      oxlint: { status: 1, output: 'a.ts:1 typescript(no-explicit-any)' },
     });
     const outcome = afterEdit(edit, deps);
     expect(outcome.code).toBe(2);
-    expect(outcome.stderr).toContain('noExplicitAny');
+    expect(outcome.stderr).toContain('no-explicit-any');
   });
 
   test('exits 2 without linting when oxfmt cannot parse the file', () => {

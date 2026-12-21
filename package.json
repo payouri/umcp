@@ -8,7 +8,6 @@
       "packages/*"
     ],
     "catalog": {
-      "@biomejs/biome": "2.6.11",
       "@happy-dom/global-registrator": "21.0.4",
       "@hono/zod-openapi": "1.6.4",
       "@hono/zod-validator": "0.9.1",
@@ -47,7 +46,7 @@
     "zod": "4.6.7"
   },
   "scripts": {
-    "lint": "oxfmt --check && biome lint --error-on-warnings . && oxlint --type-aware && bun tools/check-lint-directives.ts",
+    "lint": "oxfmt --check && oxlint --type-aware --deny-warnings && bun tools/check-lint-directives.ts",
     "typecheck": "tsrs --noEmit",
     "check": "bun run lint && bun run typecheck && bun run test:unit",
     "test": "bun run test:unit && bun run test:integration && bun run test:e2e",
@@ -61,7 +60,6 @@
     "dev": "bun tools/dev.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "catalog:",
     "@types/bun": "catalog:",
     "bun-plugin-tailwind": "catalog:",
     "oxfmt": "catalog:",

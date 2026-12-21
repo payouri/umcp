@@ -7,7 +7,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import { Router } from 'wouter';
 import { createFakeClock, type FakeClock } from '../test/clock.ts';
@@ -125,9 +124,7 @@ test('the shell shows no empty identity slot while whoami loads, only a delayed 
   expect(slot()?.getAttribute('aria-busy')).toBe('true');
   expect(spinners().length).toBe(0);
   act(() => clock.advance(clock.delay));
-  expect(
-    within(header).queryAllByRole('img', { name: 'En cours' }).length,
-  ).toBe(1);
+  expect(spinners(header).length).toBe(1);
   expect(document.body.textContent).not.toContain('Jeton umcp');
 
   gate.release();

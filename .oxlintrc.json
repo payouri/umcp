@@ -1,8 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript"],
+  "plugins": ["typescript", "react", "jsx-a11y", "import", "oxc", "unicorn"],
   "categories": {
-    "correctness": "off",
+    "correctness": "error",
     "suspicious": "off",
     "pedantic": "off",
     "perf": "off",
@@ -34,7 +34,125 @@
     "typescript/no-unsafe-member-access": "error",
     "typescript/no-unsafe-return": "error",
     "typescript/no-unsafe-argument": "error",
-    "typescript/no-unsafe-call": "error"
+    "typescript/no-unsafe-call": "error",
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "Bun",
+        "message": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "bun",
+            "message": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["bun:*"],
+            "message": "Les modules bun:* sont confines dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+          }
+        ]
+      }
+    ],
+    "import/no-default-export": "error",
+    "typescript/no-explicit-any": "error",
+    "no-console": "error",
+    "umcp/no-mock-module": "error"
   },
-  "ignorePatterns": ["dist", "node_modules"]
+  "ignorePatterns": ["dist", "node_modules", "docs"],
+  "jsPlugins": ["./tools/lint/no-mock-module.ts"],
+  "overrides": [
+    {
+      "files": ["packages/platform/**"],
+      "rules": {
+        "no-restricted-globals": "off",
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["packages/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "bun",
+                "message": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+              },
+              {
+                "name": "hono/client",
+                "message": "L'UI appelle l'API par le client type de @umcp/contracts, pas par hono/client. Une exception ajoutee dans la config ne passera pas la revue."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["bun:*"],
+                "message": "Les modules bun:* sont confines dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "bun",
+                "message": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["bun:*", "!bun:test"],
+                "message": "Seul bun:test est permis dans les tests, le reste passe par l'interface Platform. Une exception ajoutee dans la config ne passera pas la revue."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/ui/**/*.test.ts", "packages/ui/**/*.test.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "bun",
+                "message": "Les API Bun sont confinees dans packages/platform (spec 3.5). Utiliser les API web et les modules node: ailleurs. Une exception ajoutee dans la config ne passera pas la revue."
+              },
+              {
+                "name": "hono/client",
+                "message": "L'UI appelle l'API par le client type de @umcp/contracts, pas par hono/client. Une exception ajoutee dans la config ne passera pas la revue."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["bun:*", "!bun:test"],
+                "message": "Seul bun:test est permis dans les tests, le reste passe par l'interface Platform. Une exception ajoutee dans la config ne passera pas la revue."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["tools/lint/*.ts"],
+      "rules": {
+        "import/no-default-export": "off"
+      }
+    }
+  ]
 }

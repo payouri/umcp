@@ -313,7 +313,7 @@ export async function createAggregatedServer(
   };
   /** Wakes whoever waits for a condition that now holds. */
   const settleWaiters = () => {
-    for (const waiter of [...waiters]) if (waiter.ready()) waiter.done();
+    for (const waiter of waiters) if (waiter.ready()) waiter.done();
   };
   const noCallLeft = () => inFlight === 0 && draining.size === 0;
   const nothingDraining = () => draining.size === 0;

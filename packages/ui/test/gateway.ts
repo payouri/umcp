@@ -15,6 +15,7 @@ import {
   type FakePlatformOptions,
   type FakeProgram,
 } from '@umcp/platform';
+import { urlOf } from './fetch-input.ts';
 
 export const PORT = 7337;
 export const TOKEN = 'ui-test-token';
@@ -82,7 +83,7 @@ export async function startGateway(
     init?: RequestInit,
   ) => {
     const request = new Request(
-      new URL(String(input), `http://127.0.0.1:${PORT}`),
+      new URL(urlOf(input), `http://127.0.0.1:${PORT}`),
       init,
     );
     requests.push(`${request.method} ${new URL(request.url).pathname}`);

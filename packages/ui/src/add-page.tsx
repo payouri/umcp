@@ -321,7 +321,7 @@ export function AddPage({
                     </Alert>
                   ))}
                   {item.status === 'done' && (
-                    <Alert variant="success" role="status">
+                    <Alert as="output" variant="success">
                       Importée : {item.editor.name}
                     </Alert>
                   )}

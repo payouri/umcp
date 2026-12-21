@@ -1,5 +1,0 @@
-language js
-
-`$obj.module($args)` where {
-  register_diagnostic(span=$args, message="mock.module est interdit : bun test lance tous les fichiers dans un seul process, donc un faux pose ainsi fuit dans les autres fichiers. Utiliser le faux de packages/platform/src/fake. Une exception ajoutee dans la config ne passera pas la revue.", severity="error")
-}

@@ -50,13 +50,18 @@ for (const target of selectTargets(
 )) {
   const result = await build(target);
   if (!result.success) {
-    for (const log of result.logs) process.stderr.write(`${String(log)}\n`);
+    for (const log of result.logs) {
+      const at = log.position
+        ? `${log.position.file}:${log.position.line}:${log.position.column}: `
+        : '';
+      process.stderr.write(`${at}${log.message}\n`);
+    }
     process.exit(1);
   }
 }
 
 function build(target: Target) {
-  // biome-ignore lint/style/noRestrictedGlobals: Bun.build is the only way to apply the Tailwind plugin
+  // oxlint-disable-next-line no-restricted-globals -- Tailwind's plugin only applies through Bun.build
   return Bun.build({
     entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
     plugins: [

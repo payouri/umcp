@@ -36,6 +36,7 @@ function renderRow(
           name={name}
           server={{ ...server, state }}
           problems={problems}
+          now={Date.now()}
           perform={async () => {}}
         />
       </ul>
@@ -43,18 +44,23 @@ function renderRow(
   );
 }
 
+/** The Problem marker: its name is a hidden text, its detail the `title`. */
+function problemMarker() {
+  const marker = screen.getByText('1 problème').closest('[title]');
+  if (marker === null) throw new Error('no Problem marker');
+  return marker;
+}
+
 test('the Problem dot shows the French text of a code the banner translates', () => {
   renderRow('mongo', [problem]);
-  const dot = screen.getByRole('img', { name: '1 problème' });
+  const dot = problemMarker();
   expect(dot.getAttribute('title')).not.toBe(problem.message);
   expect(dot.getAttribute('title')).toContain('absent ou vide');
 });
 
 test('the Problem dot keeps the message as sent for a code without a French text', () => {
   renderRow('mongo', [{ ...problem, code: 'unknown_key', message: 'clé x' }]);
-  expect(
-    screen.getByRole('img', { name: '1 problème' }).getAttribute('title'),
-  ).toBe('clé x');
+  expect(problemMarker().getAttribute('title')).toBe('clé x');
 });
 
 test('a server name is shown in full, with a title that carries the whole name', () => {
@@ -66,7 +72,7 @@ test('a server name is shown in full, with a title that carries the whole name',
 
 test('the Problem marker is an icon, so it does not read as a status light', () => {
   renderRow('mongo', [problem]);
-  const marker = screen.getByRole('img', { name: '1 problème' });
+  const marker = problemMarker();
   expect(marker.classList.contains('led')).toBe(false);
   expect(marker.classList.contains('rounded-full')).toBe(false);
   expect(marker.querySelector('svg')).not.toBeNull();

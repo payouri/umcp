@@ -66,6 +66,7 @@ function DashboardBody({
             loaded={state.data !== undefined}
             server={state.data?.servers[name]}
             problems={problems}
+            now={state.dataUpdatedAt}
             markSeen={markSeen}
           />
         )}
@@ -159,6 +160,7 @@ function ServersSection({
                 ({ carrier }) =>
                   carrier.kind === 'entry' && carrier.name === name,
               )}
+              now={state.dataUpdatedAt}
               perform={perform}
             />
           ))}

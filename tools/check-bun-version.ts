@@ -24,7 +24,7 @@ const manifest = JSON.parse(readFileSync(rootManifest, 'utf8')) as {
   packageManager: string;
 };
 // process.versions.bun is Bun.version without touching the Bun global,
-// which Biome confines to packages/platform.
+// which oxlint confines to packages/platform.
 assertBunVersion(
   process.versions.bun ?? 'unknown',
   pinnedBunVersion(manifest.packageManager),

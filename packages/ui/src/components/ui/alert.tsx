@@ -5,7 +5,7 @@ import { cn } from '../../lib/utils.ts';
 import { Button } from './button.tsx';
 
 const alertVariants = cva(
-  'relative w-full rounded-(--radius-card) border bg-(color:--card) py-3 pr-4 pl-10 text-sm text-(color:--foreground)',
+  'relative block w-full rounded-(--radius-card) border bg-(color:--card) py-3 pr-4 pl-10 text-sm text-(color:--foreground)',
   {
     variants: {
       variant: {
@@ -28,17 +28,23 @@ const ICONS = {
   success: { Icon: CircleCheck, color: 'text-(color:--success)' },
 };
 
+/**
+ * `as="output"` makes the alert a status that screen readers announce without
+ * interrupting: the `<output>` element carries the `status` role itself.
+ */
 function Alert({
   className,
   variant,
+  as: Tag = 'div',
   children,
   ...props
-}: React.ComponentProps<'div'> & {
+}: React.HTMLAttributes<HTMLElement> & {
   variant: NonNullable<VariantProps<typeof alertVariants>['variant']>;
+  as?: 'div' | 'output';
 }) {
   const { Icon, color } = ICONS[variant];
   return (
-    <div
+    <Tag
       data-slot="alert"
       className={cn(alertVariants({ variant }), className)}
       {...props}
@@ -49,7 +55,7 @@ function Alert({
         aria-hidden
       />
       {children}
-    </div>
+    </Tag>
   );
 }
 

@@ -3,17 +3,17 @@ import { spawnSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const biome = new URL('../node_modules/.bin/biome', import.meta.url).pathname;
+const oxlint = new URL('../node_modules/.bin/oxlint', import.meta.url).pathname;
 const root = new URL('..', import.meta.url).pathname;
 
-// Biome ignore le linter en mode stdin, donc la sonde passe par un fichier temporaire.
+// oxlint ne lit pas stdin, donc la sonde passe par un fichier temporaire.
 function lint(path: string, source: string): string {
   const file = join(root, path.replace(/x\.(test\.)?/, 'zz-lint-probe.$1'));
   writeFileSync(file, source);
   try {
     const result = spawnSync(
-      biome,
-      ['lint', '--error-on-warnings', '--max-diagnostics=50', file],
+      process.execPath,
+      [oxlint, '--format=unix', '--deny-warnings', file],
       { cwd: root, encoding: 'utf8' },
     );
     return `${result.stdout}${result.stderr}`;
@@ -34,9 +34,9 @@ describe('Bun confinement', () => {
   ]) {
     test(`${path} rejects bun and bun:*`, () => {
       const out = lint(path, bunImports);
-      expect(out).toContain('noRestrictedImports');
-      expect(out).toContain('1:');
-      expect(out).toContain('2:');
+      expect(out).toContain('no-restricted-imports');
+      expect(out).toContain(':1:');
+      expect(out).toContain(':2:');
     });
   }
 
@@ -48,7 +48,7 @@ describe('Bun confinement', () => {
 
   test('packages/platform may import bun', () => {
     expect(lint('packages/platform/src/x.ts', bunImports)).not.toContain(
-      'noRestrictedImports',
+      'no-restricted-imports',
     );
   });
 });
@@ -56,7 +56,7 @@ describe('Bun confinement', () => {
 describe('hono/client in the UI', () => {
   for (const path of ['packages/ui/src/x.ts', 'packages/ui/src/x.test.tsx']) {
     test(`${path} rejects hono/client`, () => {
-      expect(lint(path, honoImport)).toContain('noRestrictedImports');
+      expect(lint(path, honoImport)).toContain('no-restricted-imports');
     });
   }
 });

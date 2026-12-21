@@ -75,7 +75,8 @@ export function Brand({
   const classes = cn('flex items-center gap-2', className);
   if (to === undefined) {
     return (
-      <div role="img" aria-label="umcp" className={classes}>
+      <div className={classes}>
+        <span className="sr-only">umcp</span>
         {content}
       </div>
     );

@@ -86,7 +86,7 @@ function CreatedToken({
   onDismiss: () => void;
 }) {
   return (
-    <Alert variant="success" role="status" className="flex flex-col gap-2">
+    <Alert as="output" variant="success" className="flex flex-col gap-2">
       <p className="font-medium">
         Jeton {token.name} créé. Copiez-le maintenant : il ne sera plus affiché.
       </p>

@@ -353,7 +353,7 @@ function RestoreForm({ client }: { client: Client }) {
         )}
       </ResourceScope>
       {restored !== undefined && (
-        <Alert variant="success" role="status">
+        <Alert as="output" variant="success">
           {restored.written.length} Secret
           {restored.written.length > 1 ? 's' : ''} écrit
           {restored.written.length > 1 ? 's' : ''}, {restored.kept.length} gardé

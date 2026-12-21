@@ -183,7 +183,7 @@ test('a restoration shows the indicator on Restaurer alone, and the choices take
   );
   act(() => clock.advance(clock.delay));
   expect(spinners().length).toBe(1);
-  expect(restore.querySelector('[aria-label="En cours"]')).not.toBeNull();
+  expect(spinners(restore)).toHaveLength(1);
   for (const radio of screen.getAllByRole('radio')) {
     expect(radio.hasAttribute('data-pending')).toBe(true);
   }

@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { Router } from 'wouter';
 import { createFakeClock, type FakeClock } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
@@ -201,7 +202,7 @@ test('the first load of the Secrets page is busy from the start, shows a spinner
   const slow = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const response = await real(input, init);
-      if (String(input).endsWith('/api/secrets')) await held;
+      if (urlOf(input).endsWith('/api/secrets')) await held;
       return response;
     },
     { preconnect: () => {} },

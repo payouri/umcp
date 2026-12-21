@@ -13,6 +13,7 @@ import {
 import type { RunOptions, RunResult } from '@umcp/platform';
 import { Router } from 'wouter';
 import { createFakeClock, INSTANT_CLOCK } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import {
   pingProgram,
   startGateway,
@@ -81,7 +82,7 @@ async function openUpdates(
   const gate = holding(started.fetch, (request) => holds.matches(request));
   const wrapped = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-      failing?.(new Request(new URL(String(input), 'http://x'), init))
+      failing?.(new Request(new URL(urlOf(input), 'http://x'), init))
         ? new Response('{}', { status: 500 })
         : gate.fetch(input, init),
     { preconnect: () => {} },

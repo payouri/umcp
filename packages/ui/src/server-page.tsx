@@ -191,7 +191,7 @@ function Editing({
         }}
       >
         {notice !== undefined && (
-          <Alert variant="warning" role="status">
+          <Alert as="output" variant="warning">
             {notice}
           </Alert>
         )}

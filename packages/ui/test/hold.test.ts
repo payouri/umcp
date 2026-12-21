@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { urlOf } from './fetch-input.ts';
 import { holdingFetch } from './hold.ts';
 
 const always = () => true;
@@ -6,7 +7,7 @@ const always = () => true;
 function counting() {
   const seen: string[] = [];
   const inner = (async (input: Parameters<typeof fetch>[0]) => {
-    seen.push(String(input));
+    seen.push(urlOf(input));
     return new Response('ok');
   }) as typeof fetch;
   return { seen, inner };

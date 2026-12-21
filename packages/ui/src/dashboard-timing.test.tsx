@@ -12,7 +12,7 @@ import {
 import { Router } from 'wouter';
 import { createFakeClock, type FakeClock } from '../test/clock.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
-import { holdingFetch } from '../test/hold.ts';
+import { holdingFetch, spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -87,9 +87,9 @@ test('the first load is busy from the start, shows a spinner after the delay and
   );
   const section = await screen.findByRole('region', { name: 'Serveurs' });
   expect(section.getAttribute('aria-busy')).toBe('true');
-  expect(screen.queryAllByRole('img', { name: 'En cours' }).length).toBe(0);
+  expect(spinners().length).toBe(0);
   act(() => clock.advance(clock.delay));
-  expect(screen.queryAllByRole('img', { name: 'En cours' }).length).toBe(1);
+  expect(spinners().length).toBe(1);
   expect(document.body.textContent).not.toContain('Chargement');
 
   gate.release();

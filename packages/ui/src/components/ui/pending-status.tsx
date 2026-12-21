@@ -3,11 +3,7 @@
  * control and out of the layout, so nothing around the control moves.
  */
 function PendingStatus() {
-  return (
-    <span role="status" className="sr-only">
-      En cours
-    </span>
-  );
+  return <output className="sr-only">En cours</output>;
 }
 
 export { PendingStatus };

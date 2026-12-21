@@ -10,8 +10,9 @@ import {
 import { toast } from 'sonner';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
-import { holdingFetch } from '../test/hold.ts';
+import { holdingFetch, spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
 
 let gateway: TestGateway | undefined;
@@ -47,7 +48,7 @@ async function openServerPage(
   localStorage.setItem('umcp.token', TOKEN);
   history.replaceState(null, '', '/ui/servers/a');
   const gate = holdingFetch(async (input, init) => {
-    const request = new Request(new URL(String(input), 'http://x'), init);
+    const request = new Request(new URL(urlOf(input), 'http://x'), init);
     return answer(request) ?? started.fetch(input, init);
   }, hold);
   render(
@@ -144,8 +145,7 @@ test('a double click on Déplacer dans le Coffre sends one request', async () =>
   release();
 });
 
-const spinnersIn = (element: HTMLElement) =>
-  within(element).queryAllByRole('img', { name: 'En cours' });
+const spinnersIn = (element: HTMLElement) => spinners(element);
 
 test('saving the entry shows the indicator on Enregistrer, not on Confirmer le retrait', async () => {
   const { release } = await openServerPage((r) => r.method === 'PUT');

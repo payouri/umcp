@@ -164,10 +164,11 @@ export async function startTransientUnit(options: {
       '--port',
       `${port}`,
     ];
-    const code = await new Promise((done) =>
+    const code = await new Promise<number | null>((done) =>
       spawn('systemd-run', args, { stdio: 'inherit' }).once('exit', done),
     );
-    if (code !== 0) throw new Error(`systemd-run exited with ${code}`);
+    if (code !== 0)
+      throw new Error(`systemd-run exited with ${code ?? 'a signal'}`);
     return { dir, port, origin: `http://127.0.0.1:${port}`, stop };
   } catch (error) {
     await stop();

@@ -110,8 +110,7 @@ Le nom de l'entrée sert de préfixe aux tools (section 5.3) : la règle « pas 
 package.json            workspaces, catalog, overrides zod, packageManager bun@1.4.4, scripts test:* et build
 bunfig.toml             linker isolated, exact, minimumReleaseAge, plugin tailwind, preload de test
 .oxfmtrc.json           format et tri des imports (4.3)
-biome.json              lint, avec les règles maison du 4.3, dont celle qui confine Bun (3.5)
-.oxlintrc.json          règles TypeScript typées, plus ban-ts-comment (4.3)
+.oxlintrc.json          lint : catégorie correctness, règles TypeScript typées et règles maison du 4.3, dont celle qui confine Bun (3.5)
 tsconfig.base.json      strict, verbatimModuleSyntax
 bun.lock
 .github/workflows/ci.yml   un job par couche : lint, unit, integration, e2e, e2e cgroup
@@ -124,8 +123,8 @@ tools/build.ts               le build du binaire, par Bun.build avec le plugin T
 tools/tailwind-version.ts    vérifie que le catalog épingle le Tailwind du plugin (4.4)
 tools/check-workspace.ts     vérifie les dépendances entre paquets contre le tableau ci-dessous (test unitaire)
 tools/check-lint-directives.ts  étape de lint : refuse une suppression oxlint sans raison (4.3)
-tools/lint/no-mock-module.grit  plugin GritQL de Biome qui interdit mock.module (4.3)
-tools/claude-hook.ts         hooks Claude Code : oxfmt puis biome lint sur le fichier édité, porte de fin à l'arrêt
+tools/lint/no-mock-module.ts    plugin JS d'oxlint qui interdit mock.module (4.3)
+tools/claude-hook.ts         hooks Claude Code : oxfmt puis oxlint sur le fichier édité, porte de fin à l'arrêt
 tools/claude-hook.sh         lance claude-hook.ts avec le Bun de ~/.bun, depuis la racine du projet
 .claude/settings.json   branche ces hooks, facultatifs : la CI reste la porte
 docs/spec.md  docs/adr/  docs/branchement.md
@@ -221,7 +220,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
 
 ### 3.5 Règles de structure
 
-- **La couche Bun est imposée par Biome.** La configuration pose `noRestrictedGlobals` sur `Bun` et `noRestrictedImports` sur `bun` et `bun:*`, avec trois exceptions par `overrides` : `packages/platform/**`, `bun:test` dans les `*.test.ts`, et `tools/build.ts`. Ce dernier est un outil de build qui n'entre pas dans le binaire : il appelle `Bun.build`, seule voie qui applique le plugin Tailwind au `--compile` (section 15.1, résultats de la chaîne de build). La CI échoue sur la règle. Réserver `@types/bun` à `platform` ne suffirait pas, puisque tous les tests importent `bun:test`.
+- **La couche Bun est imposée par oxlint.** La configuration pose `no-restricted-globals` sur `Bun` et `no-restricted-imports` sur `bun` et `bun:*`, avec trois exceptions : `packages/platform/**` et `bun:test` dans les `*.test.ts` par `overrides`, et `tools/build.ts` par une suppression commentée. Ce dernier est un outil de build qui n'entre pas dans le binaire : il appelle `Bun.build`, seule voie qui applique le plugin Tailwind au `--compile` (section 15.1, résultats de la chaîne de build). La CI échoue sur la règle. Réserver `@types/bun` à `platform` ne suffirait pas, puisque tous les tests importent `bun:test`.
 - **`cli` est la racine de composition.** `gateway` ne connaît que le type `Platform` et reçoit une instance par `createGateway({ platform, … })`. `cli` construit la vraie plateforme, importe `@umcp/ui/index.html` et passe le tout à `platform.serve`. Ni `gateway` ni `platform` ne dépendent de `ui`.
 - **Un seul `main`.** Les sous-commandes sont des fichiers de `commands/`. Une sous-commande future (`init`, `migrate`…) qui agit sur un Gateway lancé passe par l'API d'admin avec le client de `contracts` ; si elle agit hors ligne sur la Config, elle importe `gateway/config`. Les arguments se lisent avec `parseArgs` de `node:util`, sans framework CLI.
 - **`@umcp/contracts` porte tout ce qui traverse le fichier ou le réseau.** Les routes de l'API d'admin y sont des objets au format de `createRoute` (`@hono/zod-openapi`). `gateway` les implémente par `app.openapi(route, handler)`. L'UI, `e2e` et les sous-commandes d'admin appellent l'API par le client typé de `contracts`, qui valide chaque réponse. Le front ne compile pas contre le code du Gateway, et le client RPC `hc` de Hono n'est pas utilisé.
@@ -280,7 +279,7 @@ Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
 
 - **Tests** : `bun test` partout, UI comprise, avec happy-dom et Testing Library, sans vitest ni mode navigateur.
 - **Front** : React, bundlé par Bun, sans Vite. Le serveur importe `index.html` ; en dev, `Bun.serve` le sert avec le rechargement à chaud ; en prod, `--compile` embarque le JS et le CSS (*full-stack executable*). Détail de l'UI : section 11.
-- **Lint et format** : oxfmt fait le format (guillemets simples, sauf en CSS) et trie les imports. Il laisse de côté `docs/`, `examples/` et le YAML. Biome fait le lint, règles React comprises. Biome porte aussi les règles maison : le confinement de Bun (3.5), `any`, `console` (le logger est la seule sortie, section 13), `export default`, `hono/client` dans `ui`, et le plugin GritQL `tools/lint/no-mock-module.grit`. oxlint tourne en `--type-aware` : il trouve `tsrs-lint`, livré par `tsrs`, et s'en sert comme moteur des règles typées. Toutes ses catégories sont coupées et ses règles s'activent une à une, toutes dans le plugin `typescript`. La plupart sont typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. Une seule règle syntaxique s'y ajoute, `ban-ts-comment`, qui interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance `oxfmt --check`, puis Biome avec `--error-on-warnings`, donc un avertissement le fait échouer, puis oxlint et `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `.oxfmtrc.json`, `biome.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
+- **Lint et format** : oxfmt fait le format (guillemets simples, sauf en CSS) et trie les imports. Il laisse de côté `docs/`, `examples/` et le YAML. oxlint fait tout le lint, en `--type-aware` : il trouve `tsrs-lint`, livré par `tsrs`, et s'en sert comme moteur des règles qui lisent les types. Sa catégorie `correctness` est active avec les plugins `typescript`, `react`, `jsx-a11y`, `import`, `oxc` et `unicorn` : elle couvre ce que couvrait le préréglage `recommended` de Biome, règles React et d'accessibilité comprises. S'y ajoutent les règles maison : le confinement de Bun (3.5), `no-explicit-any`, `no-console` (le logger est la seule sortie, section 13), `import/no-default-export`, `hono/client` dans `ui`, et `umcp/no-mock-module`, plugin JS de `tools/lint/no-mock-module.ts`. Les autres règles typées s'activent une à une : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. `ban-ts-comment` interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance `oxfmt --check`, puis oxlint avec `--deny-warnings`, donc un avertissement le fait échouer, puis `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `.oxfmtrc.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
 - **HTTP** : Hono. `/mcp` est servi par `createMcpHandler` de `@modelcontextprotocol/server`, monté tel quel avec `app.all`, sans adaptateur Hono. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
 - **Validation** : zod 4.6.7, en une seule copie forcée par `overrides` à la racine. Le SDK v2 accepte `^4.2.0`.
 - **Typage** : `tsrs`, le portage en Rust de `tsc` 7 par oxc. Il sert à `tsrs --noEmit`, qui vérifie les programmes tsconfig entiers, et fournit à oxlint son moteur typé.
@@ -309,8 +308,7 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | Utilitaires | `class-variance-authority` / `clsx` / `tailwind-merge` / `tw-animate-css` | 0.7.1 / 2.1.1 / 3.7.0 / 1.4.0 |
 | Icônes, toasts | `lucide-react` / `sonner` | 1.70.0 / 2.0.8 |
 | Types | `tsrs` | 7.1.0 |
-| Lint et format | `@biomejs/biome` | 2.6.6 |
-| | `oxfmt` | 0.83.0 |
+| Lint et format | `oxfmt` | 0.83.0 |
 | | `oxlint` | 1.98.0 |
 | Tests de l'UI | `happy-dom`, `@happy-dom/global-registrator` | 21.0.4 |
 | | `@testing-library/react` / `/dom` | 16.3.3 / 10.4.2 |

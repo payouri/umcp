@@ -22,7 +22,7 @@ export function OrphanOffer({ client }: { client: Client }) {
   const queryClient = useQueryClient();
   const loadedAt = useQuery(stateQueryOptions(client)).data?.config.loaded_at;
   const secrets = useQuery(secretsQueryOptions(client)).data;
-  const used = useRef(new Set<string>());
+  const [used, setUsed] = useState<ReadonlySet<string>>(() => new Set());
   const seenLoadedAt = useRef(loadedAt);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
 
@@ -32,15 +32,18 @@ export function OrphanOffer({ client }: { client: Client }) {
     void queryClient.invalidateQueries({ queryKey: SECRETS_KEY });
   }, [loadedAt, queryClient]);
 
-  useEffect(() => {
-    for (const { name, entries } of secrets ?? []) {
-      if (entries.length > 0) used.current.add(name);
-    }
-  }, [secrets]);
+  // A Secret is offered for deletion only once an entry has used it. The set
+  // grows while rendering, the way React adjusts state to new props.
+  const newlyUsed = (secrets ?? []).filter(
+    ({ name, entries }) => entries.length > 0 && !used.has(name),
+  );
+  if (newlyUsed.length > 0) {
+    setUsed(new Set([...used, ...newlyUsed.map(({ name }) => name)]));
+  }
 
   const offered = (secrets ?? []).filter(
     ({ name, state }) =>
-      state === 'orphan' && used.current.has(name) && !kept.has(name),
+      state === 'orphan' && used.has(name) && !kept.has(name),
   );
   if (offered.length === 0) return null;
 
@@ -75,8 +78,8 @@ function OrphanItem({
   return (
     <ResourceScope resource={resource}>
       <Alert
+        as="output"
         variant="warning"
-        role="status"
         className="flex flex-wrap items-center gap-3"
       >
         <span>

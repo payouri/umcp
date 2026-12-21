@@ -5,12 +5,12 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
-import { holdingFetch } from '../test/hold.ts';
+import { holdingFetch, spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
 
 type Fetch = typeof globalThis.fetch;
@@ -80,11 +80,7 @@ test('Importer stays blocked until the entry to replace has been read', async ()
     expect(importing.getAttribute('aria-disabled')).toBe('true'),
   );
   expect(importing.disabled).toBe(false);
-  await waitFor(() =>
-    expect(
-      within(importing).queryAllByRole('img', { name: 'En cours' }),
-    ).toHaveLength(1),
-  );
+  await waitFor(() => expect(spinners(importing)).toHaveLength(1));
   for (const radio of [replace, rename]) {
     expect(radio.getAttribute('aria-disabled')).toBe('true');
     expect(radio.disabled).toBe(false);
@@ -142,7 +138,7 @@ test('a refused token during an import logs out', async () => {
   const refuse = (inner: Fetch): Fetch =>
     Object.assign(
       (input: Parameters<Fetch>[0], init?: RequestInit) =>
-        init?.method === 'PUT' && String(input).includes('/api/secrets/')
+        init?.method === 'PUT' && urlOf(input).includes('/api/secrets/')
           ? Promise.resolve(Response.json({ error: 'x' }, { status: 401 }))
           : inner(input, init),
       { preconnect: () => {} },
@@ -199,7 +195,7 @@ test('a later read of the entry to replace clears the failed read', async () => 
       (input: Parameters<Fetch>[0], init?: RequestInit) =>
         failing &&
         (init?.method ?? 'GET') === 'GET' &&
-        String(input).endsWith('/api/servers/echo')
+        urlOf(input).endsWith('/api/servers/echo')
           ? Promise.resolve(Response.json({ error: 'x' }, { status: 500 }))
           : inner(input, init),
       { preconnect: () => {} },

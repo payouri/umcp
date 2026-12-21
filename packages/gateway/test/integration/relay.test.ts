@@ -209,13 +209,13 @@ describe('relay of an aggregated stdio server', () => {
   test('a crashed server fails the call with a crashed error, and the next call launches it again', async () => {
     harness = await startHarness({ echo });
     const session = await harness.connect();
-    const failures = await Promise.all([
-      session.callTool({ name: 'echo_crash', arguments: {} }).then(
+    const failure = await session
+      .callTool({ name: 'echo_crash', arguments: {} })
+      .then(
         () => undefined,
         (caught: unknown) => caught as Error,
-      ),
-    ]);
-    expect(failures[0]?.message).toMatch(/exited/);
+      );
+    expect(failure?.message).toMatch(/exited/);
     const again = await session.callTool({
       name: 'echo_echo',
       arguments: { text: 'x' },

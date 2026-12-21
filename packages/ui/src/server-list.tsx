@@ -89,12 +89,8 @@ function ProblemDot({ problems }: { problems: readonly Problem[] }) {
   const hasError = problems.some(({ severity }) => severity === 'error');
   const label = `${problems.length} ${problems.length > 1 ? 'problèmes' : 'problème'}`;
   return (
-    <span
-      role="img"
-      aria-label={label}
-      title={problems.map(problemText).join('\n')}
-      className="shrink-0"
-    >
+    <span title={problems.map(problemText).join('\n')} className="shrink-0">
+      <span className="sr-only">{label}</span>
       <CircleAlert
         aria-hidden
         className={cn(
@@ -110,11 +106,14 @@ export function ServerRow({
   name,
   server,
   problems,
+  now,
   perform,
 }: {
   name: string;
   server: StateServer;
   problems: readonly Problem[];
+  /** When the state was read, the reference for "il y a …". */
+  now: number;
   /** Runs an action on this server and settles once the screen is up to date. */
   perform: (action: ServerAction) => Promise<void>;
 }) {
@@ -227,7 +226,7 @@ export function ServerRow({
       </ResourceScope>
       {server.last_error_at !== undefined && (
         <p className="text-xs text-(color:--muted-foreground)">
-          dernière erreur {ago(server.last_error_at, Date.now())}
+          dernière erreur {ago(server.last_error_at, now)}
         </p>
       )}
       {failed !== undefined && (

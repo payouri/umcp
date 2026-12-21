@@ -16,7 +16,9 @@ import {
 } from '@umcp/contracts';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
+import { spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -53,7 +55,7 @@ function controlled(inner: typeof fetch) {
     input: Parameters<typeof fetch>[0],
     init?: RequestInit,
   ) => {
-    const request = new Request(new URL(String(input), 'http://x'), init);
+    const request = new Request(new URL(urlOf(input), 'http://x'), init);
     if (rules.fail(request)) return new Response('{}', { status: 500 });
     const response = await inner(input, init);
     if (rules.hold(request)) {
@@ -265,8 +267,7 @@ async function offerOfEcho(started: TestGateway) {
   return offer;
 }
 
-const spinnersIn = (element: Element) =>
-  element.querySelectorAll('[role="img"][aria-label="En cours"]');
+const spinnersIn = (element: Element) => spinners(element);
 
 /** Opens the replacement form of `name` and sends a new value. */
 function replaceValue(name: string) {

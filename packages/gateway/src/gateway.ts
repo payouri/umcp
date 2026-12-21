@@ -630,7 +630,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     log.setLevel(after.logLevel ?? DEFAULT_LOG_LEVEL);
 
     const views = new Set(viewNames(after));
-    for (const [view, relay] of [...(relaysByView ?? [])]) {
+    for (const [view, relay] of relaysByView ?? []) {
       if (views.has(view)) continue;
       relaysByView?.delete(view);
       relay.closeStreams();

@@ -25,11 +25,11 @@ export function useSeenErrors(state: State | undefined): SeenErrors {
   const [seen, setSeen] = useState(readSeen);
   const cursors = cursorsFor(seen, bootId);
 
+  // A new boot_id reads as no cursor at all (cursorsFor), and markSeen starts
+  // from there: the store only needs to forget the old cursors.
   useEffect(() => {
     if (bootId !== undefined && seen?.bootId !== bootId) {
-      const fresh: Seen = { bootId, cursors: {} };
-      writeSeen(fresh);
-      setSeen(fresh);
+      writeSeen({ bootId, cursors: {} });
     }
   }, [bootId, seen]);
 

@@ -272,8 +272,7 @@ test('a write to one global setting blocks the three of them until it is done, a
   await screen.findByText('Niveau de journal enregistré.');
 });
 
-const spinnersIn = (element: Element) =>
-  element.querySelectorAll('[role="img"][aria-label="En cours"]');
+const spinnersIn = (element: Element) => spinners(element);
 
 test('changing the log level shows the indicator on the list alone, not on the OpenAPI switch nor on Enregistrer', async () => {
   gateway = await startGateway({});

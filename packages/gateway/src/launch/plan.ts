@@ -214,7 +214,9 @@ function planDocker(args: readonly string[]): LaunchPlan {
       }
       // A bundled `-d` or `-t` breaks the stdio like its long form, so it is
       // refused.
-      if ([...letters].every((letter) => DOCKER_SHORT_FLAGS.includes(letter))) {
+      if (
+        letters.split('').every((letter) => DOCKER_SHORT_FLAGS.includes(letter))
+      ) {
         const breaking = ['d', 't'].find((letter) => letters.includes(letter));
         if (breaking !== undefined) {
           return { kind: 'invalid', reason: stdioBreak(`-${breaking}`) };

@@ -12,6 +12,7 @@ import {
 import { createClient, listSecretsRoute } from '@umcp/contracts';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { App } from './app.tsx';
 
@@ -77,7 +78,7 @@ const noteAnswers =
     Object.assign(
       async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
         const response = await inner(input, init);
-        answered.push(`${init?.method} ${String(input)}`);
+        answered.push(`${init?.method} ${urlOf(input)}`);
         return response;
       },
       { preconnect: () => {} },
@@ -253,7 +254,7 @@ test('a 422 from the Gateway lands on its field', async () => {
   const refuse = (inner: typeof fetch): typeof fetch =>
     Object.assign(
       (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
-        init?.method === 'POST' && String(input) === '/api/servers'
+        init?.method === 'POST' && urlOf(input) === '/api/servers'
           ? Promise.resolve(
               Response.json(
                 {

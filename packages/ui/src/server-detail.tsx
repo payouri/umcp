@@ -250,6 +250,7 @@ export function ServerDetail({
   loaded,
   server,
   problems,
+  now,
   markSeen,
 }: {
   client: Client;
@@ -260,6 +261,8 @@ export function ServerDetail({
   loaded: boolean;
   server: StateServer | undefined;
   problems: readonly Problem[];
+  /** When the state was read, the reference for "il y a …". */
+  now: number;
   markSeen: (name: string, seq: number) => void;
 }) {
   const [, navigate] = useLocation();
@@ -279,7 +282,6 @@ export function ServerDetail({
     enabled: reading,
   });
 
-  const now = Date.now();
   if (load.busy) {
     return (
       <div className="flex flex-col gap-3">

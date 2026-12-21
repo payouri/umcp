@@ -45,12 +45,16 @@ export function writeSeen(seen: Seen): void {
   }
 }
 
+const NO_CURSOR: Readonly<Record<string, number>> = {};
+
 /** The cursors that apply to this run of the Gateway: another `boot_id` starts them over. */
 export function cursorsFor(
   seen: Seen | undefined,
   bootId: string | undefined,
 ): Readonly<Record<string, number>> {
-  return seen !== undefined && seen.bootId === bootId ? seen.cursors : {};
+  return seen !== undefined && seen.bootId === bootId
+    ? seen.cursors
+    : NO_CURSOR;
 }
 
 /**

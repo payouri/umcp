@@ -1,11 +1,11 @@
 <!--
 Date de l'audit : 2026-11-25
-Les valeurs viennent de la config commitée (.oxfmtrc.json, biome.json, tools/lint/no-mock-module.grit, .oxlintrc.json, tools/check-lint-directives.ts, tsconfig.base.json, bunfig.toml), qui fait foi. Ce fichier n'en recopie aucune.
+Les valeurs viennent de la config commitée (.oxfmtrc.json, .oxlintrc.json, tools/lint/no-mock-module.ts, tools/check-lint-directives.ts, tsconfig.base.json, bunfig.toml), qui fait foi. Ce fichier n'en recopie aucune.
 -->
 
 # Standards de code
 
-Ce fichier ne garde que les règles qu'aucun outil ne tranche. Ce qu'oxfmt, Biome, oxlint, `tsrs` et les tests vérifient déjà n'y figure que par son id.
+Ce fichier ne garde que les règles qu'aucun outil ne tranche. Ce qu'oxfmt, oxlint, `tsrs` et les tests vérifient déjà n'y figure que par son id.
 
 Sources : `docs/spec.md` (sections citées ci-dessous) et `docs/adr/`.
 

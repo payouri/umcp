@@ -18,14 +18,14 @@ Gateway MCP local : un seul process lance les serveurs MCP partageables et les e
 **Demander d'abord**
 
 - Ajouter une dépendance. Elle entre au catalog, en version exacte.
-- Modifier `.github/workflows/`, `.oxfmtrc.json`, `biome.json`, `.oxlintrc.json`, `bunfig.toml`, ou un ADR de `docs/adr/`.
+- Modifier `.github/workflows/`, `.oxfmtrc.json`, `.oxlintrc.json`, `bunfig.toml`, ou un ADR de `docs/adr/`.
 - Modifier ce qui fait tenir le lint et la porte : `tools/lint/`, `tools/check-lint-directives.ts`, `tools/check-workspace.ts`, et les scripts `lint`, `check` et `test:unit` de `package.json`.
 - Modifier les hooks Claude Code : `.claude/settings.json` et `tools/claude-hook.*`.
 
 **Jamais**
 
-- Ajouter une exception de lint pour faire passer un fichier. La revue la refuse, et les messages d'erreur de `biome.json` le disent.
-- Écrire `mock.module` dans un test. Le lint échoue (`tools/lint/no-mock-module.grit`, branché dans `biome.json`). `bun test` tourne dans un seul process : un faux posé par `mock.module` fuit dans les fichiers suivants.
+- Ajouter une exception de lint pour faire passer un fichier. La revue la refuse, et les messages d'erreur de `.oxlintrc.json` le disent.
+- Écrire `mock.module` dans un test. Le lint échoue (`tools/lint/no-mock-module.ts`, branché dans `.oxlintrc.json`). `bun test` tourne dans un seul process : un faux posé par `mock.module` fuit dans les fichiers suivants.
 - Pousser sur `main`. Aucun outil local ne l'empêche. La CI tourne sur le push, donc après coup, et le travail sort de la revue.
 
 ## Commandes
@@ -37,7 +37,7 @@ Du plus étroit au plus large :
 1. Un fichier de test : `sh tools/test-home.sh bun test packages/gateway/src/paths.test.ts`. Le retour est immédiat pendant qu'on écrit le test. Les preloads de version et de `HOME` s'appliquent aussi.
 2. Les tests touchés par le diff : `bun run --filter '*' test:unit --changed`. Bun n'a pas le `--findRelatedTests` de Jest, son équivalent est `--changed` : il lance les fichiers de test qui importent, même de loin, un fichier modifié dans l'arbre de travail. Une fois le travail commité, `--changed=main` compare à `main`. Les fichiers de `tools/` se lancent à part : `sh tools/test-home.sh bun test --changed ./tools`.
 3. Un paquet : `bun run --filter @umcp/contracts test:unit`. Il lance les tests d'un seul paquet, avec son preload. Il attrape les erreurs de résolution d'imports sans attendre la suite complète.
-4. Lint : `bun run lint`. Biome, avec le format et les règles de Bun confiné, puis oxlint sur les règles typées.
+4. Lint : `bun run lint`. oxfmt pour le format, puis oxlint, qui porte toutes les règles, typées comprises, et celles de Bun confiné.
 5. Typecheck : `bun run typecheck`. C'est le seul garde-fou des types (voir les pièges).
 6. Build : `bun run build`. Il produit `dist/umcp` par `tools/build.ts`. Il ne vérifie pas les types.
 
@@ -75,7 +75,7 @@ Classé par tâche ; le détail des dossiers est dans `docs/spec.md`, section 3.
 
 - **Nouveau tool d'un Module** : un fichier par tool dans `packages/modules/src/<module>/tools/`. Les schémas de réponse sont dans `<module>/schemas.ts`, en ne déclarant que les champs lus. Le Module se déclare dans `packages/modules/src/registry.ts`. Le Module `fs` est le pilote (`docs/spec.md`, section 12).
 - **Nouvelle route d'admin** : la route et son schéma d'abord, dans `packages/contracts/src/api/<domaine>.ts`, exportés par `packages/contracts/src/index.ts`. Puis l'implémentation dans `packages/gateway/src/api/`, par `app.openapi(route, handler)`. L'UI et `e2e` appellent la route par le client typé de `contracts`.
-- **Nouvel appel à Bun** (serve, spawn, systemd-creds, fichiers) : une méthode de l'interface `Platform` dans `packages/platform/src/platform.ts`, son implémentation dans `packages/platform/src/bun/`, et son faux dans `packages/platform/src/fake/`. Hors de `platform`, Biome refuse `Bun` et les imports `bun:*`, sauf `bun:test` dans les tests.
+- **Nouvel appel à Bun** (serve, spawn, systemd-creds, fichiers) : une méthode de l'interface `Platform` dans `packages/platform/src/platform.ts`, son implémentation dans `packages/platform/src/bun/`, et son faux dans `packages/platform/src/fake/`. Hors de `platform`, oxlint refuse `Bun` et les imports `bun:*`, sauf `bun:test` dans les tests.
 - **Nouveau test d'intégration** : `packages/<paquet>/test/integration/` pour `gateway`, avec des `XDG_*` temporaires. Le binaire se teste dans `packages/e2e`. Un test unitaire reste à côté du code, en `foo.test.ts`.
 
 ## Agent skills
@@ -94,7 +94,7 @@ Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/do
 
 ### Standards de code
 
-`CODING_STANDARDS.md` liste les règles que Biome, oxlint, `tsrs` et les tests ne tranchent pas. Lire sa section concernée avant d'écrire un module, un test ou un journal.
+`CODING_STANDARDS.md` liste les règles qu'oxfmt, oxlint, `tsrs` et les tests ne tranchent pas. Lire sa section concernée avant d'écrire un module, un test ou un journal.
 
 ## Avant de dire fini
 

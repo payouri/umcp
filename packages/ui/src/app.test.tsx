@@ -15,6 +15,7 @@ import { createClient, prewarmRoute } from '@umcp/contracts';
 import type { FakeProgram, RunOptions, RunResult } from '@umcp/platform';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import {
   pingProgram,
   startGateway,
@@ -107,7 +108,7 @@ test('a stored Jeton goes straight to the servers, in French, with the Problems 
   expect(row('off').getByText('Désactivé')).toBeDefined();
   expect(row('bad').getByText('Config manquante')).toBeDefined();
   expect(row('echo').getByText('—')).toBeDefined();
-  expect(row('bad').getByRole('img', { name: '1 problème' })).toBeDefined();
+  expect(row('bad').getByText('1 problème')).toBeDefined();
   expect(
     row('echo')
       .getByRole('switch', { name: 'Désactiver echo' })
@@ -547,7 +548,7 @@ test('the Gateway banner shows after two failed polls in a row, on every page, i
   let failed = 0;
   const wrapped = Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      if (failing && String(input).endsWith('/api/state')) {
+      if (failing && urlOf(input).endsWith('/api/state')) {
         failed += 1;
         return Promise.reject(new TypeError('network down'));
       }

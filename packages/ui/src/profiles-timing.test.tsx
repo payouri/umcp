@@ -10,8 +10,9 @@ import {
 } from '@testing-library/react';
 import { Router } from 'wouter';
 import { createFakeClock } from '../test/clock.ts';
+import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
-import { holdingFetch } from '../test/hold.ts';
+import { holdingFetch, spinners } from '../test/hold.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -56,7 +57,7 @@ async function openProfiles(
   const gate = holding(started.fetch, (request) => holds.matches(request));
   const wrapped = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      const request = new Request(new URL(String(input), 'http://x'), init);
+      const request = new Request(new URL(urlOf(input), 'http://x'), init);
       if (refuses.matches(request)) {
         return new Response('{}', { status: 500 });
       }
@@ -146,7 +147,7 @@ test('the section shows its indicator on the first load, never an empty list', a
   ).toBe('true');
 
   act(() => clock.advance(clock.delay));
-  expect(screen.queryAllByRole('img', { name: 'En cours' }).length).toBe(1);
+  expect(spinners().length).toBe(1);
   expect(document.body.textContent).not.toContain(
     'Aucun Profil dans la Config.',
   );
