@@ -319,7 +319,7 @@ Les runtimes que le Gateway télécharge pour les Serveurs agrégés (node avec 
 
 ### 4.5 Où chaque version s'épingle
 
-- **Bun** : `"packageManager": "bun@1.5.0"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Sur le poste, le Bun du système (paquet de la distribution, 1.3.5) est trop ancien : on installe la 1.5.0 avec le script officiel, dans `~/.bun`. Le preload de test échoue si `Bun.version` diffère de l'épingle.
+- **Bun** : `"packageManager": "bun@1.5.0"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Sur le poste, un paquet de distribution retarde sur l'épingle (par exemple en 1.4.5) : on installe la 1.5.0 avec le script officiel, dans `~/.bun`, et `/usr/local/bin/bun` pointe dessus. Le preload de test échoue si `Bun.version` diffère de l'épingle.
 - **Paquets npm** : à l'exact dans `workspaces.catalog` du `package.json` racine ; les paquets du repo y renvoient par `catalog:`. L'`overrides` force zod.
 - **`bun.lock`** est commité, et la CI installe avec `bun install --frozen-lockfile`.
 - **Actions GitHub** : épinglées par SHA, avec la version en commentaire.

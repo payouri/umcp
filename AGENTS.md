@@ -30,7 +30,7 @@ Gateway MCP local : un seul process lance les serveurs MCP partageables et les e
 
 ## Commandes
 
-Bun doit être la 1.5.0, celle de `~/.bun/bin`. Avant tout, `export PATH="$HOME/.bun/bin:$PATH"`. Dans un worktree neuf, lancer `bun install` avant le reste.
+Bun doit être la 1.5.0, celle de `~/.bun/bin`, que `/usr/local/bin/bun` et `/usr/local/bin/bunx` désignent (voir les pièges). Dans un worktree neuf, lancer `bun install` avant le reste.
 
 Du plus étroit au plus large :
 
@@ -62,7 +62,7 @@ Pour voir le Gateway tourner : `bun run dev` (port 7338, `--port <n>` pour un au
 
 ## Pièges
 
-- **Le Bun du système est trop ancien.** `/usr/bin/bun`, installé par le paquet de la distribution, est en 1.3.5. Le preload `tools/check-bun-version.ts` compare la version du process à celle de `packageManager` et échoue sur tout écart. La 1.5.0 se trouve dans `~/.bun/bin`, qui n'est pas dans le PATH des shells non interactifs.
+- **Le Bun d'un paquet de distribution retarde.** Le paquet `bun` d'une distribution (pacman, par exemple) était encore en 1.4.5 quand l'épingle est passée en 1.5.0, et le preload `tools/check-bun-version.ts` échoue dès que la version du process diffère de celle de `packageManager`. Bun s'installe donc par le script officiel dans `~/.bun/bin`, sans le paquet, et `/usr/local/bin/bun` et `/usr/local/bin/bunx` pointent dessus : les shells non interactifs, qui n'ont pas `~/.bun/bin` dans leur PATH, le trouvent aussi. Après un `bun upgrade`, les liens suivent seuls.
 - **`bun test` et `bun build --compile` ne vérifient pas les types.** Un fichier contenant `const x: number = 'a'` passe `bun test`. Seul `bun run typecheck` le refuse.
 - **Sous Bun, `child.stdin` ne lève jamais `EPIPE`.** Un enfant qui s'arrête se détecte par sa promesse `exited` (`docs/spec.md`, section 9.2). Ne pas écrire de gestion d'`EPIPE` : elle ne se déclenchera pas.
 - **Un `bun test` lancé sans `tools/test-home.sh` échoue.** Le preload `tools/check-test-home.ts` refuse de tourner sous le vrai `HOME` : un Gateway démarré par un test sans `XDG_DATA_HOME` balaierait les paquets du Gateway installé. Bun lit `HOME` une seule fois, au démarrage, donc seul un `HOME` posé avant `bun` l'isole. C'est ce que fait le script, et tous les scripts `test:*` passent par lui.
