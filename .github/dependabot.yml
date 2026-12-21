@@ -26,6 +26,11 @@ updates:
       security:
         applies-to: security-updates
         patterns: ["*"]
+    ignore:
+      # bun-plugin-tailwind bundles its own Tailwind compiler, and the build
+      # refuses a catalog tailwindcss that differs (tools/tailwind-version.ts).
+      # Bump both by hand, together.
+      - dependency-name: tailwindcss
 
   # Actions are pinned by SHA with the tag in a comment; Dependabot moves both.
   - package-ecosystem: github-actions
