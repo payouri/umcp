@@ -7,7 +7,7 @@
     "./index.html": "./index.html"
   },
   "scripts": {
-    "test:unit": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts --preload ./test/setup.ts --pass-with-no-tests ./src ./test"
+    "test:unit": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts --preload ./test/setup.ts --parallel --pass-with-no-tests ./src ./test"
   },
   "dependencies": {
     "@tanstack/react-query": "catalog:",

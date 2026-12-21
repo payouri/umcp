@@ -10,36 +10,65 @@ import {
   type Deps,
   onStop,
   parseInput,
+  realDeps,
 } from './claude-hook.ts';
 
-type Call = { command: string; args: string[]; cwd: string };
+type Call = {
+  command: string;
+  args: string[];
+  cwd: string;
+  env?: Record<string, string>;
+};
 
 const repo = '/repo';
 const worktree = '/repo/.worktrees/wt';
+const ok = { status: 0, output: '' };
 
 function fakeDeps(results: {
   oxfmt?: CommandResult;
   oxlint?: CommandResult;
   git?: CommandResult;
+  tree?: CommandResult;
   gate?: CommandResult;
   exists?: (path: string) => boolean;
+  files?: Map<string, string>;
 }) {
   const calls: Call[] = [];
+  const files = results.files ?? new Map<string, string>();
   const deps: Deps = {
-    run: (command, args, cwd) => {
-      calls.push({ command, args, cwd });
-      if (command === 'git') return results.git ?? { status: 0, output: '' };
-      if (args[0] === 'run') return results.gate ?? { status: 0, output: '' };
-      if (args[0]?.endsWith('/oxfmt')) {
-        return results.oxfmt ?? { status: 0, output: '' };
+    run: (command, args, cwd, env) => {
+      calls.push(
+        env === undefined
+          ? { command, args, cwd }
+          : { command, args, cwd, env },
+      );
+      if (command === 'git') {
+        if (args[0] === 'rev-parse') {
+          return { status: 0, output: '.git/umcp-index\n.git/umcp-green\n' };
+        }
+        if (args[0] === 'add') return ok;
+        if (args[0] === 'write-tree') {
+          return results.tree ?? { status: 0, output: 'tree1\n' };
+        }
+        return results.git ?? ok;
       }
-      return results.oxlint ?? { status: 0, output: '' };
+      if (args[0] === 'run') return results.gate ?? ok;
+      if (args[0]?.endsWith('/oxfmt')) return results.oxfmt ?? ok;
+      return results.oxlint ?? ok;
     },
     fileExists: results.exists ?? (() => true),
+    readFile: (path) => files.get(path),
+    writeFile: (path, data) => {
+      files.set(path, data);
+    },
     checkouts: () => [repo, worktree],
   };
-  return { deps, calls };
+  return { deps, calls, files };
 }
+
+const dirty = { status: 0, output: ' M a.ts\n' };
+const gateRuns = (calls: Call[]) =>
+  calls.filter((c) => c.args[0] === 'run').length;
 
 const edit = { cwd: repo, file_path: '/repo/a.ts' };
 
@@ -141,7 +170,8 @@ describe('onStop', () => {
       git: { status: 0, output: ' M a.ts\n' },
     });
     onStop({ cwd: `${worktree}/packages/gateway` }, deps);
-    expect(calls.map((c) => c.cwd)).toEqual([worktree, worktree]);
+    expect(gateRuns(calls)).toBe(1);
+    expect(calls.every((c) => c.cwd === worktree)).toBe(true);
   });
 
   test('runs at the project root when the session cwd is elsewhere', () => {
@@ -149,7 +179,62 @@ describe('onStop', () => {
       git: { status: 0, output: ' M a.ts\n' },
     });
     onStop({ cwd: '/tmp/untrusted' }, deps);
-    expect(calls.map((c) => c.cwd)).toEqual([repo, repo]);
+    expect(gateRuns(calls)).toBe(1);
+    expect(calls.every((c) => c.cwd === repo)).toBe(true);
+  });
+
+  test('skips the gate on a tree that already passed it', () => {
+    const { deps, calls, files } = fakeDeps({ git: dirty });
+    expect(onStop({}, deps).code).toBe(0);
+    expect(onStop({}, deps).code).toBe(0);
+    expect(gateRuns(calls)).toBe(1);
+    expect([...files.keys()]).toEqual(['/repo/.git/umcp-green']);
+  });
+
+  test('runs the gate again once the tree changes', () => {
+    const files = new Map<string, string>();
+    const first = fakeDeps({ git: dirty, files });
+    onStop({}, first.deps);
+    const second = fakeDeps({
+      git: dirty,
+      files,
+      tree: { status: 0, output: 'tree2\n' },
+    });
+    onStop({}, second.deps);
+    expect(gateRuns(second.calls)).toBe(1);
+  });
+
+  test('remembers nothing from a red gate', () => {
+    const { deps, calls, files } = fakeDeps({
+      git: dirty,
+      gate: { status: 1, output: '(fail) adds numbers' },
+    });
+    expect(onStop({}, deps).code).toBe(2);
+    expect(onStop({}, deps).code).toBe(2);
+    expect(gateRuns(calls)).toBe(2);
+    expect(files.size).toBe(0);
+  });
+
+  test('hashes the tree in its own index, never the real one', () => {
+    const { deps, calls } = fakeDeps({ git: dirty });
+    onStop({}, deps);
+    const hashing = calls.filter(
+      (c) => c.args[0] === 'add' || c.args[0] === 'write-tree',
+    );
+    expect(hashing).toHaveLength(2);
+    for (const call of hashing) {
+      expect(call.env).toEqual({ GIT_INDEX_FILE: '/repo/.git/umcp-index' });
+    }
+  });
+
+  test('still runs the gate when git cannot hash the tree', () => {
+    const { deps, calls, files } = fakeDeps({
+      git: dirty,
+      tree: { status: 128, output: 'index.lock exists' },
+    });
+    expect(onStop({}, deps).code).toBe(0);
+    expect(gateRuns(calls)).toBe(1);
+    expect(files.size).toBe(0);
   });
 
   test('exits 2 with the test output when the gate is red', () => {
@@ -173,6 +258,46 @@ describe('onStop', () => {
   test('exits 2 when git itself fails, never 1', () => {
     const { deps } = fakeDeps({ git: { status: 128, output: 'not a repo' } });
     expect(onStop({}, deps).code).toBe(2);
+  });
+});
+
+describe('onStop against a real git checkout', () => {
+  function checkout() {
+    const dir = mkdtempSync(join(tmpdir(), 'claude-hook-git-'));
+    const git = (...args: string[]) =>
+      spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout;
+    git('init', '--quiet');
+    writeFileSync(join(dir, 'staged.ts'), 'export const a = 1;\n');
+    git('add', 'staged.ts');
+    writeFileSync(join(dir, 'untracked.ts'), 'export const b = 1;\n');
+    let gates = 0;
+    const deps: Deps = {
+      ...realDeps,
+      run: (command, args, cwd, env) => {
+        if (args[0] !== 'run') return realDeps.run(command, args, cwd, env);
+        gates += 1;
+        return { status: 0, output: '' };
+      },
+      checkouts: () => [dir],
+    };
+    return { dir, git, deps, gates: () => gates };
+  }
+
+  test('leaves the staged files as they were', () => {
+    const { git, deps } = checkout();
+    const staged = git('ls-files', '--stage');
+    onStop({}, deps);
+    expect(git('ls-files', '--stage')).toBe(staged);
+  });
+
+  test('runs the gate again when an untracked file changes', () => {
+    const { dir, deps, gates } = checkout();
+    onStop({}, deps);
+    onStop({}, deps);
+    expect(gates()).toBe(1);
+    writeFileSync(join(dir, 'untracked.ts'), 'export const b = 2;\n');
+    onStop({}, deps);
+    expect(gates()).toBe(2);
   });
 });
 

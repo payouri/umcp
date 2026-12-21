@@ -23,6 +23,7 @@ import {
   TOKEN,
   TOKEN_NAME,
 } from '../test/gateway.ts';
+import { fakePolls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 import { readSeen } from './seen-store.ts';
 import { STATE_POLL_MS, stateQueryOptions } from './state-query.ts';
@@ -43,6 +44,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  realQueryTimers();
   await gateway?.close();
   gateway = undefined;
 });
@@ -149,6 +151,7 @@ test('logging out empties localStorage and shows the login page', async () => {
 });
 
 test('the switch writes `disabled` into the Config, and the list follows', async () => {
+  const polls = fakePolls();
   const { gateway } = await signIn();
   await waitFor(() =>
     expect(document.getElementById('server-echo')).not.toBeNull(),
@@ -168,14 +171,10 @@ test('the switch writes `disabled` into the Config, and the list follows', async
   );
   await gateway.platform.advance(200);
   await gateway.gateway.settled();
+  polls.next();
 
-  await waitFor(
-    () => expect(row('echo').getByText('Désactivé')).toBeDefined(),
-    {
-      timeout: 5000,
-    },
-  );
-}, 15_000);
+  await waitFor(() => expect(row('echo').getByText('Désactivé')).toBeDefined());
+});
 
 test('Relancer posts to restart and the state is fetched again', async () => {
   const { gateway } = await signIn();
@@ -198,16 +197,16 @@ test('Relancer posts to restart and the state is fetched again', async () => {
 
 test('Arrêter puts a running server to sleep', async () => {
   localStorage.setItem('umcp.token', TOKEN);
+  const polls = fakePolls();
   const { gateway } = await open({ echo: { command: 'ping-server' } });
   await createClient({ token: TOKEN, fetch: gateway.fetch }).call(prewarmRoute);
-  await waitFor(() => expect(row('echo').getByText('Actif')).toBeDefined(), {
-    timeout: 5000,
-  });
+  polls.next();
+  await waitFor(() => expect(row('echo').getByText('Actif')).toBeDefined());
 
   fireEvent.click(row('echo').getByRole('button', { name: 'Arrêter echo' }));
   await waitFor(() => expect(row('echo').getByText('Endormi')).toBeDefined());
   expect(gateway.requests).toContain('POST /api/servers/echo/stop');
-}, 15_000);
+});
 
 test('a refused action is reported', async () => {
   localStorage.setItem('umcp.token', TOKEN);
@@ -248,6 +247,7 @@ async function npm(run: RunOptions): Promise<RunResult> {
 
 test('the check button offers the update, and accepting it writes the new default', async () => {
   localStorage.setItem('umcp.token', TOKEN);
+  const polls = fakePolls();
   const started = await startGateway(
     {
       followed: { command: 'npx', args: ['-y', 'pkg'] },
@@ -291,11 +291,10 @@ test('the check button offers the update, and accepting it writes the new defaul
   );
   await started.platform.advance(200);
   await started.gateway.settled();
+  polls.next();
 
-  await screen.findByText('Aucune mise à jour proposée.', undefined, {
-    timeout: 5000,
-  });
-}, 15_000);
+  await screen.findByText('Aucune mise à jour proposée.');
+});
 
 /** A Module-like server that reports an auth failure as soon as it is up. */
 const alertingProgram: FakeProgram = async ({ stdin, stdout }) => {
@@ -542,6 +541,7 @@ test('cancelling the confirmation removes nothing', async () => {
 
 test('the Gateway banner shows after two failed polls in a row, on every page, in place of the Problems, and goes at the next good poll', async () => {
   localStorage.setItem('umcp.token', TOKEN);
+  const polls = fakePolls();
   gateway = await startGateway(servers);
   const real = gateway.fetch;
   let failing = false;
@@ -565,34 +565,43 @@ test('the Gateway banner shows after two failed polls in a row, on every page, i
   const banner = () => screen.queryByText(/Gateway injoignable/);
   const problems = () => screen.queryByRole('button', { name: /1 problème/ });
   await waitFor(() => expect(problems()).not.toBeNull());
-  const timeout = { timeout: STATE_POLL_MS * 3 };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+  const statePolls = () =>
+    gateway?.requests.filter((line) => line === 'GET /api/state').length ?? 0;
 
   failing = true;
-  await waitFor(() => expect(failed).toBe(1), timeout);
+  polls.next();
+  await waitFor(() => expect(failed).toBe(1));
   await settle();
   expect(banner()).toBeNull();
   failing = false;
-  const statePolls = () =>
-    gateway?.requests.filter((line) => line === 'GET /api/state').length ?? 0;
   const seen = statePolls();
-  await waitFor(() => expect(statePolls()).toBeGreaterThan(seen), timeout);
+  polls.next();
+  await waitFor(() => expect(statePolls()).toBeGreaterThan(seen));
   await settle();
   expect(banner()).toBeNull();
 
   failing = true;
-  const before = failed;
-  await waitFor(() => expect(failed).toBe(before + 2), timeout);
+  polls.next();
+  await waitFor(() => expect(failed).toBe(2));
+  await settle();
+  expect(banner()).toBeNull();
+  polls.next();
+  await waitFor(() => expect(failed).toBe(3));
   await waitFor(() => expect(banner()).not.toBeNull());
   expect(problems()).toBeNull();
   expect(screen.queryByText(/Le Gateway ne répond pas/)).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'Secrets' }));
   expect(banner()).not.toBeNull();
   expect(problems()).toBeNull();
+  // The Secrets page reads the state as it opens: a poll fired before that
+  // read ends would join it, and fail with it.
+  await settle();
 
   failing = false;
   const polled = statePolls();
-  await waitFor(() => expect(statePolls()).toBeGreaterThan(polled), timeout);
+  polls.next();
+  await waitFor(() => expect(statePolls()).toBeGreaterThan(polled));
   await waitFor(() => expect(banner()).toBeNull());
   expect(problems()).not.toBeNull();
-}, 20_000);
+});

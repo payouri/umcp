@@ -24,6 +24,7 @@ import {
   TOKEN,
   TOKEN_NAME,
 } from '../test/gateway.ts';
+import { fakePolls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -42,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  realQueryTimers();
   history.replaceState(null, '', '/ui/');
   await gateway?.close();
   gateway = undefined;
@@ -178,6 +180,7 @@ test('cancelling the confirmation keeps the Secret', async () => {
 });
 
 test('removing the last entry that uses a Secret offers to delete it', async () => {
+  const polls = fakePolls();
   const started = await openOn('Secrets');
   expect(screen.queryAllByRole('status').length).toBe(0);
   await screen.findByRole('heading', { name: 'echo/KEY' });
@@ -201,8 +204,9 @@ test('removing the last entry that uses a Secret offers to delete it', async () 
     await started.platform.advance(200);
     await started.gateway.settled();
   }
+  polls.next();
 
-  const offer = await screen.findByRole('status', {}, { timeout: 12_000 });
+  const offer = await screen.findByRole('status');
   expect(offer.textContent).toContain('echo/KEY');
   // The Secret that was an orphan on arrival is flagged in its row, not offered.
   expect(offer.textContent).not.toContain('old/KEY');
@@ -213,7 +217,7 @@ test('removing the last entry that uses a Secret offers to delete it', async () 
   await waitFor(() => expect(screen.queryAllByRole('status').length).toBe(0));
   const { secrets } = await api().call(listSecretsRoute);
   expect(secrets.map(({ name }) => name)).toEqual(['old/KEY']);
-}, 25_000);
+});
 
 test('the Jetons list says when a Jeton was last used, and a new one has not been', async () => {
   await openOn('Jetons');

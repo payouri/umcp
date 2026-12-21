@@ -21,6 +21,7 @@ import {
   TOKEN,
 } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
+import { fakePolls, realQueryTimers } from '../test/polls.ts';
 import type { Clock } from './action.tsx';
 import { App } from './app.tsx';
 
@@ -34,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  realQueryTimers();
   history.replaceState(null, '', '/ui/');
   await gateway?.close();
   gateway = undefined;
@@ -156,6 +158,7 @@ test('while the check runs no accept answers, and its button shows the spinner, 
 });
 
 test('an accept blocks its own row only, and the second accept does not unblock the first', async () => {
+  const polls = fakePolls();
   const { gate, started } = await openUpdates(INSTANT_CLOCK);
   holds.matches = isAccept;
   const before = posts();
@@ -175,6 +178,7 @@ test('an accept blocks its own row only, and the second accept does not unblock 
   gate.release('/two');
   await waitFor(() => expect(posts()).toBe(before + 1));
   await reload(started);
+  polls.next();
   await waitFor(() => expect(gone('two')).toBe(true));
   expect(acceptButton('one').getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(acceptButton('one'));
@@ -184,11 +188,13 @@ test('an accept blocks its own row only, and the second accept does not unblock 
   gate.release();
   await waitFor(() => expect(posts()).toBe(before + 2));
   await reload(started);
+  polls.next();
   await waitFor(() => expect(gone('one')).toBe(true));
   expect(posts()).toBe(before + 2);
-}, 15_000);
+});
 
 test('an accepted row stays blocked until the reloaded Config stops offering it', async () => {
+  const polls = fakePolls();
   const { started } = await openUpdates(INSTANT_CLOCK);
   const before = posts();
   const timers = started.platform.pendingTimers;
@@ -205,9 +211,10 @@ test('an accepted row stays blocked until the reloaded Config stops offering it'
   expect(posts()).toBe(before + 1);
 
   await reload(started);
+  polls.next();
   await waitFor(() => expect(gone('one')).toBe(true));
   expect(acceptButton('two').hasAttribute('aria-disabled')).toBe(false);
-}, 15_000);
+});
 
 test('an accept the Config does not reload within 10 s shows an error on its row', async () => {
   const clock = createFakeClock();

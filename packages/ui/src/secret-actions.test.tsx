@@ -19,6 +19,7 @@ import { INSTANT_CLOCK } from '../test/clock.ts';
 import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { spinners } from '../test/hold.ts';
+import { fakePolls, type Polls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -36,6 +37,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  realQueryTimers();
   history.replaceState(null, '', '/ui/');
   await gateway?.close();
   gateway = undefined;
@@ -245,7 +247,7 @@ test('a refused delete shows in its dialog, and not in the dialog of another Sec
 });
 
 /** Removes the two entries that use echo/KEY, and waits for the offer to delete it. */
-async function offerOfEcho(started: TestGateway) {
+async function offerOfEcho(started: TestGateway, polls: Polls) {
   for (const name of ['echo', 'twin']) {
     const { headers } = await api().callWithHeaders(getServerRoute, {
       params: { name },
@@ -261,8 +263,9 @@ async function offerOfEcho(started: TestGateway) {
     await started.platform.advance(200);
     await started.gateway.settled();
   }
+  polls.next();
 
-  const offer = await screen.findByRole('status', {}, { timeout: 12_000 });
+  const offer = await screen.findByRole('status');
   expect(offer.textContent).toContain('echo/KEY');
   return offer;
 }
@@ -309,10 +312,11 @@ test('deleting a Secret shows the indicator in its dialog, not on the replacemen
 });
 
 test('replacing an orphan Secret shows the indicator on the form, not on its offer', async () => {
+  const polls = fakePolls();
   const started = await seed();
   const proxy = controlled(started.fetch);
   await openSecrets(proxy.fetch);
-  const offer = await offerOfEcho(started);
+  const offer = await offerOfEcho(started, polls);
 
   proxy.rules.hold = (request) =>
     isRequest(request, 'PUT', '/api/secrets/echo%2FKEY');
@@ -329,14 +333,15 @@ test('replacing an orphan Secret shows the indicator on the form, not on its off
         .length,
     ).toBe(0),
   );
-}, 25_000);
+});
 
 test('a refused delete of an orphan Secret shows on its offer', async () => {
+  const polls = fakePolls();
   const started = await seed();
   const proxy = controlled(started.fetch);
   await openSecrets(proxy.fetch);
 
-  const offer = await offerOfEcho(started);
+  const offer = await offerOfEcho(started, polls);
   // The Secret's name is set in mono (design.md).
   expect(offer.querySelector('span.mono-inline')?.textContent).toBe('echo/KEY');
 
@@ -351,7 +356,7 @@ test('a refused delete of an orphan Secret shows on its offer', async () => {
       .getByRole('button', { name: 'Le garder' })
       .getAttribute('aria-disabled'),
   ).toBeNull();
-}, 25_000);
+});
 
 test('replacing a Secret whose name is typed in the new Secret form shows the indicator on the replacement alone', async () => {
   const started = await seed();

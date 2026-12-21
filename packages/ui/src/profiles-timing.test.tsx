@@ -13,6 +13,7 @@ import { createFakeClock } from '../test/clock.ts';
 import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
+import { fakePolls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -27,6 +28,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  realQueryTimers();
   await gateway?.close();
   gateway = undefined;
 });
@@ -167,6 +169,7 @@ test('the section shows its indicator on the first load, never an empty list', a
 
 test('the default Profile stays blocked on its old value until the state shows the new one', async () => {
   const clock = createFakeClock();
+  const polls = fakePolls();
   const { started } = await openProfiles(clock, {
     workspace: ['echo'],
     coolify: [],
@@ -190,6 +193,7 @@ test('the default Profile stays blocked on its old value until the state shows t
   const reload = async () => {
     await started.platform.advance(200);
     await started.gateway.settled();
+    polls.next();
   };
 
   await settle('PUT /api/default-profile', () =>
@@ -213,7 +217,7 @@ test('the default Profile stays blocked on its old value until the state shows t
   );
   expect(profileSwitch().hasAttribute('aria-disabled')).toBe(false);
   expect(defaultSelect().value).toBe('coolify');
-}, 20_000);
+});
 
 test('a default Profile the Config does not reload within 10 s shows an error in the section', async () => {
   const clock = createFakeClock();

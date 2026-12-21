@@ -13,3 +13,8 @@ const streams = {
 GlobalRegistrator.register({ url: 'http://127.0.0.1:7337/ui/' });
 
 Object.assign(globalThis, streams);
+
+// TanStack Query decides once, as it loads, whether it runs on a server: with
+// no `window` yet it never arms a poll. It loads after happy-dom.
+const { installQueryTimers } = await import('./polls.ts');
+installQueryTimers();

@@ -13,6 +13,7 @@ import { Router } from 'wouter';
 import { createFakeClock, type FakeClock } from '../test/clock.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
+import { fakePolls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -25,6 +26,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  realQueryTimers();
   history.replaceState(null, '', '/ui/');
   await gateway?.close();
   gateway = undefined;
@@ -142,6 +144,7 @@ test('an action on B leaves A blocked while its request runs', async () => {
 
 test('the Switch stays blocked on its old value until the state shows the new one', async () => {
   const clock = createFakeClock();
+  const polls = fakePolls();
   const { gateway: started } = await openDashboard(clock);
   const toggle = () => row('a').getByRole('switch', { name: /a$/ });
   expect(toggle().getAttribute('aria-checked')).toBe('true');
@@ -161,6 +164,7 @@ test('the Switch stays blocked on its old value until the state shows the new on
 
   await started.platform.advance(200);
   await started.gateway.settled();
+  polls.next();
   await waitFor(() =>
     expect(toggle().getAttribute('aria-checked')).toBe('false'),
   );

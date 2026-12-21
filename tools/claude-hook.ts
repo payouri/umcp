@@ -1,5 +1,5 @@
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   delimiter,
   dirname,
@@ -29,8 +29,17 @@ export type HookInput = {
 export type CommandResult = { status: number; output: string };
 
 export type Deps = {
-  run: (command: string, args: string[], cwd: string) => CommandResult;
+  /** `env` adds to the hook's environment, it does not replace it. */
+  run: (
+    command: string,
+    args: string[],
+    cwd: string,
+    env?: Record<string, string>,
+  ) => CommandResult;
   fileExists: (path: string) => boolean;
+  /** Undefined when the file cannot be read. */
+  readFile: (path: string) => string | undefined;
+  writeFile: (path: string, data: string) => void;
   /** The project root first, then its git worktrees, as absolute paths. */
   checkouts: () => string[];
 };
@@ -99,9 +108,51 @@ export function onStop(input: HookInput, deps: Deps): HookOutcome {
   const changes = deps.run('git', ['status', '--porcelain'], root);
   if (changes.status !== 0) return fail(changes.output);
   if (changes.output.trim() === '') return pass;
+  const tree = workingTree(root, deps);
+  if (tree !== undefined && deps.readFile(tree.greenFile) === tree.key) {
+    return pass;
+  }
   // `check` is the gate of AGENTS.md, "Avant de dire fini".
   const gate = deps.run(process.execPath, ['run', 'check'], root);
-  return gate.status === 0 ? pass : fail(gate.output);
+  if (gate.status !== 0) return fail(gate.output);
+  if (tree !== undefined) deps.writeFile(tree.greenFile, tree.key);
+  return pass;
+}
+
+/**
+ * Names the working tree the gate sees, untracked files included, by writing
+ * it to an index of its own: the real index, with what is staged, stays as
+ * it was. Bun is in the key because the gate refuses any other version.
+ * Undefined when git cannot say, and the gate then runs uncached.
+ */
+function workingTree(
+  root: string,
+  deps: Deps,
+): { key: string; greenFile: string } | undefined {
+  const paths = deps.run(
+    'git',
+    [
+      'rev-parse',
+      '--git-path',
+      'umcp-gate-index',
+      '--git-path',
+      'umcp-gate-green',
+    ],
+    root,
+  );
+  const [index, greenFile] = paths.output.split('\n');
+  if (paths.status !== 0 || !index || !greenFile) return undefined;
+  const env = { GIT_INDEX_FILE: resolve(root, index) };
+  if (deps.run('git', ['add', '--all'], root, env).status !== 0) {
+    return undefined;
+  }
+  const tree = deps.run('git', ['write-tree'], root, env);
+  const hash = tree.output.split('\n')[0];
+  if (tree.status !== 0 || !hash) return undefined;
+  return {
+    key: `${hash} bun ${process.versions.bun}`,
+    greenFile: resolve(root, greenFile),
+  };
 }
 
 /** Reads the hook payload without trusting its shape. */
@@ -143,9 +194,26 @@ const env = {
 };
 
 export const realDeps: Deps = {
-  run: (command, args, cwd) =>
-    toResult(spawnSync(command, args, { cwd, env, encoding: 'utf8' })),
+  run: (command, args, cwd, extra) =>
+    toResult(
+      spawnSync(command, args, {
+        cwd,
+        env: { ...env, ...extra },
+        encoding: 'utf8',
+      }),
+    ),
   fileExists: existsSync,
+  readFile: (path) => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      return undefined;
+    }
+  },
+  writeFile: (path, data) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, data);
+  },
   checkouts: () => {
     const list = spawnSync('git', ['worktree', 'list', '--porcelain'], {
       cwd: projectRoot,
