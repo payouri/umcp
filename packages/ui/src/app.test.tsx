@@ -15,6 +15,7 @@ import { createClient, prewarmRoute } from '@umcp/contracts';
 import type { FakeProgram, RunOptions, RunResult } from '@umcp/platform';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { openEntry } from '../test/entry.ts';
 import { urlOf } from '../test/fetch-input.ts';
 import {
   pingProgram,
@@ -378,9 +379,11 @@ test('the detail page shows the Snapshot, no crash and no call', async () => {
   await screen.findByRole('heading', { name: 'echo' });
   expect(await screen.findByText(/1 tool, dernière Découverte/)).toBeDefined();
   expect(screen.getByText('ping')).toBeDefined();
-  expect(screen.getByText('Aucun crash.')).toBeDefined();
-  expect(screen.getByText('Aucun appel en cours.')).toBeDefined();
-  expect(screen.getByText('Aucune erreur d’exécution.')).toBeDefined();
+  expect(
+    screen.getByText(
+      'Aucun crash · aucune erreur d’exécution · aucun appel en cours.',
+    ),
+  ).toBeDefined();
 });
 
 test('a failed Discovery and the last crash, with the end of stderr, are shown', async () => {
@@ -395,7 +398,7 @@ test('a failed Discovery and the last crash, with the end of stderr, are shown',
   fireEvent.click(row('bad').getByRole('link', { name: 'bad' }));
 
   expect(
-    await screen.findByText('Découverte en échec : aucun tool exposé'),
+    await screen.findByText(/Découverte en échec : aucun tool exposé\./),
   ).toBeDefined();
   expect(screen.getByText(/échec au démarrage/)).toBeDefined();
   expect(screen.getByRole('log').textContent).toContain('boom: out of memory');
@@ -489,6 +492,7 @@ test('Retirer lists the Profiles it touches, warns of an empty one, and removes 
     </Router>,
   );
 
+  await openEntry();
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
   const dialog = await screen.findByRole('alertdialog');
   await waitFor(() =>
@@ -529,6 +533,7 @@ test('cancelling the confirmation removes nothing', async () => {
     expect(document.getElementById('server-echo')).not.toBeNull(),
   );
   fireEvent.click(row('echo').getByRole('link', { name: 'echo' }));
+  await openEntry();
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
   const dialog = await screen.findByRole('alertdialog');
   expect(

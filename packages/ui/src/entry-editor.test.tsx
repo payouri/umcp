@@ -9,12 +9,14 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { createClient, listSecretsRoute } from '@umcp/contracts';
+import { createClient, entryOptions, listSecretsRoute } from '@umcp/contracts';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { openEntry } from '../test/entry.ts';
 import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { App } from './app.tsx';
+import { optionHint } from './entry-editor.tsx';
 
 let gateway: TestGateway | undefined;
 beforeEach(() => {
@@ -40,6 +42,7 @@ async function open(
       <App fetch={wrap(gateway.fetch)} clock={INSTANT_CLOCK} />
     </Router>,
   );
+  if (path.startsWith('/servers/')) await openEntry();
   return gateway;
 }
 
@@ -388,4 +391,31 @@ test('a 412 reloads the entry', async () => {
 test('an env that is not an object is left to the file', async () => {
   await open('/servers/odd', { odd: { command: 'x', env: 'nope' } });
   expect((await screen.findByRole('alert')).textContent).toContain('à la main');
+});
+
+const option = (key: string) => {
+  const found = entryOptions().find((item) => item.key === key);
+  if (found === undefined) throw new Error(`no option ${key}`);
+  return found;
+};
+
+test('the idle timeout hint reads the global setting, and the built-in value only without it', () => {
+  const idle = option('idleTimeout');
+  expect(optionHint(idle, '30m')).toEqual({
+    hint: 'Par défaut : 30m (réglage global)',
+    placeholder: '30m',
+  });
+  expect(optionHint(idle, undefined)).toEqual({
+    hint: `Par défaut : ${idle.default}`,
+    placeholder: idle.default ?? '',
+  });
+});
+
+test('the global idle timeout leaves the other options alone', () => {
+  const call = option('callTimeout');
+  expect(optionHint(call, '30m').hint).toBe(`Par défaut : ${call.default}`);
+  expect(optionHint(option('memoryMax'), '30m')).toEqual({
+    hint: 'Sans limite par défaut.',
+    placeholder: '',
+  });
 });

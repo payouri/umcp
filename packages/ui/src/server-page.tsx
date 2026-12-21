@@ -14,6 +14,7 @@ import {
   useInitialLoad,
   useResource,
 } from './action.tsx';
+import { settingsQueryOptions } from './admin-queries.ts';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
@@ -34,11 +35,13 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
+import { useLeaveGuard } from './leave-guard.tsx';
 import {
   moveLabel,
   type ServerLabel,
   serverResource,
 } from './resource-keys.ts';
+import { entryEdited } from './server-detail-model.ts';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
 
 export const secretStates = (
@@ -59,6 +62,7 @@ function Editing({
   notice,
   onNotice,
   resource,
+  globalIdleTimeout,
 }: {
   client: Client;
   name: string;
@@ -70,6 +74,7 @@ function Editing({
   notice: string | undefined;
   onNotice: (text: string | undefined) => void;
   resource: Resource<ServerLabel>;
+  globalIdleTimeout: string | undefined;
 }) {
   const queryClient = useQueryClient();
   const secrets = useQuery(secretsQueryOptions(client));
@@ -78,7 +83,7 @@ function Editing({
     [secrets.data],
   );
   const split = useMemo(() => splitEntry(entry, { pasted: false }), [entry]);
-  const [state, setState] = useState<EditorState | undefined>(() =>
+  const [loaded] = useState<EditorState | undefined>(() =>
     'error' in split
       ? undefined
       : initialState({
@@ -88,6 +93,10 @@ function Editing({
           stored: true,
           json: invalid,
         }),
+  );
+  const [state, setState] = useState(loaded);
+  useLeaveGuard(
+    loaded !== undefined && state !== undefined && entryEdited(loaded, state),
   );
   const [faults, setFaults] = useState<Fault[]>(() =>
     'error' in split || !invalid
@@ -228,6 +237,7 @@ function Editing({
           nameLocked
           onMove={move}
           moving={(lineId) => resource.working(moveLabel(lineId))}
+          globalIdleTimeout={globalIdleTimeout}
         />
         <div className="flex items-center gap-3">
           <Button type="submit" working={resource.working('save')}>
@@ -249,7 +259,8 @@ export function ServerEntry({
 }) {
   const entry = useQuery(entryQueryOptions(client, name));
   const state = useQuery(stateQueryOptions(client));
-  const load = useInitialLoad(entry.isPending);
+  const settings = useQuery(settingsQueryOptions(client));
+  const load = useInitialLoad(entry.isPending || settings.isPending);
   const resource = useResource(serverResource(name));
   const [notice, setNotice] = useState<string>();
   const invalid = state.data?.servers[name]?.state === 'invalid';
@@ -286,6 +297,7 @@ export function ServerEntry({
           notice={notice}
           onNotice={setNotice}
           resource={resource}
+          globalIdleTimeout={settings.data?.idleTimeout}
         />
       )}
     </div>

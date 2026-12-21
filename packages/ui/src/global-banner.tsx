@@ -6,8 +6,8 @@ import {
 } from '@tanstack/react-query';
 import type { Client, Problem } from '@umcp/contracts';
 import { useCallback, useSyncExternalStore } from 'react';
-import { useLocation } from 'wouter';
 import { Alert } from './components/ui/alert.tsx';
+import { useGuardedNavigate } from './leave-guard.tsx';
 import { ProblemsBanner } from './problems-banner.tsx';
 import { serverRowId } from './server-list.tsx';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
@@ -108,7 +108,7 @@ export function GlobalBanner({
   unseen: SeenErrors['unseen'];
   unreachable: boolean;
 }) {
-  const [, navigate] = useLocation();
+  const navigate = useGuardedNavigate();
   if (unreachable) {
     return (
       <Alert variant="destructive" role="alert">
@@ -134,8 +134,7 @@ export function GlobalBanner({
     }
     if (name === undefined) return;
     if (carrier.kind === 'profile') {
-      navigate('/');
-      reveal(`profile-${name}`, 'profiles-title');
+      navigate('/', () => reveal(`profile-${name}`, 'profiles-title'));
       return;
     }
     const row = document.getElementById(serverRowId(name));

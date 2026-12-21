@@ -6,6 +6,7 @@ import { ActionsProvider, type Clock, DEFAULT_CLOCK } from './action.tsx';
 import { AddPage } from './add-page.tsx';
 import { BackupPage } from './backup-page.tsx';
 import { Dashboard } from './dashboard.tsx';
+import { LeaveGuardProvider } from './leave-guard.tsx';
 import { Login } from './login.tsx';
 import { OrphanOffer } from './orphan-offer.tsx';
 import { SecretsPage } from './secrets-page.tsx';
@@ -87,7 +88,7 @@ export function App({
         {client === undefined ? (
           login
         ) : (
-          <>
+          <LeaveGuardProvider>
             <OrphanOffer client={client} />
             <Switch>
               <Route path="/add">
@@ -110,7 +111,7 @@ export function App({
                 <Dashboard client={client} onLogout={signOut} />
               </Route>
             </Switch>
-          </>
+          </LeaveGuardProvider>
         )}
       </ActionsProvider>
     </QueryClientProvider>

@@ -11,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { Router } from 'wouter';
 import { createFakeClock, type FakeClock } from '../test/clock.ts';
+import { openEntry } from '../test/entry.ts';
 import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
@@ -99,6 +100,7 @@ test('the entry editor shows a delayed spinner on its first load, not the placeh
   );
 
   await screen.findByRole('heading', { name: 'a', level: 2 });
+  await openEntry();
   await settle();
   expect(document.body.textContent).not.toContain('Chargement');
   expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -158,6 +160,7 @@ test('a removal keeps the page and its spinner until the indicator is done, then
       <App fetch={gate.fetch} clock={clock} />
     </Router>,
   );
+  await openEntry();
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
   const dialog = await screen.findByRole('alertdialog');
   const confirm = within(dialog).getByRole('button', {

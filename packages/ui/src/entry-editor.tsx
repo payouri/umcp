@@ -36,6 +36,27 @@ const OPTION_LABELS = {
   memoryMax: 'Mémoire maximale',
 } as const;
 
+type EntryOption = ReturnType<typeof entryOptions>[number];
+
+/**
+ * The hint and placeholder of an option. An entry without its own
+ * `idleTimeout` takes the global setting, so that one is shown when set.
+ */
+export function optionHint(
+  option: EntryOption,
+  globalIdleTimeout: string | undefined,
+): { hint: string; placeholder: string } {
+  if (option.key === 'idleTimeout' && globalIdleTimeout !== undefined) {
+    return {
+      hint: `Par défaut : ${globalIdleTimeout} (réglage global)`,
+      placeholder: globalIdleTimeout,
+    };
+  }
+  return option.default === undefined
+    ? { hint: 'Sans limite par défaut.', placeholder: '' }
+    : { hint: `Par défaut : ${option.default}`, placeholder: option.default };
+}
+
 const SECRET_STATE_LABELS: Record<SecretState | 'absent', string> = {
   ok: 'OK',
   orphan: 'OK',
@@ -294,6 +315,7 @@ export function EntryEditor({
   nameLocked,
   onMove,
   moving = () => false,
+  globalIdleTimeout,
 }: {
   state: EditorState;
   onChange: (state: EditorState) => void;
@@ -304,6 +326,8 @@ export function EntryEditor({
   onMove?: (lineId: number) => void;
   /** The move started from the line `lineId` is running: its button shows the spinner. */
   moving?: (lineId: number) => boolean;
+  /** `settings.idleTimeout`, when the Config sets it. */
+  globalIdleTimeout?: string;
 }) {
   const json = state.mode === 'json';
   const disabledId = useId();
@@ -399,31 +423,30 @@ export function EntryEditor({
               />
             )}
           </Field>
-          {entryOptions().map((option) => (
-            <Field
-              key={option.key}
-              label={OPTION_LABELS[option.key]}
-              hint={
-                option.default === undefined
-                  ? 'Sans limite par défaut.'
-                  : `Par défaut : ${option.default}`
-              }
-              faults={under(faults, option.key)}
-            >
-              {(id, field) => (
-                <Input
-                  id={id}
-                  {...field}
-                  className="mono-inline"
-                  placeholder={option.default ?? ''}
-                  value={stringField(state.draft, option.key)}
-                  onChange={(e) =>
-                    onChange(setField(state, option.key, e.target.value))
-                  }
-                />
-              )}
-            </Field>
-          ))}
+          {entryOptions().map((option) => {
+            const { hint, placeholder } = optionHint(option, globalIdleTimeout);
+            return (
+              <Field
+                key={option.key}
+                label={OPTION_LABELS[option.key]}
+                hint={hint}
+                faults={under(faults, option.key)}
+              >
+                {(id, field) => (
+                  <Input
+                    id={id}
+                    {...field}
+                    className="mono-inline"
+                    placeholder={placeholder}
+                    value={stringField(state.draft, option.key)}
+                    onChange={(e) =>
+                      onChange(setField(state, option.key, e.target.value))
+                    }
+                  />
+                )}
+              </Field>
+            );
+          })}
           <div className="flex items-center gap-3">
             <Switch
               id={disabledId}

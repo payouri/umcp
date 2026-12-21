@@ -1,23 +1,20 @@
 import type { Problem, ServerState, StateServer } from '@umcp/contracts';
 import { CircleAlert } from 'lucide-react';
-import { useState } from 'react';
-import { toast } from 'sonner';
 import { Link } from 'wouter';
-import { ResourceScope, useResource } from './action.tsx';
-import { DismissibleAlert } from './components/ui/alert.tsx';
+import { ResourceScope } from './action.tsx';
 import { STATE_COLORS } from './components/ui/badge.tsx';
-import { Button } from './components/ui/button.tsx';
-import { Switch } from './components/ui/switch.tsx';
 import { ago } from './format.ts';
 import { STATE_LABELS, STATE_VARIANTS } from './labels.ts';
 import { cn } from './lib/utils.ts';
 import { problemText } from './problems-banner.tsx';
-import { serverResource } from './resource-keys.ts';
 import {
-  CONFIG_NOT_RELOADED_TEXT,
-  ConfigNotReloaded,
-  type ServerAction,
-} from './state-query.ts';
+  ActionFailure,
+  ATTENTION_CLASSES,
+  EnabledSwitch,
+  ProcessButtons,
+  useServerControl,
+} from './server-controls.tsx';
+import type { ServerAction } from './state-query.ts';
 
 /** A state in a list row: the light then its label, with no pill. */
 export function StateLabel({
@@ -40,30 +37,6 @@ export function StateLabel({
     </span>
   );
 }
-
-/** `disabled` and `invalid` have no process: the API answers 404 to restart and stop. */
-const LAUNCHABLE: ReadonlySet<ServerState> = new Set([
-  'sleeping',
-  'starting',
-  'running',
-  'stopping',
-  'crashed',
-  'failed',
-  'config_missing',
-]);
-
-const HOLDS_A_PROCESS: ReadonlySet<ServerState> = new Set([
-  'starting',
-  'running',
-  'stopping',
-]);
-
-const ACTION_VERBS: Record<ServerAction['kind'], string> = {
-  restart: 'relancer',
-  stop: 'arrêter',
-  enable: 'activer',
-  disable: 'désactiver',
-};
 
 export const serverRowId = (name: string) => `server-${name}`;
 
@@ -117,26 +90,7 @@ export function ServerRow({
   /** Runs an action on this server and settles once the screen is up to date. */
   perform: (action: ServerAction) => Promise<void>;
 }) {
-  const resource = useResource(serverResource(name));
-  const [failed, setFailed] = useState<{
-    kind: ServerAction['kind'];
-    error: unknown;
-  }>();
-  const launchable = LAUNCHABLE.has(server.state);
-  const enabled = server.state !== 'disabled';
-  const toggleLabel = `${enabled ? 'Désactiver' : 'Activer'} ${name}`;
-
-  const act = (kind: ServerAction['kind']) => {
-    setFailed(undefined);
-    void resource.run(() => perform({ name, kind }), {
-      label: kind,
-      // A restart leaves the state as it was: only a toast says it happened.
-      onSuccess: () => {
-        if (kind === 'restart') toast.success(`${name} relancé.`);
-      },
-      onError: (error) => setFailed({ kind, error }),
-    });
-  };
+  const control = useServerControl(name, perform);
 
   const attention = server.state === 'failed';
 
@@ -147,21 +101,13 @@ export function ServerRow({
       data-attention={attention || undefined}
       className={cn(
         'relative flex flex-col gap-3 border-b px-4 py-3 outline-none first:rounded-t-(--radius-card) last:rounded-b-(--radius-card) last:border-b-0 focus:outline-2 focus:-outline-offset-2 focus:outline-(color:--ring)',
-        attention &&
-          'ring-1 ring-(color:--destructive) ring-inset shadow-[0_0_calc(18px*var(--halo))_calc(-6px*var(--halo))_var(--destructive)]',
+        attention && ATTENTION_CLASSES,
       )}
     >
-      <ResourceScope resource={resource}>
+      <ResourceScope resource={control.resource}>
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
           <div className="flex min-w-0 items-center gap-3 md:flex-1">
-            <Switch
-              checked={enabled}
-              working={
-                resource.working('enable') || resource.working('disable')
-              }
-              aria-label={toggleLabel}
-              onCheckedChange={() => act(enabled ? 'disable' : 'enable')}
-            />
+            <EnabledSwitch name={name} server={server} control={control} />
             <h3 className="min-w-0 truncate mono-inline font-medium">
               <Link
                 href={`/servers/${encodeURIComponent(name)}`}
@@ -200,28 +146,7 @@ export function ServerRow({
             />
             <Stat label="Crashs" value={String(server.crashes ?? 0)} />
           </dl>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!launchable}
-              working={resource.working('restart')}
-              aria-label={`Relancer ${name}`}
-              onClick={() => act('restart')}
-            >
-              Relancer
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!HOLDS_A_PROCESS.has(server.state)}
-              working={resource.working('stop')}
-              aria-label={`Arrêter ${name}`}
-              onClick={() => act('stop')}
-            >
-              Arrêter
-            </Button>
-          </div>
+          <ProcessButtons name={name} server={server} control={control} />
         </div>
       </ResourceScope>
       {server.last_error_at !== undefined && (
@@ -229,16 +154,7 @@ export function ServerRow({
           dernière erreur {ago(server.last_error_at, now)}
         </p>
       )}
-      {failed !== undefined && (
-        <DismissibleAlert
-          label={`Fermer l'erreur de ${name}`}
-          onDismiss={() => setFailed(undefined)}
-        >
-          {failed.error instanceof ConfigNotReloaded
-            ? CONFIG_NOT_RELOADED_TEXT
-            : `Impossible de ${ACTION_VERBS[failed.kind]} ${name}.`}
-        </DismissibleAlert>
-      )}
+      <ActionFailure name={name} control={control} />
     </li>
   );
 }

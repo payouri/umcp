@@ -60,6 +60,7 @@ function DashboardBody({
       <Route path="/servers/:name">
         {({ name }) => (
           <ServerDetail
+            key={name}
             client={client}
             name={name}
             loading={state.isPending}

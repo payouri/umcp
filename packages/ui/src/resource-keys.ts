@@ -60,6 +60,7 @@ export const backupRestoreResource = key<BackupRestoreLabel>('backup:restore');
 export const updatesCheckResource = key('updates:check');
 export const addReadResource = key<'read'>('add:read');
 export const addImportResource = key<'import'>('add:import');
+export const leaveResource = key<ConfirmLabel>('leave');
 
 /** The move to the Coffre writes every plain value, but only the button clicked shows it. */
 export const moveLabel = (lineId: number): `move:${number}` => `move:${lineId}`;

@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { Alert } from './components/ui/alert.tsx';
+import { useGuardedLink } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 
 const plural = (count: number, one: string, many: string) =>
@@ -196,6 +197,16 @@ export function ProblemsBanner({
   );
 }
 
+function UnseenLink({ name, count }: { name: string; count: number }) {
+  const href = `/servers/${encodeURIComponent(name)}`;
+  const leave = useGuardedLink(href);
+  return (
+    <Link href={href} onClick={leave} className="mono-inline underline">
+      {name} ({count})
+    </Link>
+  );
+}
+
 /** The count of Runtime errors not seen yet, and the pages where to read them. */
 function UnseenErrors({
   unseen,
@@ -216,12 +227,7 @@ function UnseenErrors({
       <ul className="flex flex-wrap gap-x-3">
         {unseen.map(({ name, count }) => (
           <li key={name}>
-            <Link
-              href={`/servers/${encodeURIComponent(name)}`}
-              className="mono-inline underline"
-            >
-              {name} ({count})
-            </Link>
+            <UnseenLink name={name} count={count} />
           </li>
         ))}
       </ul>

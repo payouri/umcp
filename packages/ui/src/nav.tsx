@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'wouter';
+import { useGuardedLink } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 
 const ITEMS = [
@@ -21,11 +22,13 @@ function NavLink({
   prefixes: readonly string[];
 }) {
   const [location] = useLocation();
+  const leave = useGuardedLink(href);
   const active =
     location === href || prefixes.some((prefix) => within(location, prefix));
   return (
     <Link
       href={href}
+      onClick={leave}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'focus-ring relative md:-mb-px flex h-11 items-center rounded-(--radius) px-3 text-sm font-medium text-(color:--muted-foreground) outline-none transition-colors duration-150 hover:bg-(color:--accent) hover:text-(color:--foreground)',

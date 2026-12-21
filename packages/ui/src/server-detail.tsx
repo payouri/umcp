@@ -5,30 +5,42 @@ import type {
   RuntimeError,
   StateServer,
 } from '@umcp/contracts';
-import { Copy } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { ChevronDown, Copy } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
-import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
+import { type Resource, ResourceScope, useInitialLoad } from './action.tsx';
 import { BackLink } from './back-link.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from './components/ui/card.tsx';
+import { Card, CardContent, CardHeader } from './components/ui/card.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ago, duration } from './format.ts';
-import { LEVEL_LABELS, STATE_LABELS, STATE_VARIANTS } from './labels.ts';
-import { problemText } from './problems-banner.tsx';
+import { LEVEL_LABELS } from './labels.ts';
+import { cn } from './lib/utils.ts';
 import { RemoveServer } from './remove-server.tsx';
-import { serverResource } from './resource-keys.ts';
+import type { ServerLabel } from './resource-keys.ts';
 import { describeRuntimeError } from './runtime-error-text.ts';
+import {
+  ActionFailure,
+  ATTENTION_CLASSES,
+  EnabledSwitch,
+  ProcessButtons,
+  type ServerControl,
+  useServerControl,
+} from './server-controls.tsx';
+import {
+  type DetailSection,
+  detailSections,
+  discoveryCause,
+  entryOpensOnLoad,
+  nextEntryOpen,
+  serverReason,
+} from './server-detail-model.ts';
+import { StateLabel } from './server-list.tsx';
 import { ServerEntry } from './server-page.tsx';
-import { errorsQueryOptions } from './state-query.ts';
+import { errorsQueryOptions, useServerAction } from './state-query.ts';
 
 const CRASH_CAUSES = {
   exit: 'le process s’est arrêté',
@@ -36,7 +48,7 @@ const CRASH_CAUSES = {
   start: 'échec au démarrage',
 } as const;
 
-const empty = (text: string) => (
+const muted = (text: string) => (
   <p className="text-sm text-(color:--muted-foreground)">{text}</p>
 );
 
@@ -44,61 +56,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <h3 className="text-base leading-tight font-semibold">{title}</h3>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">{children}</CardContent>
     </Card>
-  );
-}
-
-function SnapshotSection({
-  server,
-  discoveryFailed,
-  now,
-}: {
-  server: StateServer;
-  discoveryFailed: Problem | undefined;
-  now: number;
-}) {
-  const { snapshot } = server;
-  return (
-    <Section title="Instantané">
-      {discoveryFailed !== undefined && (
-        <>
-          <p className="text-sm font-medium text-(color:--destructive)">
-            Découverte en échec : aucun tool exposé
-          </p>
-          <p className="text-sm text-(color:--muted-foreground)">
-            {problemText(discoveryFailed)}
-          </p>
-        </>
-      )}
-      {discoveryFailed === undefined &&
-        snapshot === undefined &&
-        empty('Pas encore découvert.')}
-      {discoveryFailed === undefined && snapshot !== undefined && (
-        <>
-          <p className="text-sm">
-            {snapshot.tools.length}{' '}
-            {snapshot.tools.length > 1 ? 'tools' : 'tool'}, dernière Découverte{' '}
-            {ago(snapshot.at, now)}
-          </p>
-          <ul className="flex flex-wrap gap-1.5">
-            {snapshot.tools.map((tool) => (
-              <li key={tool.name}>
-                <Badge
-                  variant="neutral"
-                  className="font-mono"
-                  title={tool.description}
-                >
-                  {tool.name}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Section>
   );
 }
 
@@ -126,11 +87,16 @@ function CopyStderr({ text }: { text: string }) {
   );
 }
 
-function CrashSection({ server, now }: { server: StateServer; now: number }) {
-  const crash = server.last_crash;
-  if (crash === undefined) {
-    return <Section title="Dernier crash">{empty('Aucun crash.')}</Section>;
-  }
+/** The last crash: when, why, how it ended, then the end of its stderr. */
+function CrashDetails({
+  server,
+  crash,
+  now,
+}: {
+  server: StateServer;
+  crash: NonNullable<StateServer['last_crash']>;
+  now: number;
+}) {
   const ending =
     crash.signal !== null
       ? `signal ${crash.signal}`
@@ -138,10 +104,17 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
         ? `code de sortie ${crash.code}`
         : undefined;
   const stderr = crash.stderr_tail.join('\n');
+  const log = useRef<HTMLPreElement>(null);
+
+  // The cause of a crash is usually in the last lines: the tail opens on them.
+  useEffect(() => {
+    if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
+  }, [stderr]);
+
   return (
-    <Section title="Dernier crash">
+    <div className="flex flex-col gap-2">
       <p className="text-sm">
-        {ago(crash.at, now)} : {CRASH_CAUSES[crash.cause]}
+        Dernier crash {ago(crash.at, now)} : {CRASH_CAUSES[crash.cause]}
         {ending !== undefined && ` (${ending})`}.{' '}
         {server.crashes !== undefined && server.crashes > 0 && (
           <span className="text-(color:--muted-foreground)">
@@ -150,7 +123,7 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
         )}
       </p>
       {crash.stderr_tail.length === 0 ? (
-        empty(
+        muted(
           server.state === 'crashed' || server.state === 'failed'
             ? 'Le process n’a rien écrit sur stderr.'
             : 'Pas de sortie d’erreur gardée : le serveur a redémarré depuis.',
@@ -158,6 +131,7 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
       ) : (
         <div className="relative">
           <pre
+            ref={log}
             role="log"
             aria-label="Fin de stderr"
             className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 pr-24 mono-inline leading-normal break-words whitespace-pre-wrap"
@@ -167,6 +141,111 @@ function CrashSection({ server, now }: { server: StateServer; now: number }) {
           <CopyStderr text={stderr} />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The state first: the name, the state, why, and in `crashed` and `failed`
+ * the crash that holds it down, with the actions beside them.
+ */
+function StateHeader({
+  name,
+  server,
+  discoveryFailed,
+  control,
+  now,
+}: {
+  name: string;
+  server: StateServer;
+  discoveryFailed: Problem | undefined;
+  control: ServerControl;
+  now: number;
+}) {
+  const failed = server.state === 'failed';
+  const crash =
+    server.state === 'crashed' || failed ? server.last_crash : undefined;
+  const cause =
+    discoveryFailed === undefined ? undefined : discoveryCause(discoveryFailed);
+  return (
+    <section
+      aria-labelledby="server-name"
+      data-attention={failed || undefined}
+      className={cn(
+        'flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) px-5 py-4 text-(color:--card-foreground)',
+        failed && ATTENTION_CLASSES,
+      )}
+    >
+      <ResourceScope resource={control.resource}>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 md:flex-1">
+            <h2
+              id="server-name"
+              className="min-w-0 font-mono text-xl font-semibold break-all"
+            >
+              {name}
+            </h2>
+            <StateLabel state={server.state} className="shrink-0" />
+          </div>
+          <div className="flex items-center gap-4">
+            <EnabledSwitch name={name} server={server} control={control} />
+            <ProcessButtons
+              name={name}
+              server={server}
+              control={control}
+              restartPrimary={failed}
+            />
+          </div>
+        </div>
+      </ResourceScope>
+      <div className="flex flex-col gap-1">
+        <p className="text-sm">
+          {serverReason(server, discoveryFailed).map((part) =>
+            typeof part === 'string' ? (
+              part
+            ) : (
+              <span key={part.mono} className="mono-inline">
+                {part.mono}
+              </span>
+            ),
+          )}
+        </p>
+        {cause !== undefined && muted(`Cause : ${cause}`)}
+      </div>
+      {crash !== undefined && (
+        <CrashDetails server={server} crash={crash} now={now} />
+      )}
+      <ActionFailure name={name} control={control} />
+    </section>
+  );
+}
+
+function SnapshotSection({
+  snapshot,
+  now,
+}: {
+  snapshot: NonNullable<StateServer['snapshot']>;
+  now: number;
+}) {
+  return (
+    <Section title="Instantané">
+      <p className="text-sm">
+        {snapshot.tools.length} {snapshot.tools.length > 1 ? 'tools' : 'tool'},
+        dernière Découverte {ago(snapshot.at, now)}
+      </p>
+      <ul className="flex flex-wrap gap-1.5">
+        {snapshot.tools.map((tool) => (
+          <li key={tool.name}>
+            <Badge
+              variant="neutral"
+              className="font-mono"
+              title={tool.description}
+            >
+              {tool.name}
+            </Badge>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }
@@ -199,10 +278,6 @@ function ErrorsSection({
             Impossible de lire les erreurs d’exécution.
           </Alert>
         )}
-        {idle &&
-          !failed &&
-          newestFirst.length === 0 &&
-          empty('Aucune erreur d’exécution.')}
         <ul className="flex flex-col divide-y">
           {newestFirst.map((error) => (
             <li key={error.seq} className="flex flex-col gap-0.5 py-2 text-sm">
@@ -218,12 +293,11 @@ function ErrorsSection({
   );
 }
 
-function CallsSection({ server }: { server: StateServer }) {
+function CallsSection({ calls }: { calls: StateServer['calls'] }) {
   return (
     <Section title="Appels en cours">
-      {server.calls.length === 0 && empty('Aucun appel en cours.')}
       <ul className="flex flex-col divide-y">
-        {server.calls.map((call) => (
+        {calls.map((call) => (
           <li
             key={call.id}
             className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm"
@@ -240,6 +314,172 @@ function CallsSection({ server }: { server: StateServer }) {
         ))}
       </ul>
     </Section>
+  );
+}
+
+/** « Ce qui s'est passé »: the sections that hold something, the empty ones on one line. */
+function History({
+  client,
+  name,
+  server,
+  discoveryFailed,
+  now,
+}: {
+  client: Client;
+  name: string;
+  server: StateServer;
+  discoveryFailed: boolean;
+  now: number;
+}) {
+  const lastSeq = server.last_error_seq;
+  const reading = lastSeq > 0;
+  const errors = useQuery({
+    ...errorsQueryOptions(client, name, lastSeq),
+    enabled: reading,
+  });
+  const list = reading ? (errors.data?.errors ?? []) : [];
+  const loading = reading && errors.isPending;
+  const failed = reading && errors.isError && errors.data === undefined;
+  const { shown, empty } = detailSections({
+    server,
+    discoveryFailed,
+    errors: { count: list.length, loading, failed },
+  });
+
+  const section = (kind: DetailSection) => {
+    switch (kind) {
+      case 'errors':
+        return (
+          <ErrorsSection
+            key={kind}
+            errors={list}
+            loading={loading}
+            failed={failed}
+            now={now}
+          />
+        );
+      case 'crash':
+        return (
+          server.last_crash !== undefined && (
+            <Section key={kind} title="Dernier crash">
+              <CrashDetails
+                server={server}
+                crash={server.last_crash}
+                now={now}
+              />
+            </Section>
+          )
+        );
+      case 'calls':
+        return <CallsSection key={kind} calls={server.calls} />;
+      case 'snapshot':
+        return (
+          server.snapshot !== undefined && (
+            <SnapshotSection key={kind} snapshot={server.snapshot} now={now} />
+          )
+        );
+    }
+  };
+
+  return (
+    <section aria-label="Ce qui s’est passé" className="flex flex-col gap-4">
+      {shown.map(section)}
+      {empty !== undefined && muted(`${empty}.`)}
+    </section>
+  );
+}
+
+/**
+ * The entry, folded on one line. It opens on its own when the state needs
+ * the fix, and never folds on its own: folded, the form stays mounted, so a
+ * draft survives.
+ */
+function EntrySection({
+  client,
+  name,
+  server,
+  resource,
+}: {
+  client: Client;
+  name: string;
+  server: StateServer;
+  resource: Resource<ServerLabel>;
+}) {
+  const [, navigate] = useLocation();
+  const [open, setOpen] = useState(() => entryOpensOnLoad(server.state));
+  const [lastState, setLastState] = useState(server.state);
+  const [removing, setRemoving] = useState(false);
+  const bodyId = useId();
+
+  if (lastState !== server.state) {
+    setLastState(server.state);
+    setOpen(nextEntryOpen(open, lastState, server.state));
+  }
+
+  return (
+    <section
+      aria-labelledby={`${bodyId}-title`}
+      className="flex flex-col rounded-(--radius-card) border bg-(color:--card) text-(color:--card-foreground)"
+    >
+      <div className="flex items-center gap-3 px-5 py-3">
+        <h3
+          id={`${bodyId}-title`}
+          className="text-base leading-tight font-semibold"
+        >
+          Entrée de la Config
+        </h3>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              'transition-transform duration-150',
+              open && 'rotate-180',
+            )}
+          />
+          {open ? 'Replier l’entrée' : 'Modifier l’entrée'}
+        </Button>
+      </div>
+      <div
+        id={bodyId}
+        hidden={!open}
+        className="flex flex-col gap-5 border-t px-5 pt-5 pb-5"
+      >
+        <ServerEntry client={client} name={name} />
+        <div className="flex flex-col gap-3 border-t pt-5">
+          <ResourceScope resource={resource}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="text-sm text-(color:--muted-foreground)">
+                Retirer l’entrée de la Config, et des Profils qui la listent.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-auto"
+                disabled={removing}
+                onClick={() => setRemoving(true)}
+              >
+                Retirer
+              </Button>
+            </div>
+          </ResourceScope>
+          {removing && (
+            <RemoveServer
+              client={client}
+              name={name}
+              onCancel={() => setRemoving(false)}
+              onRemoved={() => navigate('/')}
+            />
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -265,22 +505,14 @@ export function ServerDetail({
   now: number;
   markSeen: (name: string, seq: number) => void;
 }) {
-  const [, navigate] = useLocation();
-  const [removing, setRemoving] = useState(false);
   const lastSeq = server?.last_error_seq;
   const load = useInitialLoad(loading);
-  const resource = useResource(serverResource(name));
+  const control = useServerControl(name, useServerAction(client));
 
   // Opening the page marks the errors seen, and so does each new one while it stays open.
   useEffect(() => {
     if (lastSeq !== undefined) markSeen(name, lastSeq);
   }, [name, lastSeq, markSeen]);
-
-  const reading = lastSeq !== undefined && lastSeq > 0;
-  const errors = useQuery({
-    ...errorsQueryOptions(client, name, lastSeq ?? 0),
-    enabled: reading,
-  });
 
   if (load.busy) {
     return (
@@ -302,51 +534,33 @@ export function ServerDetail({
     );
   }
 
+  const discoveryFailed = problems.find(
+    ({ code, carrier }) => code === 'discovery_failed' && carrier.name === name,
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <BackLink />
-      <ResourceScope resource={resource}>
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-mono text-xl font-semibold break-all">{name}</h2>
-          <Badge variant={STATE_VARIANTS[server.state]}>
-            {STATE_LABELS[server.state]}
-          </Badge>
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            disabled={removing}
-            onClick={() => setRemoving(true)}
-          >
-            Retirer
-          </Button>
-        </div>
-      </ResourceScope>
-      {removing && (
-        <RemoveServer
-          client={client}
-          name={name}
-          onCancel={() => setRemoving(false)}
-          onRemoved={() => navigate('/')}
-        />
-      )}
-      <ServerEntry client={client} name={name} />
-      <SnapshotSection
+      <StateHeader
+        name={name}
         server={server}
-        discoveryFailed={problems.find(
-          ({ code, carrier }) =>
-            code === 'discovery_failed' && carrier.name === name,
-        )}
+        discoveryFailed={discoveryFailed}
+        control={control}
         now={now}
       />
-      <CrashSection server={server} now={now} />
-      <ErrorsSection
-        errors={reading ? (errors.data?.errors ?? []) : []}
-        loading={reading && errors.isPending}
-        failed={reading && errors.isError && errors.data === undefined}
+      <History
+        client={client}
+        name={name}
+        server={server}
+        discoveryFailed={discoveryFailed !== undefined}
         now={now}
       />
-      <CallsSection server={server} />
+      <EntrySection
+        client={client}
+        name={name}
+        server={server}
+        resource={control.resource}
+      />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 import { toast } from 'sonner';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
+import { openEntry } from '../test/entry.ts';
 import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
@@ -56,6 +57,7 @@ async function openServerPage(
       <App fetch={gate.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
+  await openEntry();
   await screen.findByRole('button', { name: 'Enregistrer' });
   return { g: started, release: gate.release };
 }

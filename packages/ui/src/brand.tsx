@@ -1,4 +1,5 @@
 import { Link } from 'wouter';
+import { useGuardedLink } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 
 /**
@@ -66,6 +67,7 @@ export function Brand({
   /** Makes the brand a link to this path. */
   to?: string;
 }) {
+  const leave = useGuardedLink(to ?? '/');
   const content = (
     <>
       <BrandIcon />
@@ -84,6 +86,7 @@ export function Brand({
   return (
     <Link
       href={to}
+      onClick={leave}
       aria-label="umcp"
       className={cn(classes, 'focus-ring rounded-(--radius) outline-none')}
     >
