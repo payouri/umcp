@@ -93,7 +93,7 @@ test('a pasted block gives one form per entry, with the secret box ticked by nam
   });
   const heroku = card('heroku');
   expect(card('mongo')).toBeDefined();
-  const boxes = heroku.getAllByRole('checkbox') as HTMLInputElement[];
+  const boxes = heroku.getAllByRole<HTMLInputElement>('checkbox');
   expect(boxes.map((b) => b.checked)).toEqual([true, false]);
   expect(
     heroku.getByLabelText<HTMLInputElement>('Valeur de HEROKU_API_KEY').type,
@@ -157,7 +157,7 @@ test('the eye reveals what is being typed, and the JSON view never holds env', a
   await open('/add');
   await paste({ a: { command: 'x', env: { API_KEY: 'typed-secret' } } });
   const a = card('a');
-  const input = a.getByLabelText('Valeur de API_KEY') as HTMLInputElement;
+  const input = a.getByLabelText<HTMLInputElement>('Valeur de API_KEY');
   expect(input.type).toBe('password');
   fireEvent.click(
     a.getByRole('button', { name: 'Révéler la valeur de API_KEY' }),
@@ -165,7 +165,7 @@ test('the eye reveals what is being typed, and the JSON view never holds env', a
   expect(input.type).toBe('text');
 
   fireEvent.click(a.getByRole('button', { name: 'Afficher le JSON brut' }));
-  const json = a.getByLabelText(/JSON de l'entrée/) as HTMLTextAreaElement;
+  const json = a.getByLabelText<HTMLTextAreaElement>(/JSON de l'entrée/);
   expect(json.value).not.toContain('env');
   expect(json.value).not.toContain('typed-secret');
   fireEvent.change(json, {
@@ -282,9 +282,8 @@ test('an entry from the file opens, masks a likely secret, and moves it into the
       env: { API_KEY: 'plain-in-file', MODE: 'fast' },
     },
   });
-  const input = (await screen.findByLabelText(
-    'Valeur de API_KEY',
-  )) as HTMLInputElement;
+  const input =
+    await screen.findByLabelText<HTMLInputElement>('Valeur de API_KEY');
   expect(input.type).toBe('password');
   expect(
     screen.queryByRole('button', { name: /Révéler la valeur de API_KEY/ }),
@@ -338,9 +337,8 @@ test('an invalid entry opens in the JSON view with its error and is repaired fro
   const g = await open('/servers/bad', {
     bad: { command: 'ping-server', callTimeout: 'soon' },
   });
-  const json = (await screen.findByLabelText(
-    /JSON de l'entrée/,
-  )) as HTMLTextAreaElement;
+  const json =
+    await screen.findByLabelText<HTMLTextAreaElement>(/JSON de l'entrée/);
   expect(json.value).toContain('soon');
   expect(await screen.findByText('Cette entrée est invalide :')).toBeDefined();
 
