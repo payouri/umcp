@@ -1,0 +1,56 @@
+# Version and security update PRs. The repo also needs "Dependabot alerts" and
+# "Dependabot security updates" turned on in Settings > Code security, or the
+# security PRs never open.
+version: 2
+updates:
+  # Every dependency lives in the root package.json catalog, pinned exactly.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Keep exact versions: bump the pin, never widen it into a range.
+    versioning-strategy: increase
+    # Let a release age a few days before proposing it, so a hijacked publish
+    # has time to be caught and yanked. Security updates skip this delay.
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # Actions are pinned by SHA with the tag in a comment; Dependabot moves both.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(docker)"
+    ignore:
+      # The Bun image follows packageManager in package.json, bumped by hand
+      # together with the check-bun-version preload.
+      - dependency-name: oven/bun

@@ -1,0 +1,41 @@
+name: Unmaintained dependencies
+
+# Dependabot only knows versions and CVEs. This job flags the catalog packages
+# that look abandoned, and keeps one tracking issue in step with what it finds.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun tools/check-unmaintained.ts > "$RUNNER_TEMP/report.md"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Paquets du catalog qui semblent abandonnés
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          issue=$(gh issue list --state open --search "\"$TITLE\" in:title" \
+            --json number,title --jq '.[] | select(.title == $ENV.TITLE) | .number' | head -n1)
+          if [ -s "$report" ]; then
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --body-file "$report"
+            else
+              gh issue create --title "$TITLE" --body-file "$report" --label needs-triage
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --reason completed --comment "Plus aucun paquet du catalog n'est signalé."
+          fi
