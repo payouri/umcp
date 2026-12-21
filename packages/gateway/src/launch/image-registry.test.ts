@@ -89,7 +89,9 @@ describe('the image registry', () => {
 
   test('rejects on an unknown tag', async () => {
     const registry = createImageRegistry(fakeHub().doFetch);
-    expect(registry.resolve('mcp/grafana', 'nope')).rejects.toThrow('404');
+    await expect(registry.resolve('mcp/grafana', 'nope')).rejects.toThrow(
+      '404',
+    );
   });
 
   test.each([
@@ -114,9 +116,9 @@ describe('the image registry', () => {
       );
     };
     const registry = createImageRegistry(doFetch);
-    expect(registry.resolve('registry.evil.example/t', 'v1')).rejects.toThrow(
-      '401',
-    );
+    await expect(
+      registry.resolve('registry.evil.example/t', 'v1'),
+    ).rejects.toThrow('401');
     expect(urls).toEqual(['https://registry.evil.example/v2/t/manifests/v1']);
   });
 

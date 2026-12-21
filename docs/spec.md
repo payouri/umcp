@@ -107,7 +107,7 @@ Le nom de l'entrée sert de préfixe aux tools (section 5.3) : la règle « pas 
 ### 3.3 Arborescence
 
 ```
-package.json            workspaces, catalog, overrides zod, packageManager bun@1.4.4, scripts test:* et build
+package.json            workspaces, catalog, overrides zod, packageManager bun@1.5.0, scripts test:* et build
 bunfig.toml             linker isolated, exact, minimumReleaseAge, plugin tailwind, preload de test
 .oxfmtrc.json           format et tri des imports (4.3)
 .oxlintrc.json          lint : catégorie correctness, règles TypeScript typées et règles maison du 4.3, dont celle qui confine Bun (3.5)
@@ -290,7 +290,7 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 
 | Rôle | Paquet | Version |
 | --- | --- | --- |
-| Runtime | `bun` / `@types/bun` | 1.4.4 / 1.4.4 |
+| Runtime | `bun` / `@types/bun` | 1.5.0 / 1.5.0 |
 | SDK MCP | `@modelcontextprotocol/server`, `/client` | 2.4.0 |
 | HTTP | `hono` | 4.13.17 |
 | | `@hono/zod-validator` | 0.9.1 |
@@ -319,7 +319,7 @@ Les runtimes que le Gateway télécharge pour les Serveurs agrégés (node avec 
 
 ### 4.5 Où chaque version s'épingle
 
-- **Bun** : `"packageManager": "bun@1.4.4"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Sur le poste, le Bun du système (paquet de la distribution, 1.3.5) est trop ancien : on installe la 1.4.4 avec le script officiel, dans `~/.bun`. Le preload de test échoue si `Bun.version` diffère de l'épingle.
+- **Bun** : `"packageManager": "bun@1.5.0"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Sur le poste, le Bun du système (paquet de la distribution, 1.3.5) est trop ancien : on installe la 1.5.0 avec le script officiel, dans `~/.bun`. Le preload de test échoue si `Bun.version` diffère de l'épingle.
 - **Paquets npm** : à l'exact dans `workspaces.catalog` du `package.json` racine ; les paquets du repo y renvoient par `catalog:`. L'`overrides` force zod.
 - **`bun.lock`** est commité, et la CI installe avec `bun install --frozen-lockfile`.
 - **Actions GitHub** : épinglées par SHA, avec la version en commentaire.

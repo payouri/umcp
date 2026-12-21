@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /src
 COPY . .
 RUN bun install --frozen-lockfile && bun run build

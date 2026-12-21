@@ -30,7 +30,7 @@ Gateway MCP local : un seul process lance les serveurs MCP partageables et les e
 
 ## Commandes
 
-Bun doit être la 1.4.4, celle de `~/.bun/bin`. Avant tout, `export PATH="$HOME/.bun/bin:$PATH"`. Dans un worktree neuf, lancer `bun install` avant le reste.
+Bun doit être la 1.5.0, celle de `~/.bun/bin`. Avant tout, `export PATH="$HOME/.bun/bin:$PATH"`. Dans un worktree neuf, lancer `bun install` avant le reste.
 
 Du plus étroit au plus large :
 
@@ -62,7 +62,7 @@ Pour voir le Gateway tourner : `bun run dev` (port 7338, `--port <n>` pour un au
 
 ## Pièges
 
-- **Le Bun du système est trop ancien.** `/usr/bin/bun`, installé par le paquet de la distribution, est en 1.3.5. Le preload `tools/check-bun-version.ts` compare la version du process à celle de `packageManager` et échoue sur tout écart. La 1.4.4 se trouve dans `~/.bun/bin`, qui n'est pas dans le PATH des shells non interactifs.
+- **Le Bun du système est trop ancien.** `/usr/bin/bun`, installé par le paquet de la distribution, est en 1.3.5. Le preload `tools/check-bun-version.ts` compare la version du process à celle de `packageManager` et échoue sur tout écart. La 1.5.0 se trouve dans `~/.bun/bin`, qui n'est pas dans le PATH des shells non interactifs.
 - **`bun test` et `bun build --compile` ne vérifient pas les types.** Un fichier contenant `const x: number = 'a'` passe `bun test`. Seul `bun run typecheck` le refuse.
 - **Sous Bun, `child.stdin` ne lève jamais `EPIPE`.** Un enfant qui s'arrête se détecte par sa promesse `exited` (`docs/spec.md`, section 9.2). Ne pas écrire de gestion d'`EPIPE` : elle ne se déclenchera pas.
 - **Un `bun test` lancé sans `tools/test-home.sh` échoue.** Le preload `tools/check-test-home.ts` refuse de tourner sous le vrai `HOME` : un Gateway démarré par un test sans `XDG_DATA_HOME` balaierait les paquets du Gateway installé. Bun lit `HOME` une seule fois, au démarrage, donc seul un `HOME` posé avant `bun` l'isole. C'est ce que fait le script, et tous les scripts `test:*` passent par lui.

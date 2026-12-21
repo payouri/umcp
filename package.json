@@ -2,7 +2,7 @@
   "name": "universal-mcp",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "workspaces": {
     "packages": [
       "packages/*"
@@ -16,7 +16,7 @@
       "@tanstack/react-query": "5.108.7",
       "@testing-library/dom": "10.4.2",
       "@testing-library/react": "16.3.3",
-      "@types/bun": "1.4.5",
+      "@types/bun": "1.5.0",
       "@types/react": "19.3.4",
       "@types/react-dom": "19.3.0",
       "age-encryption": "0.3.1",

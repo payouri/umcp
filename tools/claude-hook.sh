@@ -9,7 +9,7 @@ export PATH
 bun tools/claude-hook.ts "$@"
 status=$?
 if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
-  echo "claude-hook: bun exited $status before the hook could answer (expected Bun 1.4.4 in ~/.bun/bin)" >&2
+  echo "claude-hook: bun exited $status before the hook could answer (expected Bun 1.5.0 in ~/.bun/bin)" >&2
   exit 2
 fi
 exit "$status"
