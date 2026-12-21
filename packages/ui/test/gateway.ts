@@ -73,6 +73,8 @@ export async function startGateway(
     port: PORT,
     env,
     write: () => {},
+    // age's own scrypt cost takes most of a second per export or read.
+    scryptWorkFactor: 4,
   });
   await gateway.start();
   await gateway.settled();

@@ -108,6 +108,8 @@ export interface GatewayDeps {
   logPayloads?: boolean;
   /** Where image tags are resolved to digests. Tests pass a fake. */
   images: ImageRegistry;
+  /** The scrypt cost of a backup export, as a power of two: tests lower it. */
+  scryptWorkFactor?: number;
 }
 
 export interface Gateway {
@@ -334,6 +336,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     vaultError: () => vaultError,
     secrets,
     log,
+    scryptWorkFactor: deps.scryptWorkFactor,
   });
 
   const tokens = createTokens({

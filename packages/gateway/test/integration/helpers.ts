@@ -45,6 +45,8 @@ export interface HarnessOptions {
   /** The whole Config file, as text, in place of `mcpServers` and `config`. */
   configText?: string;
   logPayloads?: boolean;
+  /** The scrypt cost of a backup export. Without it, age's own. */
+  scryptWorkFactor?: number;
 }
 
 export interface Harness {
@@ -131,6 +133,7 @@ export async function startHarness(
     env,
     write: (line) => rawLines.push(line),
     logPayloads: options.logPayloads,
+    scryptWorkFactor: options.scryptWorkFactor,
   });
   await gateway.start();
   if (options.settle !== false) await gateway.settled();

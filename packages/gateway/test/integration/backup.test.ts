@@ -41,11 +41,13 @@ const put = (name: string, value: string) =>
   ) as Promise<Response>;
 
 const PASSPHRASE = 'correct horse battery staple';
+/** age's own cost, 2^18, takes most of a second per export or read. */
+const LOW_COST = 4;
 const FIRST = 'first-value-3141';
 const SECOND = 'second-value-2718';
 
 async function withTwoSecrets() {
-  harness = await startHarness({});
+  harness = await startHarness({}, undefined, { scryptWorkFactor: LOW_COST });
   await put('a/KEY', FIRST);
   await put('b/KEY', SECOND);
 }
@@ -60,6 +62,10 @@ async function exported() {
   };
 }
 
+/** The cost written in the file's scrypt stanza, as a power of two. */
+const scryptCost = (file: Buffer) =>
+  /^-> scrypt \S+ (\d+)$/m.exec(file.toString('latin1'))?.[1];
+
 describe('POST /api/backup/export', () => {
   test('answers an age file named after the date, which opens with the passphrase alone', async () => {
     await withTwoSecrets();
@@ -69,7 +75,7 @@ describe('POST /api/backup/export', () => {
       /^attachment; filename="umcp-secrets-\d{4}-\d{2}-\d{2}\.age"$/,
     );
     expect(file.subarray(0, 21).toString()).toBe('age-encryption.org/v1');
-    expect(file.toString('latin1')).toContain('-> scrypt ');
+    expect(scryptCost(file)).toBe(String(LOW_COST));
 
     const decrypter = new Decrypter();
     decrypter.addPassphrase(PASSPHRASE);
@@ -89,6 +95,13 @@ describe('POST /api/backup/export', () => {
     expect(file.toString('latin1')).not.toContain(PASSPHRASE);
     expect(harness?.rawLines.join('\n')).not.toContain(FIRST);
     expect(harness?.rawLines.join('\n')).not.toContain(PASSPHRASE);
+  });
+
+  test("keeps age's own scrypt cost when the Gateway is given none", async () => {
+    harness = await startHarness({});
+    await put('a/KEY', FIRST);
+    const { file } = await exported();
+    expect(scryptCost(file)).toBe('18');
   });
 
   test('refuses an empty passphrase', async () => {
@@ -220,7 +233,7 @@ describe('POST /api/backup/restore', () => {
     await withTwoSecrets();
     const { file } = await exported();
     await harness?.close();
-    harness = await startHarness({});
+    harness = await startHarness({}, undefined, { scryptWorkFactor: LOW_COST });
     const response = await call('/api/backup/restore', {
       file: file.toString('base64'),
       passphrase: PASSPHRASE,
