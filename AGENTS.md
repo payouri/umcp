@@ -94,7 +94,7 @@ Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/do
 
 ### Standards de code
 
-`CODING_STANDARDS.md` liste les règles que Biome, oxlint, `tsc` et les tests ne tranchent pas. Lire sa section concernée avant d'écrire un module, un test ou un journal.
+`CODING_STANDARDS.md` liste les règles que Biome, oxlint, `tsrs` et les tests ne tranchent pas. Lire sa section concernée avant d'écrire un module, un test ou un journal.
 
 ## Avant de dire fini
 

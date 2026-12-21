@@ -29,7 +29,6 @@
       "jsonc-parser": "3.3.1",
       "lucide-react": "1.91.0",
       "oxlint": "1.98.0",
-      "oxlint-tsgolint": "7.0.2009",
       "radix-ui": "1.8.4",
       "react": "19.3.1",
       "react-dom": "19.3.1",
@@ -38,7 +37,7 @@
       "tailwind-merge": "3.7.3",
       "tailwindcss": "4.1.14",
       "tw-animate-css": "1.4.0",
-      "typescript": "7.0.2",
+      "tsrs": "7.1.0",
       "wouter": "3.13.0",
       "zod": "4.6.7"
     }
@@ -48,7 +47,7 @@
   },
   "scripts": {
     "lint": "biome check --error-on-warnings . && oxlint --type-aware && bun tools/check-lint-directives.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --noEmit",
     "check": "bun run lint && bun run typecheck && bun run test:unit",
     "test": "bun run test:unit && bun run test:integration && bun run test:e2e",
     "test:unit": "sh tools/test-home.sh bun test ./tools && bun run --filter '*' test:unit",
@@ -65,8 +64,7 @@
     "@types/bun": "catalog:",
     "bun-plugin-tailwind": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tailwindcss": "catalog:",
-    "typescript": "catalog:"
+    "tsrs": "catalog:"
   }
 }

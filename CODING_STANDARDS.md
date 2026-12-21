@@ -5,7 +5,7 @@ Les valeurs viennent de la config commitée (biome.json, tools/lint/no-mock-modu
 
 # Standards de code
 
-Ce fichier ne garde que les règles qu'aucun outil ne tranche. Ce que Biome, oxlint, `tsc` et les tests vérifient déjà n'y figure que par son id.
+Ce fichier ne garde que les règles qu'aucun outil ne tranche. Ce que Biome, oxlint, `tsrs` et les tests vérifient déjà n'y figure que par son id.
 
 Sources : `docs/spec.md` (sections citées ci-dessous) et `docs/adr/`.
 

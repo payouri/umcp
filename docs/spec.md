@@ -279,10 +279,10 @@ Source : [ADR 0002](adr/0002-typescript-sur-bun.md).
 
 - **Tests** : `bun test` partout, UI comprise, avec happy-dom et Testing Library, sans vitest ni mode navigateur.
 - **Front** : React, bundlé par Bun, sans Vite. Le serveur importe `index.html` ; en dev, `Bun.serve` le sert avec le rechargement à chaud ; en prod, `--compile` embarque le JS et le CSS (*full-stack executable*). Détail de l'UI : section 11.
-- **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. Biome porte aussi les règles maison : le confinement de Bun (3.5), `any`, `console` (le logger est la seule sortie, section 13), `export default`, `hono/client` dans `ui`, et le plugin GritQL `tools/lint/no-mock-module.grit`. oxlint tourne en `--type-aware` (via `oxlint-tsgolint`). Toutes ses catégories sont coupées et ses règles s'activent une à une, toutes dans le plugin `typescript`. La plupart sont typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. Une seule règle syntaxique s'y ajoute, `ban-ts-comment`, qui interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance Biome avec `--error-on-warnings`, donc un avertissement le fait échouer, puis oxlint et `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `biome.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
+- **Lint et format** : Biome fait le format (guillemets simples) et le lint, règles React comprises. Biome porte aussi les règles maison : le confinement de Bun (3.5), `any`, `console` (le logger est la seule sortie, section 13), `export default`, `hono/client` dans `ui`, et le plugin GritQL `tools/lint/no-mock-module.grit`. oxlint tourne en `--type-aware` : il trouve `tsrs-lint`, livré par `tsrs`, et s'en sert comme moteur des règles typées. Toutes ses catégories sont coupées et ses règles s'activent une à une, toutes dans le plugin `typescript`. La plupart sont typées : `no-floating-promises`, `no-misused-promises`, `await-thenable`, `switch-exhaustiveness-check` et celles du même genre, plus les `no-unsafe-*` qui attrapent l'`any` entré par `JSON.parse` ou un type tiers. Les règles de promesses de la nursery de Biome restent éteintes. Motif : sous Bun, un rejet non géré tue le process, donc le Gateway entier. Une seule règle syntaxique s'y ajoute, `ban-ts-comment`, qui interdit `@ts-ignore` et exige une description à `@ts-expect-error`. `bun run lint` lance Biome avec `--error-on-warnings`, donc un avertissement le fait échouer, puis oxlint et `tools/check-lint-directives.ts`, qui refuse une suppression oxlint sans raison. La liste exacte des règles et leurs options sont celles de `biome.json` et `.oxlintrc.json`, que ce paragraphe ne recopie pas.
 - **HTTP** : Hono. `/mcp` est servi par `createMcpHandler` de `@modelcontextprotocol/server`, monté tel quel avec `app.all`, sans adaptateur Hono. Le routage reste en `Request`/`Response` standard. `Bun.serve` est un adaptateur de quelques lignes dans `platform` : `routes` pour l'import HTML de l'UI, `fetch: app.fetch` pour tout le reste.
 - **Validation** : zod 4.6.7, en une seule copie forcée par `overrides` à la racine. Le SDK v2 accepte `^4.2.0`.
-- **Typage** : `typescript` 7 (le compilateur natif), qui ne sert qu'à `tsc --noEmit`.
+- **Typage** : `tsrs`, le portage en Rust de `tsc` 7 par oxc. Il sert à `tsrs --noEmit`, qui vérifie les programmes tsconfig entiers, et fournit à oxlint son moteur typé.
 
 ### 4.4 Versions épinglées
 
@@ -307,9 +307,9 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | | `shadcn` (CLI, en dev seulement) | 4.23.0 |
 | Utilitaires | `class-variance-authority` / `clsx` / `tailwind-merge` / `tw-animate-css` | 0.7.1 / 2.1.1 / 3.7.0 / 1.4.0 |
 | Icônes, toasts | `lucide-react` / `sonner` | 1.70.0 / 2.0.8 |
-| Types | `typescript` | 7.0.2 |
+| Types | `tsrs` | 7.1.0 |
 | Lint et format | `@biomejs/biome` | 2.6.6 |
-| | `oxlint` / `oxlint-tsgolint` | 1.92.0 / 7.0.2006 |
+| | `oxlint` | 1.98.0 |
 | Tests de l'UI | `happy-dom`, `@happy-dom/global-registrator` | 21.0.4 |
 | | `@testing-library/react` / `/dom` | 16.3.3 / 10.4.2 |
 
