@@ -388,6 +388,12 @@ describe('accepting an update', () => {
     const mark = await markConfig(h);
     await api(h, 'POST', '/api/versions/npm/pkg', { version: '1.1.0' });
     await untilReloaded(h, mark);
-    expect(installs(h)).toEqual(['other@1.0.0', 'pkg@1.0.0', 'pkg@1.1.0']);
+    // The two entries start together, and `tool` asks npm for its version
+    // first: which of the two installs comes first is up to the disk.
+    const [first, second, ...accepted] = installs(h);
+    expect(new Set([first, second])).toEqual(
+      new Set(['other@1.0.0', 'pkg@1.0.0']),
+    );
+    expect(accepted).toEqual(['pkg@1.1.0']);
   });
 });
