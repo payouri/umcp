@@ -3,10 +3,11 @@ import { CircleAlert } from 'lucide-react';
 import { Link } from 'wouter';
 import { ResourceScope } from './action.tsx';
 import { STATE_COLORS } from './components/ui/badge.tsx';
+import { crashRowReason } from './crash-text.ts';
 import { ago } from './format.ts';
 import { STATE_LABELS, STATE_VARIANTS } from './labels.ts';
 import { cn } from './lib/utils.ts';
-import { problemText } from './problems-banner.tsx';
+import { problemText } from './problem-text.ts';
 import {
   ActionFailure,
   ATTENTION_CLASSES,
@@ -93,6 +94,7 @@ export function ServerRow({
   const control = useServerControl(name, perform);
 
   const attention = server.state === 'failed';
+  const reason = crashRowReason(server, now);
 
   return (
     <li
@@ -149,10 +151,19 @@ export function ServerRow({
           <ProcessButtons name={name} server={server} control={control} />
         </div>
       </ResourceScope>
-      {server.last_error_at !== undefined && (
-        <p className="text-xs text-(color:--muted-foreground)">
-          dernière erreur {ago(server.last_error_at, now)}
+      {reason !== undefined ? (
+        <p
+          title={reason}
+          className="truncate text-xs text-(color:--muted-foreground)"
+        >
+          {reason}
         </p>
+      ) : (
+        server.last_error_at !== undefined && (
+          <p className="text-xs text-(color:--muted-foreground)">
+            dernière erreur {ago(server.last_error_at, now)}
+          </p>
+        )
       )}
       <ActionFailure name={name} control={control} />
     </li>

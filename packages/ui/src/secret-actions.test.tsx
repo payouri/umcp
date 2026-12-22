@@ -22,6 +22,20 @@ import { spinners } from '../test/hold.ts';
 import { fakePolls, type Polls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 
+/** The offers to delete an orphan Secret: the live region of the Problems is a status too. */
+const offers = () =>
+  screen
+    .queryAllByRole('status')
+    .filter((status) => status.getAttribute('data-slot') === 'alert');
+
+async function findOffer() {
+  return waitFor(() => {
+    const [offer] = offers();
+    if (offer === undefined) throw new Error('no offer yet');
+    return offer;
+  });
+}
+
 configure({ asyncUtilTimeout: 5000 });
 
 const servers = {
@@ -265,7 +279,7 @@ async function offerOfEcho(started: TestGateway, polls: Polls) {
   }
   polls.next();
 
-  const offer = await screen.findByRole('status');
+  const offer = await findOffer();
   expect(offer.textContent).toContain('echo/KEY');
   return offer;
 }

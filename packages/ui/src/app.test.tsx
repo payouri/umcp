@@ -123,17 +123,21 @@ test('a stored Jeton goes straight to the servers, in French, with the Problems 
       .getAttribute('aria-checked'),
   ).toBe('false');
 
-  fireEvent.click(screen.getByRole('button', { name: /1 problème/ }));
-  const list = document.getElementById('problems-list');
-  if (list === null) throw new Error('the Problems list is closed');
-  fireEvent.click(within(list).getByRole('button', { name: /bad/ }));
+  const errors = document.getElementById('problems-errors');
+  if (errors === null) throw new Error('the errors are not listed');
+  const problem = within(errors).getByRole('button', { name: /bad/ });
+  expect(within(problem).getByText('Config manquante')).toBeDefined();
+  fireEvent.click(problem);
   expect(document.activeElement?.id).toBe('server-bad');
+  expect(screen.queryByText('Aucun problème')).toBeNull();
 });
 
-test('without Problems the banner says so', async () => {
+test('without Problems the header says so, and the banner leaves the content', async () => {
   localStorage.setItem('umcp.token', TOKEN);
   await open({ echo: { command: 'ping-server' } });
-  expect(await screen.findByText('Aucun problème')).toBeDefined();
+  const none = await screen.findByText('Aucun problème');
+  expect(none.closest('header')).not.toBeNull();
+  expect(document.querySelector('[data-slot="alert"]')).toBeNull();
 });
 
 test('a 401 sends the operator back to the login page and empties localStorage', async () => {
@@ -568,7 +572,7 @@ test('the Gateway banner shows after two failed polls in a row, on every page, i
   );
   await screen.findByRole('heading', { name: 'Serveurs' });
   const banner = () => screen.queryByText(/Gateway injoignable/);
-  const problems = () => screen.queryByRole('button', { name: /1 problème/ });
+  const problems = () => document.getElementById('problems-errors');
   await waitFor(() => expect(problems()).not.toBeNull());
   const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
   const statePolls = () =>

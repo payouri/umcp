@@ -182,7 +182,9 @@ test('opening another server from the Problems asks first, and its page starts a
   await unfold();
   fireEvent.change(command(), { target: { value: 'mine' } });
 
-  fireEvent.click(await screen.findByRole('button', { name: /^1 problème/ }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: '1 avertissement' }),
+  );
   fireEvent.click(screen.getByRole('button', { name: /^b / }));
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(

@@ -7,7 +7,7 @@ import { useInitialLoad } from './action.tsx';
 import { Brand } from './brand.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
-import { GlobalBanner, useBannerState } from './global-banner.tsx';
+import { GlobalBanner, NoProblems, useBannerState } from './global-banner.tsx';
 import { Nav } from './nav.tsx';
 
 export function whoamiQueryOptions(client: Client) {
@@ -42,9 +42,10 @@ export function Shell({
             <Brand to="/" />
           </h1>
           <Nav />
-          <div className="ml-auto flex items-center gap-3 py-2 md:order-last">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 py-2 md:order-last">
+            <NoProblems state={state} unreachable={unreachable} />
             <span
-              className="text-[13px] text-(color:--muted-foreground)"
+              className="text-[13px] whitespace-nowrap text-(color:--muted-foreground)"
               aria-busy={identity.busy}
             >
               {identity.busy

@@ -368,7 +368,10 @@ test('an invalid entry lists its errors once, and its warnings apart', async () 
     'div',
   ) as HTMLElement;
   expect(warnings.textContent).toContain('url');
-  expect(screen.queryAllByText(/callTimeout/).length).toBeLessThanOrEqual(2);
+  const onPage = screen
+    .queryAllByText(/callTimeout/)
+    .filter((text) => text.closest('#problems-errors') === null);
+  expect(onPage.length).toBeLessThanOrEqual(2);
 });
 
 test('a 412 reloads the entry', async () => {

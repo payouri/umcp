@@ -28,13 +28,14 @@ function renderRow(
   name: string,
   problems: readonly Problem[],
   state: ServerState = server.state,
+  more: Partial<StateServer> = {},
 ) {
   render(
     <ActionsProvider clock={INSTANT_CLOCK}>
       <ul>
         <ServerRow
           name={name}
-          server={{ ...server, state }}
+          server={{ ...server, state, ...more }}
           problems={problems}
           now={Date.now()}
           perform={async () => {}}
@@ -107,3 +108,28 @@ test.each(Object.keys(STATE_LABELS) as ServerState[])(
     cleanup();
   },
 );
+
+test('a crashed row says why in one line, in place of its last error', () => {
+  const reason = 'le process s’est arrêté (code de sortie 1), il y a 2 min';
+  renderRow('mongo', [], 'crashed', {
+    last_error_at: new Date().toISOString(),
+    last_crash: {
+      at: new Date(Date.now() - 2 * 60_000).toISOString(),
+      cause: 'exit',
+      code: 1,
+      signal: null,
+      stderr_tail: [],
+    },
+  });
+  const line = screen.getByText(reason);
+  expect(line.getAttribute('title')).toBe(reason);
+  expect(line.className).toContain('truncate');
+  expect(screen.queryByText(/dernière erreur/)).toBeNull();
+});
+
+test('a running row keeps its last error', () => {
+  renderRow('mongo', [], 'running', {
+    last_error_at: new Date().toISOString(),
+  });
+  expect(screen.getByText(/dernière erreur/)).toBeDefined();
+});

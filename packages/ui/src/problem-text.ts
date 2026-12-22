@@ -1,0 +1,179 @@
+import type { Problem, ProblemCode } from '@umcp/contracts';
+
+/** Who carries a Problem, as the operator reads it. */
+export function carrierLabel({ carrier }: Problem): string {
+  switch (carrier.kind) {
+    case 'config':
+      return 'Config';
+    case 'gateway':
+      return 'Gateway';
+    case 'entry':
+      return carrier.name ?? 'Entrée';
+    case 'profile':
+      return `Profil ${carrier.name ?? ''}`.trim();
+    case 'secret':
+      return `Secret ${carrier.name ?? ''}`.trim();
+  }
+}
+
+/** The codes whose French text does not depend on the message. */
+const FIXED_TEXT: Partial<Record<ProblemCode, string>> = {
+  launched_with_wrapper:
+    'la commande est lancée telle quelle, avec son wrapper, car ses options ne sont pas reconnues',
+  memory_max_ignored: 'memoryMax est ignoré en mode groupe de processus',
+  secret_too_short:
+    'ce Secret est très court : il est masqué, mais une valeur courte peut apparaître par hasard dans un journal, le masquage n’est donc pas fiable',
+  payloads_logged:
+    'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads), masqués et coupés à 4 Kio',
+};
+
+/** The codes whose message quotes the Config or the server: a French lead, then the quote. */
+const LEAD: Partial<Record<ProblemCode, string>> = {
+  config_unreadable: 'fichier de Config illisible',
+  entry_invalid: 'entrée invalide',
+  entry_failed: 'le serveur est en échec',
+  setting_discarded: 'réglage écarté',
+  profile_discarded: 'Profil écarté',
+  default_versions_discarded: 'ligne de defaultVersions écartée',
+  default_profile_discarded: 'defaultProfile écarté',
+};
+
+/**
+ * The Gateway writes `message` in English and sends no structured field, so
+ * the names a text needs are read back from the message it builds.
+ */
+const DETAILED: Partial<
+  Record<ProblemCode, ReadonlyArray<[RegExp, (match: string[]) => string]>>
+> = {
+  docker_memory_replaced: [
+    [
+      /^(.*) is ignored: memoryMax (.*) is passed/,
+      ([, written = '', max = '']) =>
+        `${written} est ignoré : memoryMax ${max} est passé à docker en -m à la place`,
+    ],
+    [
+      /^(.*) and (.*) are ignored: memoryMax (.*) is passed/,
+      ([, first = '', second = '', max = '']) =>
+        `${first} et ${second} sont ignorés : memoryMax ${max} est passé à docker en -m à la place`,
+    ],
+  ],
+  docker_name_replaced: [
+    [
+      /^--name (.*) is replaced by (.*), so that stopping/,
+      ([, written = '', name = '']) =>
+        `--name ${written} est remplacé par ${name}, pour que l’arrêt et le nettoyage retrouvent le conteneur`,
+    ],
+  ],
+  config_missing: [
+    [
+      /^the Secret or variable (.*) is absent or empty/,
+      ([, names = '']) =>
+        `${names.includes(',') ? 'les Secrets ou variables' : 'le Secret ou la variable'} ${names} ${names.includes(',') ? 'sont absents ou vides' : 'est absent ou vide'} : le serveur n’est pas lancé`,
+    ],
+  ],
+  discovery_failed: [
+    [
+      /^Discovery failed, no tool exposed: ([\s\S]*)$/,
+      ([, cause = '']) => `découverte en échec, aucun tool exposé : ${cause}`,
+    ],
+    [/^the server exposes no tool$/, () => 'le serveur n’expose aucun tool'],
+  ],
+  unknown_key: [
+    [
+      /^unknown key (.*), ignored$/,
+      ([, key = '']) => `clé inconnue ${key}, ignorée`,
+    ],
+  ],
+  default_profile_unknown: [
+    [
+      /^defaultProfile\.name (.*) is not a Profile/,
+      ([, name = '']) =>
+        `defaultProfile.name ${name} n’est pas un Profil : /mcp expose tous les serveurs`,
+    ],
+  ],
+  profile_unknown_entry: [
+    [
+      /^the Profile cites (.*), which is not an entry/,
+      ([, names = '']) =>
+        `le Profil cite ${names}, qui n’est pas une entrée : il est servi avec les serveurs trouvés`,
+    ],
+  ],
+  profile_unknown_tool: [
+    [
+      /^the Profile hides (.*), which no Snapshot knows/,
+      ([, names = '']) =>
+        `le Profil masque ${names}, qu’aucun Instantané ne connaît comme tool : le masque s’applique si le tool apparaît`,
+    ],
+  ],
+  profile_unknown_selected_tool: [
+    [
+      /^the Profile selects (.*), which no Snapshot knows/,
+      ([, names = '']) =>
+        `le Profil sélectionne ${names}, qu’aucun Instantané ne connaît comme tool : la Sélection s’applique si le tool apparaît`,
+    ],
+  ],
+  profile_hide_and_only: [
+    [
+      /^the Profile hides and selects on (.*): the Selection applies/,
+      ([, names = '']) =>
+        `le Profil masque et sélectionne sur ${names} : la Sélection s’applique, le masque de ce serveur est ignoré`,
+    ],
+  ],
+  instructions_truncated: [
+    [
+      /^the instructions pass (\d+) characters/,
+      ([, limit = '']) =>
+        `les instructions dépassent ${limit} caractères : les derniers serveurs sont coupés`,
+    ],
+    [
+      /^the instructions of the Profile pass (\d+) characters/,
+      ([, limit = '']) =>
+        `les instructions du Profil dépassent ${limit} caractères : elles sont coupées`,
+    ],
+  ],
+  secret_plaintext: [
+    [
+      /^(.*?) looks? like a secret/,
+      ([, names = '']) =>
+        `${names} ${names.includes(',') ? 'ressemblent' : 'ressemble'} à un secret écrit en clair : à déplacer dans le Coffre`,
+    ],
+  ],
+  secret_in_command_line: [
+    [
+      /^(.*?) holds? a Secret/,
+      ([, names = '']) =>
+        `${names} : un Secret est développé dans la commande ou les arguments, sa valeur apparaît dans ps et /proc/<pid>/cmdline`,
+    ],
+  ],
+  name_collision: [
+    [
+      /^the exposed name (.*) is already taken/,
+      ([, name = '']) =>
+        `le nom exposé ${name} est déjà pris : le tool n’est pas exposé`,
+    ],
+  ],
+  name_too_long: [
+    [
+      /^the exposed name (.*) has (\d+) characters, over the limit of (\d+)/,
+      ([, name = '', length = '', limit = '']) =>
+        `le nom exposé ${name} fait ${length} caractères, au-delà de la limite de ${limit}`,
+    ],
+  ],
+};
+
+/** Every Problem reads in French, with the names and the quote the Gateway gave. */
+export function problemText({ code, message, line, column }: Problem): string {
+  const fixed = FIXED_TEXT[code];
+  if (fixed !== undefined) return fixed;
+  for (const [pattern, text] of DETAILED[code] ?? []) {
+    const match = pattern.exec(message);
+    if (match !== null) return text([...match]);
+  }
+  const lead = LEAD[code];
+  if (lead === undefined) return message;
+  const place =
+    line !== undefined && column !== undefined
+      ? ` (ligne ${line}, colonne ${column})`
+      : '';
+  return `${lead}${place} : ${message}`;
+}

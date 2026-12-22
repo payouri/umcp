@@ -27,6 +27,20 @@ import {
 import { fakePolls, realQueryTimers } from '../test/polls.ts';
 import { App } from './app.tsx';
 
+/** The offers to delete an orphan Secret: the live region of the Problems is a status too. */
+const offers = () =>
+  screen
+    .queryAllByRole('status')
+    .filter((status) => status.getAttribute('data-slot') === 'alert');
+
+async function findOffer() {
+  return waitFor(() => {
+    const [offer] = offers();
+    if (offer === undefined) throw new Error('no offer yet');
+    return offer;
+  });
+}
+
 configure({ asyncUtilTimeout: 5000 });
 
 const servers = {
@@ -182,9 +196,9 @@ test('cancelling the confirmation keeps the Secret', async () => {
 test('removing the last entry that uses a Secret offers to delete it', async () => {
   const polls = fakePolls();
   const started = await openOn('Secrets');
-  expect(screen.queryAllByRole('status').length).toBe(0);
+  expect(offers().length).toBe(0);
   await screen.findByRole('heading', { name: 'echo/KEY' });
-  expect(screen.queryAllByRole('status').length).toBe(0);
+  expect(offers().length).toBe(0);
 
   for (const name of ['echo', 'twin']) {
     const { headers } = await api().callWithHeaders(getServerRoute, {
@@ -206,7 +220,7 @@ test('removing the last entry that uses a Secret offers to delete it', async () 
   }
   polls.next();
 
-  const offer = await screen.findByRole('status');
+  const offer = await findOffer();
   expect(offer.textContent).toContain('echo/KEY');
   // The Secret that was an orphan on arrival is flagged in its row, not offered.
   expect(offer.textContent).not.toContain('old/KEY');
@@ -214,7 +228,7 @@ test('removing the last entry that uses a Secret offers to delete it', async () 
   fireEvent.click(
     within(offer).getByRole('button', { name: 'Supprimer le Secret echo/KEY' }),
   );
-  await waitFor(() => expect(screen.queryAllByRole('status').length).toBe(0));
+  await waitFor(() => expect(offers().length).toBe(0));
   const { secrets } = await api().call(listSecretsRoute);
   expect(secrets.map(({ name }) => name)).toEqual(['old/KEY']);
 });
@@ -397,7 +411,7 @@ test('the global settings write idleTimeout and logLevel', async () => {
   ).toBe(2);
 }, 15_000);
 
-test('the global Problems banner shows on the Secrets screen, and a Secret Problem leads to it', async () => {
+test('the global Problems banner shows on the Secrets screen, and a Secret Problem leads to its row', async () => {
   gateway = await startGateway(servers);
   await api().call(putSecretRoute, {
     params: { name: 'echo/KEY' },
@@ -410,13 +424,18 @@ test('the global Problems banner shows on the Secrets screen, and a Secret Probl
       <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
-  fireEvent.click(await screen.findByRole('button', { name: /problème/ }));
-  const list = document.getElementById('problems-list');
-  if (list === null) throw new Error('the Problems list is closed');
+  fireEvent.click(
+    await screen.findByRole('button', { name: '1 avertissement' }),
+  );
+  const list = document.getElementById('problems-warnings');
+  if (list === null) throw new Error('the warnings are folded');
   fireEvent.click(
     within(list).getByRole('button', { name: /Secret echo\/KEY/ }),
   );
   await screen.findByRole('heading', { name: 'echo/KEY' });
-  expect(screen.getByRole('button', { name: /problème/ })).toBeDefined();
+  await waitFor(() =>
+    expect(document.activeElement?.id).toBe('secret-echo/KEY'),
+  );
+  expect(screen.getByRole('button', { name: '1 avertissement' })).toBeDefined();
   expect(document.querySelector('header')?.className).toContain('flex-wrap');
 });

@@ -4,11 +4,15 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { Client, Problem } from '@umcp/contracts';
+import type { Client, Problem, State } from '@umcp/contracts';
 import { useCallback, useSyncExternalStore } from 'react';
 import { Alert } from './components/ui/alert.tsx';
+import { STATE_COLORS } from './components/ui/badge.tsx';
 import { useGuardedNavigate } from './leave-guard.tsx';
+import { cn } from './lib/utils.ts';
 import { ProblemsBanner } from './problems-banner.tsx';
+import { announcement, newProblems, problemKey } from './problems-model.ts';
+import { secretRowId } from './secret-row-id.ts';
 import { serverRowId } from './server-list.tsx';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
 import { type SeenErrors, useSeenErrors } from './use-seen-errors.ts';
@@ -87,15 +91,147 @@ export function useBannerState(client: Client) {
   };
 }
 
-/** Waits for the target screen to render before it scrolls to the place. */
-function reveal(id: string, fallback?: string) {
-  setTimeout(() => {
-    const target =
-      document.getElementById(id) ??
-      (fallback === undefined ? null : document.getElementById(fallback));
-    target?.scrollIntoView?.({ block: 'center' });
-    target?.focus();
-  }, 0);
+/** How long the target screen has to render the place, its own read included: 40 tries 50 ms apart. */
+const REVEAL_TRIES = 40;
+const REVEAL_EVERY_MS = 50;
+
+/** The reveal under way: a new one replaces it, so an older click does not take the focus back. */
+let revealing: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Waits for the target screen to render before it scrolls to the place. A
+ * place with a fallback is on screen at once or not at all. One without, a
+ * Secret's row, comes with the list the Secrets page reads as it opens: it is
+ * looked for again for a while.
+ */
+function reveal(id: string, fallback?: string, tries = REVEAL_TRIES) {
+  clearTimeout(revealing);
+  revealing = setTimeout(
+    () => {
+      revealing = undefined;
+      const found = document.getElementById(id);
+      if (found === null && fallback === undefined && tries > 1) {
+        reveal(id, fallback, tries - 1);
+        return;
+      }
+      const target =
+        found ??
+        (fallback === undefined ? null : document.getElementById(fallback));
+      target?.scrollIntoView?.({ block: 'center' });
+      target?.focus();
+    },
+    tries === REVEAL_TRIES ? 0 : REVEAL_EVERY_MS,
+  );
+}
+
+/**
+ * « Aucun problème » in the header, once the state is read. Nothing while the
+ * first read is in flight nor when the Gateway is unreachable: the UI does not
+ * say there is no Problem without knowing.
+ */
+export function NoProblems({
+  state,
+  unreachable,
+}: {
+  state: { data: State | undefined };
+  unreachable: boolean;
+}) {
+  if (unreachable || state.data?.problems.length !== 0) return null;
+  return (
+    <span
+      className={cn(
+        'led inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-(color:--muted-foreground)',
+        STATE_COLORS.success.led,
+      )}
+    >
+      Aucun problème
+    </span>
+  );
+}
+
+type Announcer = {
+  /** The Problems of the last reading, by key. Unset until the first one. */
+  keys: ReadonlySet<string> | undefined;
+  message: string;
+  listeners: Set<() => void>;
+  following: boolean;
+};
+
+/**
+ * Per client, and kept outside React like the poll streaks: each screen mounts
+ * its own Shell, and a baseline held by a component would start over at each
+ * screen change, missing a Problem that comes with the next screen.
+ */
+const announcers = new WeakMap<QueryClient, Announcer>();
+
+function announcerOf(queryClient: QueryClient): Announcer {
+  let announcer = announcers.get(queryClient);
+  if (announcer === undefined) {
+    const known = queryClient.getQueryData<State>(STATE_KEY);
+    announcer = {
+      keys:
+        known === undefined
+          ? undefined
+          : new Set(known.problems.map(problemKey)),
+      message: '',
+      listeners: new Set(),
+      following: false,
+    };
+    announcers.set(queryClient, announcer);
+  }
+  return announcer;
+}
+
+/**
+ * Compares each reading of `/api/state` with the previous one. The message is
+ * emptied when nothing is new, so a Problem that comes back is said again.
+ * Subscribed once per client and never dropped, so no reading is missed.
+ */
+function followReadings(queryClient: QueryClient) {
+  const announcer = announcerOf(queryClient);
+  if (announcer.following) return;
+  announcer.following = true;
+  queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type !== 'updated' ||
+      event.query.queryHash !== STATE_HASH ||
+      event.action.type !== 'success'
+    ) {
+      return;
+    }
+    const data = queryClient.getQueryData<State>(STATE_KEY);
+    if (data === undefined) return;
+    const added = newProblems(announcer.keys, data.problems);
+    announcer.keys = new Set(data.problems.map(problemKey));
+    const message = announcement(added, (name) => data.servers[name]?.state);
+    if (message === announcer.message) return;
+    announcer.message = message;
+    for (const listener of announcer.listeners) listener();
+  });
+}
+
+/**
+ * Says the Problems that appeared since the previous reading, in a polite
+ * live region. The first reading and a Problem that goes away say nothing.
+ */
+function ProblemsAnnouncer() {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      followReadings(queryClient);
+      const { listeners } = announcerOf(queryClient);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    [queryClient],
+  );
+  const message = useSyncExternalStore(
+    subscribe,
+    () => announcers.get(queryClient)?.message ?? '',
+  );
+  return <output className="sr-only">{message}</output>;
 }
 
 /** The global banner of every authenticated screen: the Problems (spec section 11.1), or « Gateway injoignable » in their place. */
@@ -104,20 +240,24 @@ export function GlobalBanner({
   unseen,
   unreachable,
 }: {
-  state: ReturnType<typeof useBannerState>['state'];
+  state: { data: State | undefined };
   unseen: SeenErrors['unseen'];
   unreachable: boolean;
 }) {
   const navigate = useGuardedNavigate();
+  const data = state.data;
+  const announcer = <ProblemsAnnouncer />;
   if (unreachable) {
     return (
-      <Alert variant="destructive" role="alert">
-        Gateway injoignable. Nouvel essai dans quelques secondes.
-      </Alert>
+      <>
+        {announcer}
+        <Alert variant="destructive" role="alert">
+          Gateway injoignable. Nouvel essai dans quelques secondes.
+        </Alert>
+      </>
     );
   }
-  if (state.data === undefined) return null;
-  const data = state.data;
+  if (data === undefined) return announcer;
 
   const canOpen = ({ carrier }: Problem) =>
     carrier.kind === 'secret' ||
@@ -129,7 +269,10 @@ export function GlobalBanner({
   const open = ({ carrier }: Problem) => {
     const { name } = carrier;
     if (carrier.kind === 'secret') {
-      navigate('/secrets');
+      navigate(
+        '/secrets',
+        name === undefined ? undefined : () => reveal(secretRowId(name)),
+      );
       return;
     }
     if (name === undefined) return;
@@ -147,11 +290,15 @@ export function GlobalBanner({
   };
 
   return (
-    <ProblemsBanner
-      problems={data.problems}
-      unseen={unseen}
-      canOpen={canOpen}
-      onOpen={open}
-    />
+    <>
+      {announcer}
+      <ProblemsBanner
+        problems={data.problems}
+        unseen={unseen}
+        stateOf={(name) => data.servers[name]?.state}
+        canOpen={canOpen}
+        onOpen={open}
+      />
+    </>
   );
 }

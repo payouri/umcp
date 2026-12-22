@@ -20,7 +20,7 @@ import { Spinner } from './components/ui/spinner.tsx';
 import { Textarea } from './components/ui/textarea.tsx';
 import { errorProps } from './field-state.ts';
 import { useLeaveGuard } from './leave-guard.tsx';
-import { problemText } from './problems-banner.tsx';
+import { problemText } from './problem-text.ts';
 import {
   draftChanges,
   editDraft,

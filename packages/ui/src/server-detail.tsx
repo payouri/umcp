@@ -16,6 +16,7 @@ import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Card, CardContent, CardHeader } from './components/ui/card.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
+import { crashCause } from './crash-text.ts';
 import { ago, duration } from './format.ts';
 import { LEVEL_LABELS } from './labels.ts';
 import { cn } from './lib/utils.ts';
@@ -41,12 +42,6 @@ import {
 import { StateLabel } from './server-list.tsx';
 import { ServerEntry } from './server-page.tsx';
 import { errorsQueryOptions, useServerAction } from './state-query.ts';
-
-const CRASH_CAUSES = {
-  exit: 'le process s’est arrêté',
-  hang: 'le serveur ne répondait plus aux pings',
-  start: 'échec au démarrage',
-} as const;
 
 const muted = (text: string) => (
   <p className="text-sm text-(color:--muted-foreground)">{text}</p>
@@ -97,12 +92,6 @@ function CrashDetails({
   crash: NonNullable<StateServer['last_crash']>;
   now: number;
 }) {
-  const ending =
-    crash.signal !== null
-      ? `signal ${crash.signal}`
-      : crash.code !== null
-        ? `code de sortie ${crash.code}`
-        : undefined;
   const stderr = crash.stderr_tail.join('\n');
   const log = useRef<HTMLPreElement>(null);
 
@@ -114,8 +103,7 @@ function CrashDetails({
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm">
-        Dernier crash {ago(crash.at, now)} : {CRASH_CAUSES[crash.cause]}
-        {ending !== undefined && ` (${ending})`}.{' '}
+        Dernier crash {ago(crash.at, now)} : {crashCause(crash)}.{' '}
         {server.crashes !== undefined && server.crashes > 0 && (
           <span className="text-(color:--muted-foreground)">
             {server.crashes} {server.crashes > 1 ? 'crashs' : 'crash'} de suite.

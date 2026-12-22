@@ -218,9 +218,9 @@ test('a Profile is deleted only after a confirmation', async () => {
 test('a Problem carried by a Profile in the banner leads to that Profile', async () => {
   await open({ profiles: { workspace: ['echo', 'ghost'] } });
   await profileRow('workspace');
-  fireEvent.click(await screen.findByRole('button', { name: /problème/ }));
-  const list = document.getElementById('problems-list');
-  if (list === null) throw new Error('the Problems list is closed');
+  fireEvent.click(await screen.findByRole('button', { name: /avertissement/ }));
+  const list = document.getElementById('problems-warnings');
+  if (list === null) throw new Error('the warnings are folded');
   fireEvent.click(
     within(list).getByRole('button', { name: /Profil workspace/ }),
   );
@@ -546,9 +546,9 @@ test('a draft asks before a Problem of the banner leaves the page', async () => 
   await open({ profiles: { workspace: ['echo', 'ghost'] } });
   const page = await pageOf('workspace');
   fireEvent.click(await page.findByRole('switch', { name: /echo_ping/ }));
-  fireEvent.click(await screen.findByRole('button', { name: /problème/ }));
-  const list = document.getElementById('problems-list');
-  if (list === null) throw new Error('the Problems list is closed');
+  fireEvent.click(await screen.findByRole('button', { name: /avertissement/ }));
+  const list = document.getElementById('problems-warnings');
+  if (list === null) throw new Error('the warnings are folded');
   fireEvent.click(
     within(list).getByRole('button', { name: /Profil workspace/ }),
   );

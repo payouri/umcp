@@ -1,11 +1,6 @@
 import type { Problem, ServerState, StateServer } from '@umcp/contracts';
+import { CRASH_LIMIT } from './crash-text.ts';
 import type { EditorState } from './editor-state.ts';
-
-/**
- * The crash in a row that puts a server in failure (spec section 9.7). The
- * UI does not import the gateway: this mirrors its `MAX_CONSECUTIVE_CRASHES`.
- */
-const CRASH_LIMIT = 5;
 
 /** A piece of the reason: plain text, or a technical name the header sets in mono. */
 export type ReasonPart = string | { mono: string };

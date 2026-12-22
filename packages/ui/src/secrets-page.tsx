@@ -29,6 +29,7 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
+import { secretRowId } from './secret-row-id.ts';
 import { Shell } from './shell.tsx';
 import { ValueField } from './value-field.tsx';
 
@@ -43,8 +44,6 @@ const SECRET_STATE_VARIANTS = {
   empty: 'warning',
   orphan: 'warning',
 } as const satisfies Record<SecretState, string>;
-
-const secretRowId = (name: string) => `secret-${name}`;
 
 function NewSecretForm({ client }: { client: Client }) {
   const write = useWriteSecret(client);
@@ -208,7 +207,8 @@ function SecretRow({
     <ResourceScope resource={resource}>
       <li
         id={secretRowId(secret.name)}
-        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground)"
+        tabIndex={-1}
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-(color:--ring)"
       >
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="min-w-0 truncate mono-inline font-medium">

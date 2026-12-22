@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Problem } from '@umcp/contracts';
-import { problemText } from './problems-banner.tsx';
+import { problemText } from './problem-text.ts';
 
 const problem = (code: Problem['code'], message: string): Problem => ({
   code,
