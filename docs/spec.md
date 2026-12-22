@@ -234,6 +234,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
   - à la racine, `test:unit` et `test:integration` lancent `bun run --filter '*' <script>` ;
   - `test:e2e` = `bun run build && bun run --filter @umcp/e2e test`. Le paquet lit `UMCP_BIN`, ce qui permet de tester un binaire déjà construit. Il couvre le smoke test (`/health`, `umcp modules fs`, un appel MCP, l'index de `/ui/` avec sa feuille Tailwind) dans le mode de repli en groupe de process, et le téléchargement de node et uv par les runtimes gérés pour l'archive de la machine (section 8.4), qui demande le réseau ;
   - `test:e2e:cgroup` est à part, parce qu'il passe par `sudo systemd-run -p Delegate=yes` ;
+  - `test:e2e:ram` est à part : il lit le PSS du MainPID, et le PSS partage les pages communes entre les process qui les mappent. D'autres binaires `umcp` lancés à côté feraient baisser la mesure, donc son job tourne seul ;
   - `test:e2e:oom` est à part aussi : il demande au manager `systemd --user` une unit transitoire avec `Restart=on-failure`, baisse le plafond de la feuille `gateway` par `UMCP_GATEWAY_MEMORY_MAX`, pousse le Gateway au-delà, et constate l'OOM, la relance et l'absence d'OOM dans les sous-cgroups des serveurs (section 9.11) ;
   - `test:e2e:watchdog` est à part pour la même raison : il demande une unit transitoire `systemd --user` avec `WatchdogSec`, fige le Gateway par `SIGSTOP` et attend la relance par `SIGABRT` (section 14.2) ;
   - `test` lance le smoke test de `src`, rien de ce qui touche au manager `systemd` de l'utilisateur.

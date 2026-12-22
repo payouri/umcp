@@ -19,8 +19,8 @@ import {
   SESSION_REVISION,
   serversWithEvent,
   startBinary,
-} from './harness.ts';
-import { umcpBin } from './umcp-bin.ts';
+} from '../src/harness.ts';
+import { umcpBin } from '../src/umcp-bin.ts';
 
 // Regression guard for the RAM ceiling of spec sections 9.9 and 16.3, on the
 // compiled binary and the example Config: PSS at start, five MCP clients and
