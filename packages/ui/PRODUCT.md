@@ -27,7 +27,7 @@ Un seul binaire local, sans dépendance externe, qui écoute sur `127.0.0.1` der
 - Servie par le Gateway lui-même, sous `/ui/`, sur `localhost` (port 7337 en installation, 7338 en dev). Pas d'exposition sur Internet.
 - Usage court et ponctuel, souvent pendant qu'une Session Claude Code attend ou vient d'échouer sur un tool.
 - L'état se rafraîchit toutes les 2 secondes : un serveur peut changer d'état sous les yeux de l'utilisateur.
-- Écrans : Serveurs (liste et détail d'un serveur, Profils), Secrets, Jetons, Sauvegarde, plus un tableau de bord, un bandeau des Problèmes et un panneau des mises à jour.
+- Écrans : Serveurs (liste et détail d'un serveur, Profils), Secrets, Jetons, Sauvegarde, Réglages, plus un tableau de bord, un bandeau des Problèmes et un panneau des mises à jour.
 - Les valeurs techniques sont omniprésentes : noms d'entrées, Noms exposés, commandes, variables d'env, versions de paquets, chemins.
 
 ## Capabilities and Constraints

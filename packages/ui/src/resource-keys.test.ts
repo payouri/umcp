@@ -20,11 +20,11 @@ test('a key is equal for the same subject and differs across kinds', () => {
 
 test('a label no action sets does not compile, and a plain string is no key', () => {
   const run = (resource: Resource<SettingsLabel>) => {
-    resource.working('log-level');
+    resource.working('save');
     // @ts-expect-error a typo in a label silences the indicator
-    resource.working('log-levl');
+    resource.working('sav');
     // @ts-expect-error `run` takes the same labels as `working`
-    void resource.run(async () => undefined, { label: 'log-levl' });
+    void resource.run(async () => undefined, { label: 'sav' });
   };
   // @ts-expect-error a key comes from resource-keys.ts
   const typed: ResourceKey = 'login';

@@ -27,6 +27,7 @@ test.each([
   ['/secrets', 'Secrets'],
   ['/tokens', 'Jetons'],
   ['/backup', 'Sauvegarde'],
+  ['/settings', 'Réglages'],
 ])('%s keeps the tab %s active, and only that one', (path, label) => {
   expect(current(path)).toEqual([label]);
   cleanup();

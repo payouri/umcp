@@ -10,6 +10,7 @@ import { LeaveGuardProvider } from './leave-guard.tsx';
 import { Login } from './login.tsx';
 import { OrphanOffer } from './orphan-offer.tsx';
 import { SecretsPage } from './secrets-page.tsx';
+import { SettingsPage } from './settings-page.tsx';
 import { clearToken, readToken, saveToken } from './token-store.ts';
 import { TokensPage } from './tokens-page.tsx';
 
@@ -103,6 +104,9 @@ export function App({
               </Route>
               <Route path="/backup">
                 <BackupPage client={client} onLogout={signOut} />
+              </Route>
+              <Route path="/settings">
+                <SettingsPage client={client} onLogout={signOut} />
               </Route>
               <Route path="/tokens">
                 <TokensPage client={client} onLogout={signOut} />

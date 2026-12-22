@@ -2,82 +2,41 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ApiError,
   type Client,
-  DEFAULT_IDLE_TIMEOUT,
-  IDLE_NEVER,
-  LogLevelSchema,
   SERVER_NAME_PATTERN,
-  type Settings,
-  SettingsSchema,
   type TokenCreated,
   type TokenInfo,
 } from '@umcp/contracts';
-import { Copy } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
-import { toast } from 'sonner';
 import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
 import {
-  openapiQueryOptions,
-  settingsQueryOptions,
   tokensQueryOptions,
   useCreateToken,
   useRevokeToken,
-  useSetOpenapi,
-  useSetSettings,
 } from './admin-queries.ts';
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
-import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
-import { Switch } from './components/ui/switch.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { CopyButton } from './copy-button.tsx';
 import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
-import {
-  settingsResource,
-  tokenCreateResource,
-  tokenResource,
-} from './resource-keys.ts';
+import { tokenCreateResource, tokenResource } from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
 
 const NEVER_USED = 'pas encore utilisé depuis le démarrage';
 
-const OPENAPI_PATH = '/api/openapi.json';
+/**
+ * The command that plugs Claude Code into the Gateway. The Jeton stays a
+ * `${UMCP_TOKEN}` reference: its value would end up in plain text in
+ * `~/.claude.json` (docs/branchement.md, section 2).
+ */
+const connectCommand = (origin: string) =>
+  `claude mcp add --transport http --scope user umcp ${origin}/mcp \\\n  --header 'Authorization: Bearer \${UMCP_TOKEN}'`;
 
-function CopyButton({
-  text,
-  label,
-  done,
-}: {
-  text: string;
-  label: string;
-  done: string;
-}) {
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(done);
-    } catch {
-      toast.error('Impossible de copier.');
-    }
-  };
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={label}
-      onClick={() => void copy()}
-    >
-      <Copy aria-hidden />
-      Copier
-    </Button>
-  );
-}
-
-/** The value of a new Jeton: here once, and gone when it is dismissed. */
+/** The value of a new Jeton and how to plug it in: here once, and gone when it is dismissed. */
 function CreatedToken({
   token,
   onDismiss,
@@ -85,23 +44,59 @@ function CreatedToken({
   token: TokenCreated;
   onDismiss: () => void;
 }) {
+  const command = connectCommand(window.location.origin);
   return (
-    <Alert as="output" variant="success" className="flex flex-col gap-2">
+    <Alert as="output" variant="success" className="flex flex-col gap-4">
       <p className="font-medium">
         Jeton {token.name} créé. Copiez-le maintenant : il ne sera plus affiché.
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <code
-          data-testid="created-token"
-          className="min-w-0 flex-1 rounded-(--radius) border bg-(color:--background) px-3 py-1.5 mono-inline break-all text-(color:--foreground)"
-        >
-          {token.value}
-        </code>
-        <CopyButton
-          text={token.value}
-          label={`Copier le Jeton ${token.name}`}
-          done={`Valeur du Jeton ${token.name} copiée.`}
-        />
+      <ol className="flex flex-col gap-4">
+        <li className="flex flex-col gap-2">
+          <p>
+            <span className="font-medium">1.</span> Mettez cette valeur dans{' '}
+            <code>UMCP_TOKEN</code>, dans l'environnement de l'Agent : la clé{' '}
+            <code>env</code> de <code>~/.claude/settings.json</code> pour Claude
+            Code.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code
+              data-testid="created-token"
+              className="min-w-0 flex-1 rounded-(--radius) border bg-(color:--background) px-3 py-1.5 mono-inline break-all text-(color:--foreground)"
+            >
+              {token.value}
+            </code>
+            <CopyButton
+              text={token.value}
+              label={`Copier le Jeton ${token.name}`}
+              done={`Valeur du Jeton ${token.name} copiée.`}
+            />
+          </div>
+        </li>
+        <li className="flex flex-col gap-2">
+          <p>
+            <span className="font-medium">2.</span> Lancez cette commande. Elle
+            lit le Jeton dans <code>UMCP_TOKEN</code> et ne l'écrit pas dans{' '}
+            <code>~/.claude.json</code>.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code
+              data-testid="connect-command"
+              className="min-w-0 flex-1 rounded-(--radius) border bg-(color:--background) px-3 py-1.5 mono-inline break-all whitespace-pre-wrap text-(color:--foreground)"
+            >
+              {command}
+            </code>
+            <CopyButton
+              text={command}
+              label="Copier la commande"
+              done="Commande copiée."
+            />
+          </div>
+          <p className="text-sm">
+            Pour viser un Profil, voir <code>docs/branchement.md</code>.
+          </p>
+        </li>
+      </ol>
+      <div>
         <Button size="sm" variant="outline" onClick={onDismiss}>
           J'ai copié le Jeton
         </Button>
@@ -195,90 +190,62 @@ function NewTokenForm({
   );
 }
 
-/**
- * One Jeton is one resource: its revocation blocks this row alone. The Jeton
- * the UI uses is revoked through the confirmation dialog instead.
- */
 function TokenRow({
-  client,
   token,
   own,
-  onAskOwn,
-  onRevoked,
+  onAskRevoke,
 }: {
-  client: Client;
   token: TokenInfo;
   own: boolean;
-  onAskOwn: (token: TokenInfo) => void;
-  onRevoked: (name: string) => void;
+  onAskRevoke: (token: TokenInfo) => void;
 }) {
-  const revoke = useRevokeToken(client);
-  const resource = useResource(tokenResource(token.name));
-  const [failed, setFailed] = useState(false);
-
-  const revokeNow = () => {
-    setFailed(false);
-    void resource.run(() => revoke.mutateAsync(token.name), {
-      label: 'revoke',
-      onSuccess: () => onRevoked(token.name),
-      onError: () => setFailed(true),
-    });
-  };
-
   return (
-    <ResourceScope resource={resource}>
-      <li className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) md:flex-row md:items-center md:gap-6">
-        <div className="flex min-w-0 items-center gap-3 md:w-64">
-          <h3 className="truncate mono-inline font-medium">{token.name}</h3>
-          {own && <Badge>Utilisé par cette UI</Badge>}
+    <li className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) md:flex-row md:items-center md:gap-6">
+      <div className="flex min-w-0 items-center gap-3 md:w-64">
+        <h3 className="truncate mono-inline font-medium">{token.name}</h3>
+        {own && <Badge>Utilisé par cette UI</Badge>}
+      </div>
+      <dl className="grid flex-1 gap-3 text-sm md:grid-cols-2">
+        <div className="flex flex-col">
+          <dt className="text-xs text-(color:--muted-foreground)">Créé</dt>
+          <dd>{formatDate(token.created_at)}</dd>
         </div>
-        <dl className="grid flex-1 gap-3 text-sm md:grid-cols-2">
-          <div className="flex flex-col">
-            <dt className="text-xs text-(color:--muted-foreground)">Créé</dt>
-            <dd>{formatDate(token.created_at)}</dd>
-          </div>
-          <div className="flex flex-col">
-            <dt className="text-xs text-(color:--muted-foreground)">
-              Dernière utilisation
-            </dt>
-            <dd>
-              {token.last_used_at === null
-                ? NEVER_USED
-                : formatDate(token.last_used_at)}
-            </dd>
-          </div>
-        </dl>
-        <Button
-          variant="outline"
-          size="sm"
-          working={resource.working('revoke')}
-          aria-label={`Révoquer ${token.name}`}
-          onClick={() => (own ? onAskOwn(token) : revokeNow())}
-        >
-          Révoquer
-        </Button>
-        {failed && (
-          <Alert variant="destructive" role="alert" className="md:basis-full">
-            Impossible de révoquer {token.name}.
-          </Alert>
-        )}
-      </li>
-    </ResourceScope>
+        <div className="flex flex-col">
+          <dt className="text-xs text-(color:--muted-foreground)">
+            Dernière utilisation
+          </dt>
+          <dd>{lastUsed(token)}</dd>
+        </div>
+      </dl>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`Révoquer ${token.name}`}
+        onClick={() => onAskRevoke(token)}
+      >
+        Révoquer
+      </Button>
+    </li>
   );
 }
 
+const lastUsed = (token: TokenInfo) =>
+  token.last_used_at === null ? NEVER_USED : formatDate(token.last_used_at);
+
 /**
- * The Jeton the UI itself uses: revoking it ends this session, so it is
- * confirmed. Until the request ends, the dialog cannot be closed.
+ * Revoking a Jeton is final and cuts the Sessions that use it, so every
+ * revocation is confirmed. Until the request ends, the dialog cannot be closed.
  */
-function RevokeOwnDialog({
+function RevokeDialog({
   client,
   token,
+  own,
   onRevoked,
   onClose,
 }: {
   client: Client;
   token: TokenInfo;
+  own: boolean;
   onRevoked: (name: string) => void;
   onClose: () => void;
 }) {
@@ -289,226 +256,27 @@ function RevokeOwnDialog({
     <ConfirmDialog
       resourceKey={tokenResource(name)}
       title={`Révoquer le Jeton ${name} ?`}
-      description="C'est le Jeton que cette UI utilise. Une fois révoqué, le Gateway la refusera et vous reviendrez à la page de connexion."
-      confirmLabel="Révoquer quand même"
+      description={
+        <div className="flex flex-col gap-2">
+          <p>Dernière utilisation : {lastUsed(token)}.</p>
+          <p>
+            Les Sessions qui l'utilisent perdront l'accès. La révocation est
+            définitive.
+          </p>
+          {own && (
+            <p>
+              C'est le Jeton que cette UI utilise. Une fois révoqué, le Gateway
+              la refusera et vous reviendrez à la page de connexion.
+            </p>
+          )}
+        </div>
+      }
+      confirmLabel="Révoquer"
       failureText={`Impossible de révoquer ${name}.`}
       task={() => revoke.mutateAsync(name)}
       onDone={() => onRevoked(name)}
       onClose={onClose}
     />
-  );
-}
-
-const LOG_LEVEL_DEFAULT = 'info';
-
-/**
- * The three global settings are one resource: they write through the same
- * route, so an action on one blocks the other two.
- */
-
-function OpenapiPanel({ client, on }: { client: Client; on: boolean }) {
-  const set = useSetOpenapi(client);
-  const resource = useResource(settingsResource);
-  const [failed, setFailed] = useState(false);
-  const url = `${window.location.origin}${OPENAPI_PATH}`;
-
-  const toggle = (enabled: boolean) => {
-    setFailed(false);
-    void resource.run(() => set.mutateAsync(enabled), {
-      label: 'openapi',
-      onError: () => setFailed(true),
-    });
-  };
-
-  return (
-    <ResourceScope resource={resource}>
-      <section
-        aria-labelledby="openapi-title"
-        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
-      >
-        <div className="flex items-center gap-3">
-          <Switch
-            id="openapi-switch"
-            working={resource.working('openapi')}
-            checked={on}
-            aria-labelledby="openapi-title"
-            onCheckedChange={toggle}
-          />
-          <h2 id="openapi-title" className="text-base font-semibold">
-            Document OpenAPI
-          </h2>
-        </div>
-        <p className="text-sm text-(color:--muted-foreground)">
-          Le Gateway sert le document de son API d'admin quand le réglage{' '}
-          <code>openapi</code> est actif. Il se lit avec un Jeton.
-        </p>
-        {on && (
-          <div className="flex flex-wrap items-center gap-2">
-            <code
-              data-testid="openapi-url"
-              className="min-w-0 flex-1 rounded-(--radius) border bg-(color:--background) px-3 py-1.5 mono-inline break-all"
-            >
-              {url}
-            </code>
-            <CopyButton
-              text={url}
-              label="Copier l'URL du document"
-              done="URL du document OpenAPI copiée."
-            />
-          </div>
-        )}
-        {failed && (
-          <Alert variant="destructive" role="alert">
-            Impossible de changer le réglage openapi.
-          </Alert>
-        )}
-      </section>
-    </ResourceScope>
-  );
-}
-
-function GlobalSettingsForm({
-  client,
-  settings,
-}: {
-  client: Client;
-  settings: Settings;
-}) {
-  const set = useSetSettings(client);
-  const resource = useResource(settingsResource);
-  const [draft, setDraft] = useState<string>();
-  const [failed, setFailed] = useState(false);
-  const idle = settings.idleTimeout ?? DEFAULT_IDLE_TIMEOUT;
-  const shown = draft ?? idle;
-  const parsed = SettingsSchema.shape.idleTimeout.safeParse(shown.trim());
-  const invalid = draft !== undefined && !parsed.success;
-
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    if (!parsed.success || parsed.data === undefined) return;
-    const idleTimeout = parsed.data;
-    void resource.run(() => set.mutateAsync({ idleTimeout }), {
-      label: 'idle-timeout',
-      onStart: () => setFailed(false),
-      onSuccess: () => {
-        setDraft(undefined);
-        toast.success("Délai d'inactivité enregistré.");
-      },
-      onError: () => setFailed(true),
-    });
-  };
-
-  const changeLevel = (value: string) => {
-    const level = LogLevelSchema.safeParse(value);
-    if (!level.success) return;
-    void resource.run(() => set.mutateAsync({ logLevel: level.data }), {
-      label: 'log-level',
-      onStart: () => setFailed(false),
-      onSuccess: () => toast.success('Niveau de journal enregistré.'),
-      onError: () => setFailed(true),
-    });
-  };
-
-  return (
-    <ResourceScope resource={resource}>
-      <section
-        aria-labelledby="global-settings-title"
-        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
-      >
-        <h2 id="global-settings-title" className="text-base font-semibold">
-          Réglages globaux
-        </h2>
-        <form className="flex flex-col gap-1.5" onSubmit={save}>
-          <Label htmlFor="idle-timeout">Délai d'inactivité</Label>
-          <div className="flex items-center gap-2">
-            <Input
-              id="idle-timeout"
-              className="mono-inline"
-              value={shown}
-              {...errorProps(
-                'idle-timeout-error',
-                invalid,
-                'idle-timeout-help',
-              )}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <Button
-              type="submit"
-              working={resource.working('idle-timeout')}
-              disabled={draft === undefined || invalid}
-            >
-              Enregistrer
-            </Button>
-          </div>
-          <p
-            id="idle-timeout-help"
-            className="text-sm text-(color:--muted-foreground)"
-          >
-            Une durée comme <code>10m</code> ou <code>{IDLE_NEVER}</code> pour
-            garder les serveurs lancés. Une entrée qui fixe le sien le garde.
-          </p>
-          {invalid && (
-            <p
-              id="idle-timeout-error"
-              role="alert"
-              className="text-sm text-(color:--destructive)"
-            >
-              Ni une durée ni «&nbsp;{IDLE_NEVER}&nbsp;».
-            </p>
-          )}
-        </form>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="log-level">Niveau de journal</Label>
-          <Select
-            id="log-level"
-            working={resource.working('log-level')}
-            value={settings.logLevel ?? LOG_LEVEL_DEFAULT}
-            onValueChange={changeLevel}
-          >
-            {LogLevelSchema.options.map((level) => (
-              <SelectItem key={level} value={level}>
-                {level}
-              </SelectItem>
-            ))}
-          </Select>
-        </div>
-        {failed && (
-          <Alert variant="destructive" role="alert">
-            Impossible de changer les réglages.
-          </Alert>
-        )}
-      </section>
-    </ResourceScope>
-  );
-}
-
-/**
- * The global settings. Until the page has loaded, no value shows: a default is
- * never read as loaded. The page's spinner stands for them meanwhile.
- */
-function GlobalSettings({ client, busy }: { client: Client; busy: boolean }) {
-  const openapi = useQuery(openapiQueryOptions(client));
-  const settings = useQuery(settingsQueryOptions(client));
-
-  return (
-    <div aria-busy={busy} className="flex flex-col gap-3">
-      {!busy && openapi.isError && (
-        <Alert variant="destructive" role="alert">
-          Impossible de lire l’état du document OpenAPI.
-        </Alert>
-      )}
-      {!busy && settings.isError && (
-        <Alert variant="destructive" role="alert">
-          Impossible de lire les réglages.
-        </Alert>
-      )}
-      {!busy && openapi.data !== undefined && (
-        <OpenapiPanel client={client} on={openapi.data} />
-      )}
-      {!busy && settings.data !== undefined && (
-        <GlobalSettingsForm client={client} settings={settings.data} />
-      )}
-    </div>
   );
 }
 
@@ -520,14 +288,9 @@ export function TokensPage({
   onLogout: () => void;
 }) {
   const tokens = useQuery(tokensQueryOptions(client));
-  const openapi = useQuery(openapiQueryOptions(client));
-  const settings = useQuery(settingsQueryOptions(client));
-  // One spinner for the page: the list and the settings show together.
-  const load = useInitialLoad(
-    tokens.isPending || openapi.isPending || settings.isPending,
-  );
+  const load = useInitialLoad(tokens.isPending);
   const whoami = useQuery(whoamiQueryOptions(client));
-  const [revokingOwn, setRevokingOwn] = useState<TokenInfo>();
+  const [revoking, setRevoking] = useState<TokenInfo>();
   const [created, setCreated] = useState<TokenCreated>();
   const ownName = whoami.data?.name;
 
@@ -568,23 +331,21 @@ export function TokensPage({
           {(load.busy ? undefined : tokens.data)?.map((token) => (
             <TokenRow
               key={token.name}
-              client={client}
               token={token}
               own={token.name === ownName}
-              onAskOwn={setRevokingOwn}
-              onRevoked={forgetCreated}
+              onAskRevoke={setRevoking}
             />
           ))}
         </ul>
       </section>
-      <GlobalSettings client={client} busy={load.busy} />
-      {revokingOwn !== undefined && (
-        <RevokeOwnDialog
-          key={revokingOwn.name}
+      {revoking !== undefined && (
+        <RevokeDialog
+          key={revoking.name}
           client={client}
-          token={revokingOwn}
+          token={revoking}
+          own={revoking.name === ownName}
           onRevoked={forgetCreated}
-          onClose={() => setRevokingOwn(undefined)}
+          onClose={() => setRevoking(undefined)}
         />
       )}
     </Shell>

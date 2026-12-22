@@ -1097,7 +1097,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 
 ### 11.3 Écrans
 
-L'UI est en français. Les états s'affichent par leur terme français (section 9.7). Cinq sections et un bandeau global des Problèmes :
+L'UI est en français. Les états s'affichent par leur terme français (section 9.7). Six sections et un bandeau global des Problèmes :
 
 - **Serveurs**, l'écran d'accueil.
   - **Liste** : pour chaque Serveur agrégé, l'état, la RAM, le nombre de tools, les appels en cours, le compteur de crashs, la pastille d'un Problème et « dernière erreur il y a … ». Actions par ligne : l'interrupteur activer/désactiver, Relancer, Arrêter.
@@ -1111,8 +1111,9 @@ L'UI est en français. Les états s'affichent par leur terme français (section 
   - **Mode d'un serveur** : en tête de ses tools, chaque serveur a un mode, « Tout sauf les masqués » (le Masque) ou « Seulement ceux choisis » (la Sélection), et une phrase dit ce que deviennent dans chacun les tools qu'il ajoutera plus tard. Changer de mode ne change pas les tools visibles : passer en Sélection retient les tools visibles et retire les lignes de `hide` du serveur ; revenir au Masque masque les tools que la Sélection ne retenait pas, à la place des lignes de `hide` qu'elle ignorait. Le changement de mode compte pour un changement dans le brouillon, plus un par tool dont la visibilité diffère ensuite du Profil enregistré. Sans Instantané, le mode ne se change pas : la page ne saurait pas quels tools garder. En Sélection, les interrupteurs, les cases de groupe et les actions en masse (Retenir, Écarter) écrivent `only`, jamais `hide`, et le filtre dit Retenus et Hors Sélection. Les noms retenus qu'aucun Instantané du serveur ne liste restent listés à part, « Retenus sans tool », pour être retirés. L'enregistrement réécrit telles quelles les lignes de `hide` d'un serveur en Sélection que le Profil tenait déjà (Problème `profile_hide_and_only`) et n'en écrit jamais de nouvelle.
   - **Brouillon.** Tout ce que la page change (membres, Masque, Sélection, instructions) s'accumule dans un brouillon local. Une barre collée en bas de page dit combien de changements il porte et offre Annuler (retour au Profil enregistré) et Enregistrer, un seul `PUT /api/profiles/:name` qui envoie le Profil entier avec l'`ETag` lu à l'ouverture. Sur un 412, la barre dit que le Profil a changé ailleurs, garde le brouillon et propose de relire le Profil, ce qui l'abandonne. Tant que le brouillon existe, quitter la page (lien de l'app, Précédent ou Suivant, fermeture ou rechargement de l'onglet) demande confirmation.
 - **Secrets** : la liste (nom, dates, entrées qui le référencent, état), l'écriture d'une valeur, la suppression avec confirmation.
-- **Jetons** : la liste avec la date de dernière utilisation, la création (valeur affichée une fois), la révocation. Révoquer le Jeton que l'UI utilise elle-même demande une confirmation explicite. Cet écran porte aussi l'interrupteur `openapi` et l'URL du document.
+- **Jetons** : la liste avec la date de dernière utilisation, la création, la révocation. Toute révocation demande une confirmation, qui nomme le Jeton, donne sa dernière utilisation et dit que les Sessions qui l'utilisent perdront l'accès ; pour le Jeton que l'UI utilise elle-même, elle ajoute que l'UI reviendra à la page de connexion. Une fois créé, la valeur du Jeton s'affiche une seule fois, en deux étapes : la valeur à mettre dans `UMCP_TOKEN`, puis la commande `claude mcp add` qui référence `${UMCP_TOKEN}` (jamais la valeur, section 14.5) et vise `/mcp` à l'origine de la page.
 - **Sauvegarde** : export et restauration (section 10.6).
+- **Réglages** : les réglages globaux dans un seul formulaire, le document OpenAPI (case à cocher, avec l'URL du document quand le Gateway le sert), le délai de repos et le niveau de journal. Un seul bouton Enregistrer, actif tant qu'un champ diffère de la valeur lue et que le délai est valide, qui n'envoie que les champs changés ; un échec nomme le réglage qui n'a pas été enregistré.
 
 Préchauffer et Arrêter tout n'ont pas de bouton.
 
@@ -1162,7 +1163,7 @@ Carte des ressources, c'est-à-dire les contrôles qui se bloquent ensemble. Un 
 | Les Profils | toute la section et la page `/profiles/<nom>` : création, membres, tools, instructions, enregistrement du brouillon, suppression, Profil par défaut et Switch « Actif » compris |
 | Un Secret | ses boutons, son formulaire de remplacement et son dialogue de suppression |
 | Un Jeton | sa révocation et son dialogue de confirmation |
-| Les réglages globaux | OpenAPI, délai de repos et niveau de journal |
+| Les réglages globaux | l'enregistrement du formulaire Réglages, qui bloque tout le formulaire |
 | Les mises à jour | « Vérifier » bloque tous les « Accepter » ; chaque « Accepter » ne bloque que sa ligne |
 
 - **Cycle.** Au départ, la ressource est bloquée : les clics sont ignorés et les contrôles portent `aria-disabled`, sans changement visuel. Après le délai, ils prennent `data-pending` (style désactivé, spinner `Loader2` sur le bouton qui travaille). L'action se termine quand les requêtes qu'elle invalide ont été relues. Si l'indicateur s'est affiché, il reste au moins la durée minimale. Le résultat (toast, erreur, fermeture) et le déblocage sont publiés ensemble. Une erreur suit le même cycle qu'un succès.

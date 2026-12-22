@@ -7,6 +7,7 @@ const ITEMS = [
   { href: '/secrets', label: 'Secrets', prefixes: [] },
   { href: '/tokens', label: 'Jetons', prefixes: [] },
   { href: '/backup', label: 'Sauvegarde', prefixes: [] },
+  { href: '/settings', label: 'Réglages', prefixes: [] },
 ] as const;
 
 const within = (location: string, base: string) =>

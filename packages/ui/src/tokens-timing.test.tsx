@@ -9,7 +9,6 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { createClient, createTokenRoute } from '@umcp/contracts';
 import { Router } from 'wouter';
 import { createFakeClock } from '../test/clock.ts';
 import {
@@ -43,24 +42,20 @@ const holding = (inner: typeof fetch, matches: (request: Request) => boolean) =>
 const isTokens = (request: Request) =>
   new URL(request.url).pathname === '/api/tokens';
 
-async function openTokens(fetchImpl: typeof fetch, clock = createFakeClock()) {
+async function openTokens(
+  fetchImpl: typeof fetch,
+  clock = createFakeClock(),
+  screenName = 'Jetons',
+) {
   localStorage.setItem('umcp.token', TOKEN);
   render(
     <Router base="/ui">
       <App fetch={fetchImpl} clock={clock} />
     </Router>,
   );
-  fireEvent.click(await screen.findByRole('link', { name: 'Jetons' }));
+  fireEvent.click(await screen.findByRole('link', { name: screenName }));
   return clock;
 }
-
-const tokenRow = (name: string) => {
-  const row = screen
-    .getByRole('heading', { name })
-    .closest('li') as HTMLElement | null;
-  if (row === null) throw new Error(`no row for ${name}`);
-  return within(row);
-};
 
 test('the first load of the Jetons list is busy from the start, shows a spinner after the delay and no placeholder text', async () => {
   gateway = await startGateway({});
@@ -84,68 +79,35 @@ test('the first load of the Jetons list is busy from the start, shows a spinner 
   await screen.findByRole('heading', { name: TOKEN_NAME });
 });
 
-test('the first load of the page shows one spinner for the Jetons and the global settings', async () => {
+test('the first load of the settings page shows one spinner for the whole form', async () => {
   gateway = await startGateway({});
   const gate = holding(
     gateway.fetch,
     (request) =>
       request.method === 'GET' &&
-      ['/api/tokens', '/api/settings'].includes(new URL(request.url).pathname),
+      ['/api/settings'].includes(new URL(request.url).pathname),
   );
-  const clock = await openTokens(gate.fetch);
-  await screen.findByRole('region', { name: 'Jetons' });
+  const clock = await openTokens(gate.fetch, createFakeClock(), 'Réglages');
+  await screen.findByRole('region', { name: 'Réglages' });
 
+  expect(screen.queryByLabelText("Délai d'inactivité")).toBeNull();
+  expect(screen.queryByLabelText('Niveau de journal')).toBeNull();
+  expect(
+    screen.queryByRole('checkbox', { name: 'Document OpenAPI' }),
+  ).toBeNull();
   act(() => clock.advance(clock.delay));
   expect(spinners().length).toBe(1);
 
   gate.release();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(screen.queryByLabelText("Délai d'inactivité")).toBeNull();
   act(() => clock.advance(clock.minDuration));
-  await screen.findByRole('heading', { name: TOKEN_NAME });
   await screen.findByLabelText("Délai d'inactivité");
+  expect(screen.getByDisplayValue('10m')).toBeDefined();
   expect(spinners().length).toBe(0);
 });
 
-test('revoking one Jeton blocks its own row only', async () => {
-  gateway = await startGateway({});
-  await createClient({ token: TOKEN, fetch: gateway.fetch }).call(
-    createTokenRoute,
-    { body: { name: 'agent-ci' } },
-  );
-  const gate = holding(
-    gateway.fetch,
-    (request) =>
-      request.method === 'DELETE' &&
-      new URL(request.url).pathname === '/api/tokens/agent-ci',
-  );
-  await openTokens(gate.fetch);
-  await screen.findByRole('heading', { name: 'agent-ci' });
-
-  fireEvent.click(
-    tokenRow('agent-ci').getByRole('button', { name: 'Révoquer agent-ci' }),
-  );
-  await waitFor(() =>
-    expect(
-      tokenRow('agent-ci')
-        .getByRole('button', { name: 'Révoquer agent-ci' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true'),
-  );
-  expect(
-    tokenRow(TOKEN_NAME)
-      .getByRole('button', { name: `Révoquer ${TOKEN_NAME}` })
-      .hasAttribute('aria-disabled'),
-  ).toBe(false);
-
-  gate.release();
-  await waitFor(() =>
-    expect(screen.queryAllByRole('heading', { name: 'agent-ci' }).length).toBe(
-      0,
-    ),
-  );
-});
-
-test('the confirmation of the Jeton the UI uses cannot be closed while its request runs', async () => {
+test('the revocation dialog cannot be closed while its request runs', async () => {
   gateway = await startGateway({});
   const gate = holding(
     gateway.fetch,
@@ -160,9 +122,7 @@ test('the confirmation of the Jeton the UI uses cannot be closed while its reque
     screen.getByRole('button', { name: `Révoquer ${TOKEN_NAME}` }),
   );
   const dialog = await screen.findByRole('dialog');
-  fireEvent.click(
-    within(dialog).getByRole('button', { name: 'Révoquer quand même' }),
-  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Révoquer' }));
   await waitFor(() =>
     expect(
       within(dialog)
@@ -214,32 +174,7 @@ test('copying the value of a new Jeton confirms with a toast', async () => {
   else Object.defineProperty(navigator, 'clipboard', original);
 });
 
-test('the global settings show no value before the Gateway answers, and the spinner only after the delay', async () => {
-  gateway = await startGateway({});
-  const gate = holding(
-    gateway.fetch,
-    (request) =>
-      request.method === 'GET' &&
-      new URL(request.url).pathname === '/api/settings',
-  );
-  const clock = await openTokens(gate.fetch);
-  await screen.findByRole('region', { name: 'Jetons' });
-
-  expect(screen.queryByLabelText("Délai d'inactivité")).toBeNull();
-  expect(screen.queryByLabelText('Niveau de journal')).toBeNull();
-  expect(screen.queryByRole('switch', { name: 'Document OpenAPI' })).toBeNull();
-  act(() => clock.advance(clock.delay));
-  expect(spinners().length).toBeGreaterThan(0);
-
-  gate.release();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(screen.queryByLabelText("Délai d'inactivité")).toBeNull();
-  act(() => clock.advance(clock.minDuration));
-  await screen.findByLabelText("Délai d'inactivité");
-  expect(screen.getByDisplayValue('10m')).toBeDefined();
-});
-
-test('a write to one global setting blocks the three of them until it is done, and the delay and the log level confirm with a toast', async () => {
+test('saving the settings blocks the whole form until it is done, and confirms with one toast', async () => {
   gateway = await startGateway({});
   const gate = holding(
     gateway.fetch,
@@ -247,61 +182,31 @@ test('a write to one global setting blocks the three of them until it is done, a
       request.method === 'PATCH' &&
       new URL(request.url).pathname === '/api/settings',
   );
-  await openTokens(gate.fetch);
-  const toggle = await screen.findByRole('switch', {
-    name: 'Document OpenAPI',
-  });
+  const clock = await openTokens(gate.fetch, createFakeClock(), 'Réglages');
+  const box = await screen.findByRole('checkbox', { name: 'Document OpenAPI' });
   const input = await screen.findByLabelText("Délai d'inactivité");
   const level = await screen.findByLabelText('Niveau de journal');
 
   fireEvent.change(input, { target: { value: 'never' } });
+  await chooseOption(level, 'warn');
   fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
-  await waitFor(() =>
-    expect(toggle.getAttribute('aria-disabled')).toBe('true'),
-  );
+  await waitFor(() => expect(box.getAttribute('aria-disabled')).toBe('true'));
   expect(input.getAttribute('aria-disabled')).toBe('true');
   expect(level.getAttribute('aria-disabled')).toBe('true');
   expect(input.hasAttribute('disabled')).toBe(false);
-  expect(level.hasAttribute('disabled')).toBe(false);
-
-  gate.release();
-  await screen.findByText("Délai d'inactivité enregistré.");
-  await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
-  expect(toggle.getAttribute('aria-disabled')).toBeNull();
-
-  await chooseOption(level, 'debug');
-  await screen.findByText('Niveau de journal enregistré.');
-});
-
-const spinnersIn = (element: Element) => spinners(element);
-
-test('changing the log level shows the indicator on the list alone, not on the OpenAPI switch nor on Enregistrer', async () => {
-  gateway = await startGateway({});
-  const gate = holding(
-    gateway.fetch,
-    (request) =>
-      request.method === 'PATCH' &&
-      new URL(request.url).pathname === '/api/settings',
-  );
-  const clock = await openTokens(gate.fetch);
-  const toggle = await screen.findByRole('switch', {
-    name: 'Document OpenAPI',
-  });
-  const level = await screen.findByLabelText('Niveau de journal');
-
-  await chooseOption(level, 'warn');
-  await waitFor(() =>
-    expect(gateway?.requests).toContain('PATCH /api/settings'),
-  );
   act(() => clock.advance(clock.delay));
-  expect(document.querySelector('[data-slot="select-bar"]')).not.toBeNull();
-  expect(toggle.hasAttribute('data-working')).toBe(false);
-  expect(spinners().length).toBe(0);
+  // The indicator is the button's, not the list's.
+  expect(document.querySelector('[data-slot="select-bar"]')).toBeNull();
+  expect(box.hasAttribute('data-working')).toBe(false);
 
   gate.release();
   act(() => clock.advance(clock.minDuration));
-  await screen.findByText('Niveau de journal enregistré.');
+  await screen.findByText('Réglages enregistrés.');
+  await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
+  expect(box.getAttribute('aria-disabled')).toBeNull();
 });
+
+const spinnersIn = (element: Element) => spinners(element);
 
 test('revoking the Jeton the UI uses shows the indicator in the dialog, not on the row behind it', async () => {
   gateway = await startGateway({});
@@ -321,9 +226,7 @@ test('revoking the Jeton the UI uses shows the indicator in the dialog, not on t
     screen.getByRole('button', { name: `Révoquer ${TOKEN_NAME}` }),
   );
   const dialog = await screen.findByRole('dialog');
-  fireEvent.click(
-    within(dialog).getByRole('button', { name: 'Révoquer quand même' }),
-  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Révoquer' }));
   await waitFor(() =>
     expect(gateway?.requests).toContain(`DELETE /api/tokens/${TOKEN_NAME}`),
   );

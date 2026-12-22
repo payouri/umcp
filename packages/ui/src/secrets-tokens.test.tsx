@@ -12,9 +12,11 @@ import {
   createClient,
   deleteServerRoute,
   getServerRoute,
+  getSettingsRoute,
   listSecretsRoute,
   listTokensRoute,
   putSecretRoute,
+  deleteTokenRoute,
 } from '@umcp/contracts';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
@@ -69,8 +71,20 @@ const api = () => {
   return createClient({ token: TOKEN, fetch: gateway.fetch });
 };
 
-async function openOn(screenName: 'Secrets' | 'Jetons') {
+/** `refuses` answers 500 to every request whose JSON body it matches. */
+async function openOn(
+  screenName: 'Secrets' | 'Jetons' | 'Réglages',
+  refuses: (body: string) => boolean = () => false,
+) {
   gateway = await startGateway(servers);
+  const { fetch: toGateway } = gateway;
+  const doFetch = Object.assign(
+    (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      typeof init?.body === 'string' && refuses(init.body)
+        ? Promise.resolve(new Response('{}', { status: 500 }))
+        : toGateway(input, init),
+    { preconnect: () => {} },
+  );
   await api().call(putSecretRoute, {
     params: { name: 'echo/KEY' },
     body: { value: 'echo-secret' },
@@ -82,7 +96,7 @@ async function openOn(screenName: 'Secrets' | 'Jetons') {
   localStorage.setItem('umcp.token', TOKEN);
   render(
     <Router base="/ui">
-      <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
+      <App fetch={doFetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
   fireEvent.click(await screen.findByRole('link', { name: screenName }));
@@ -297,7 +311,7 @@ test('a Jeton name the pattern rejects says why, starting with the first charact
   );
 });
 
-test('another Jeton is revoked at once', async () => {
+test('another Jeton is revoked once the dialog is confirmed, and not before', async () => {
   const started = await openOn('Jetons');
   await screen.findByRole('heading', { name: TOKEN_NAME });
   fireEvent.change(screen.getByLabelText('Nom du Jeton'), {
@@ -307,13 +321,60 @@ test('another Jeton is revoked at once', async () => {
   await screen.findByRole('heading', { name: 'agent-ci' });
 
   fireEvent.click(screen.getByRole('button', { name: 'Révoquer agent-ci' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(
+    within(dialog).getByRole('heading', {
+      name: 'Révoquer le Jeton agent-ci ?',
+    }),
+  ).toBeDefined();
+  expect(dialog.textContent).toContain(
+    'pas encore utilisé depuis le démarrage',
+  );
+  expect(dialog.textContent).toContain(
+    "Les Sessions qui l'utilisent perdront l'accès",
+  );
+  expect(dialog.textContent).toContain('définitive');
+  expect(dialog.textContent).not.toContain('page de connexion');
+  expect(started.requests).not.toContain('DELETE /api/tokens/agent-ci');
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+  await waitFor(() => expect(screen.queryAllByRole('dialog').length).toBe(0));
+  expect(started.requests).not.toContain('DELETE /api/tokens/agent-ci');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Révoquer agent-ci' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Révoquer',
+    }),
+  );
   await waitFor(() =>
     expect(screen.queryAllByRole('heading', { name: 'agent-ci' }).length).toBe(
       0,
     ),
   );
   expect(started.requests).toContain('DELETE /api/tokens/agent-ci');
-  expect(screen.queryAllByRole('dialog').length).toBe(0);
+  await waitFor(() => expect(screen.queryAllByRole('dialog').length).toBe(0));
+});
+
+test('a failed revocation shows in the dialog, which stays open', async () => {
+  const started = await openOn('Jetons');
+  await screen.findByRole('heading', { name: TOKEN_NAME });
+  fireEvent.change(screen.getByLabelText('Nom du Jeton'), {
+    target: { value: 'agent-ci' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Créer un Jeton' }));
+  await screen.findByRole('heading', { name: 'agent-ci' });
+  // Revoked behind the page's back: the Gateway now answers 404.
+  await api().call(deleteTokenRoute, { params: { name: 'agent-ci' } });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Révoquer agent-ci' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Révoquer' }));
+  expect((await within(dialog).findByRole('alert')).textContent).toContain(
+    'Impossible de révoquer agent-ci.',
+  );
+  expect(screen.queryAllByRole('dialog').length).toBe(1);
+  expect(started.requests).toContain('DELETE /api/tokens/agent-ci');
 });
 
 test('revoking the Jeton just created clears its value from the page', async () => {
@@ -326,6 +387,11 @@ test('revoking the Jeton just created clears its value from the page', async () 
   await screen.findByTestId('created-token');
 
   fireEvent.click(screen.getByRole('button', { name: 'Révoquer agent-ci' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Révoquer',
+    }),
+  );
   await waitFor(() =>
     expect(screen.queryAllByTestId('created-token').length).toBe(0),
   );
@@ -333,7 +399,7 @@ test('revoking the Jeton just created clears its value from the page', async () 
   expect(started.requests).toContain('DELETE /api/tokens/agent-ci');
 });
 
-test('revoking the Jeton the UI uses asks first, then sends the operator to the login page', async () => {
+test('revoking the Jeton the UI uses asks first, says the UI will lose its access, then sends the operator to the login page', async () => {
   const started = await openOn('Jetons');
   await screen.findByRole('heading', { name: TOKEN_NAME });
 
@@ -341,6 +407,7 @@ test('revoking the Jeton the UI uses asks first, then sends the operator to the 
     screen.getByRole('button', { name: `Révoquer ${TOKEN_NAME}` }),
   );
   const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent).toContain('page de connexion');
   expect(started.requests).not.toContain(`DELETE /api/tokens/${TOKEN_NAME}`);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
   await waitFor(() => expect(screen.queryAllByRole('dialog').length).toBe(0));
@@ -351,31 +418,68 @@ test('revoking the Jeton the UI uses asks first, then sends the operator to the 
   );
   fireEvent.click(
     within(await screen.findByRole('dialog')).getByRole('button', {
-      name: 'Révoquer quand même',
+      name: 'Révoquer',
     }),
   );
   expect(await screen.findByLabelText('Jeton')).toBeDefined();
   expect(started.requests).toContain(`DELETE /api/tokens/${TOKEN_NAME}`);
 });
 
-test('the openapi switch writes the setting and shows the URL of the document', async () => {
-  const started = await openOn('Jetons');
-  const toggle = await screen.findByRole('switch', {
+test('a new Jeton comes with the value to set in UMCP_TOKEN and the command that reads it', async () => {
+  await openOn('Jetons');
+  await screen.findByRole('heading', { name: TOKEN_NAME });
+  fireEvent.change(screen.getByLabelText('Nom du Jeton'), {
+    target: { value: 'agent-ci' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Créer un Jeton' }));
+
+  const value = (await screen.findByTestId('created-token')).textContent ?? '';
+  const command = screen.getByTestId('connect-command').textContent ?? '';
+  expect(command).toBe(
+    `claude mcp add --transport http --scope user umcp ${window.location.origin}/mcp \\\n  --header 'Authorization: Bearer \${UMCP_TOKEN}'`,
+  );
+  expect(command).not.toContain(value);
+  expect(
+    screen.getByRole('button', { name: 'Copier la commande' }),
+  ).toBeDefined();
+  expect(
+    screen.getByRole('button', { name: 'Copier le Jeton agent-ci' }),
+  ).toBeDefined();
+});
+
+test('the Jetons screen no longer carries the global settings', async () => {
+  await openOn('Jetons');
+  await screen.findByRole('heading', { name: TOKEN_NAME });
+  expect(screen.queryByLabelText("Délai d'inactivité")).toBeNull();
+  expect(screen.queryByLabelText('Niveau de journal')).toBeNull();
+  expect(screen.queryByLabelText('Document OpenAPI')).toBeNull();
+});
+
+test('the openapi box is saved with the one button, which then shows the URL of the document', async () => {
+  const started = await openOn('Réglages');
+  const box = await screen.findByRole('checkbox', {
     name: 'Document OpenAPI',
   });
-  await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false));
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  await waitFor(() => expect(box.getAttribute('aria-disabled')).toBeNull());
+  expect((box as HTMLInputElement).checked).toBe(false);
+  expect(save.hasAttribute('disabled')).toBe(true);
   expect(screen.queryAllByTestId('openapi-url').length).toBe(0);
 
   const timers = started.platform.pendingTimers;
-  fireEvent.click(toggle);
+  fireEvent.click(box);
+  // Checked but not saved: no URL yet, and nothing sent.
+  expect(screen.queryAllByTestId('openapi-url').length).toBe(0);
+  expect(started.requests).not.toContain('PATCH /api/settings');
+  expect(save.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(save);
   await waitFor(() =>
     expect(started.requests).toContain('PATCH /api/settings'),
   );
   expect((await screen.findByTestId('openapi-url')).textContent).toBe(
     'http://127.0.0.1:7337/api/openapi.json',
   );
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(true));
   // The Gateway serves the setting once the watcher reloads the file: a clock
   // moved before the file event lands would leave that reload pending.
   await waitFor(() =>
@@ -389,27 +493,58 @@ test('the openapi switch writes the setting and shows the URL of the document', 
   expect(served.status).toBe(200);
 }, 15_000);
 
-test('the global settings write idleTimeout and logLevel', async () => {
-  const started = await openOn('Jetons');
+test('saving sends the changed settings only, and the delay is checked before it can be saved', async () => {
+  const started = await openOn('Réglages');
   const input = await screen.findByLabelText("Délai d'inactivité");
-  await waitFor(() => expect(input.hasAttribute('disabled')).toBe(false));
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
   expect((input as HTMLInputElement).value).toBe('10m');
+  expect(save.hasAttribute('disabled')).toBe(true);
 
   fireEvent.change(input, { target: { value: 'soon' } });
   expect(await screen.findByText(/Ni une durée/)).toBeDefined();
+  expect(save.hasAttribute('disabled')).toBe(true);
   fireEvent.change(input, { target: { value: 'never' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  fireEvent.click(save);
   await waitFor(() =>
-    expect(started.requests).toContain('PATCH /api/settings'),
+    expect(started.requests.filter((r) => r === 'PATCH /api/settings')).toEqual(
+      ['PATCH /api/settings'],
+    ),
   );
-  await waitFor(() => expect((input as HTMLInputElement).value).toBe('never'));
+  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(true));
 
   const level = await screen.findByLabelText('Niveau de journal');
   await chooseOption(level, 'debug');
   await waitFor(() => expect(level.textContent).toBe('debug'));
   expect(
     started.requests.filter((r) => r === 'PATCH /api/settings').length,
-  ).toBe(2);
+  ).toBe(1);
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(
+      started.requests.filter((r) => r === 'PATCH /api/settings').length,
+    ).toBe(2),
+  );
+}, 15_000);
+
+test('a setting that does not go through is named, and the others are saved', async () => {
+  await openOn('Réglages', (body) => body.includes('logLevel'));
+  const input = await screen.findByLabelText("Délai d'inactivité");
+  const level = screen.getByLabelText('Niveau de journal');
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
+
+  fireEvent.change(input, { target: { value: 'never' } });
+  await chooseOption(level, 'debug');
+  fireEvent.click(save);
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    "Le réglage « Niveau de journal » n'a pas été enregistré.",
+  );
+  const settings = await api().call(getSettingsRoute);
+  expect(settings.idleTimeout).toBe('never');
+  expect(settings.logLevel).not.toBe('debug');
+  expect(level.textContent).toBe('debug');
+  expect(save.hasAttribute('disabled')).toBe(false);
 }, 15_000);
 
 test('the global Problems banner shows on the Secrets screen, and a Secret Problem leads to its row', async () => {

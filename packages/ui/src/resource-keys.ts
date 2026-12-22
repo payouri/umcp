@@ -23,8 +23,8 @@ const key = <L extends string = never>(value: string) =>
 export type ConfirmLabel = 'confirm';
 
 export type SecretLabel = 'create' | 'replace' | 'delete' | ConfirmLabel;
-export type TokenLabel = 'revoke' | ConfirmLabel;
-export type SettingsLabel = 'openapi' | 'idle-timeout' | 'log-level';
+export type TokenLabel = ConfirmLabel;
+export type SettingsLabel = 'save';
 export type BackupRestoreLabel = 'read' | 'restore';
 export type ServerLabel =
   | 'enable'
