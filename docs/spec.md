@@ -1,6 +1,6 @@
 # Spec du scaffold : Gateway MCP universel
 
-Ce document répond au brief. Il donne l'état final de chaque décision, avec assez de détail pour qu'une session d'implémentation le découpe en tickets et code le V0 puis la V1 sans rien trancher de nouveau.
+Ce document donne l'état final de chaque décision, avec assez de détail pour qu'une session d'implémentation le découpe en tickets et code le V0 puis la V1 sans rien trancher de nouveau.
 
 ## Comment le lire
 
@@ -11,7 +11,7 @@ Ce document répond au brief. Il donne l'état final de chaque décision, avec a
 - **« Laissé à l'implémentation »** marque un détail que la carte n'a pas tranché parce qu'il ne change aucun comportement visible. La session d'implémentation le choisit librement.
 - **Langue** : la doc et l'UI sont en français, le code en anglais. La table de correspondance est en section 3.4.
 
-### Livrables du brief
+### Livrables
 
 | Livrable | Section |
 | --- | --- |
@@ -32,7 +32,7 @@ Une Session Claude Code ouverte en plus ne relance plus aucun process MCP. Un da
 
 ### 1.1 Critères de succès
 
-Les cinq critères du brief, tels que la carte les a reformulés. La recette de la V1 (section 15.2) les prouve un par un.
+Les cinq critères de succès. La recette de la V1 (section 15.2) les prouve un par un.
 
 1. **Une seule entrée MCP HTTP, et aucun Serveur partageable en stdio.** Les Sessions n'ont que l'entrée `umcp`, ni dans `~/.claude.json` ni dans les `.mcp.json` des projets. Les Serveurs par session (chrome-devtools, shadcn) restent en stdio dans chaque Session : ils sortent du critère.
 2. **Chaque Serveur agrégé tourne au plus une fois**, quel que soit le nombre de Sessions.
@@ -65,7 +65,7 @@ Les cinq critères du brief, tels que la carte les a reformulés. La recette de 
 
 **On construit le Gateway, UI comprise.** On reprend les idées des gateways existants, pas leur code : ni NOTICE ni stack héritée. La recommandation argumentée d'une page est l'[ADR 0001](adr/0001-construire-le-gateway.md).
 
-En bref : sur 11 gateways étudiés, aucun ne remplit le critère clé du brief, une UI qui gère les serveurs et des credentials chiffrés au repos, jamais réaffichés. MCPHub 1.2.2, le plus proche, demanderait un fork profond pour les secrets, sur un upstream qui modifie près de 200 fichiers par semaine, et pèse 156 Mio au repos contre 57 pour un serveur Bun nu. Il n'y a pas d'intérim MCPHub.
+En bref : sur 11 gateways étudiés, aucun ne remplit le critère clé du projet, une UI qui gère les serveurs et des credentials chiffrés au repos, jamais réaffichés. MCPHub 1.2.2, le plus proche, demanderait un fork profond pour les secrets, sur un upstream qui modifie près de 200 fichiers par semaine, et pèse 156 Mio au repos contre 57 pour un serveur Bun nu. Il n'y a pas d'intérim MCPHub.
 
 L'ADR liste les comportements de MCPHub à reproduire et ses pièges à éviter. Ce spec couvre chacun d'eux :
 
@@ -320,7 +320,7 @@ Les runtimes que le Gateway télécharge pour les Serveurs agrégés (node avec 
 
 ### 4.5 Où chaque version s'épingle
 
-- **Bun** : `"packageManager": "bun@1.5.0"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Sur le poste, un paquet de distribution retarde sur l'épingle (par exemple en 1.4.5) : on installe la 1.5.0 avec le script officiel, dans `~/.bun`, et `/usr/local/bin/bun` pointe dessus. Le preload de test échoue si `Bun.version` diffère de l'épingle.
+- **Bun** : `"packageManager": "bun@1.5.0"` dans le `package.json` racine, source unique. En CI, `oven-sh/setup-bun` lit ce champ. `bun build --compile` embarque le runtime du Bun qui compile, donc l'épingle de la CI fixe aussi celle du binaire. Un paquet de distribution peut retarder sur l'épingle (par exemple en 1.4.5 quand elle est passée en 1.5.0) : on installe la 1.5.0 avec le script officiel, dans `~/.bun`, et `/usr/local/bin/bun` pointe dessus. Le preload de test échoue si `Bun.version` diffère de l'épingle.
 - **Paquets npm** : à l'exact dans `workspaces.catalog` du `package.json` racine ; les paquets du repo y renvoient par `catalog:`. L'`overrides` force zod.
 - **`bun.lock`** est commité, et la CI installe avec `bun install --frozen-lockfile`.
 - **Actions GitHub** : épinglées par SHA, avec la version en commentaire.
@@ -405,7 +405,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 - En V1.2, pour les Serveurs agrégés `2026-07-28`, le Gateway relaie l'elicitation sans garder d'état : il transmet dans le `_meta` la capability `elicitation` de la Session, renvoie à la Session le résultat `inputRequired`, et la nouvelle requête, qui porte `inputResponses`, repasse par lui vers le même serveur. Les serveurs `2025-11-25` restent sans capability client, et leurs requêtes serveur → client reçoivent toujours une erreur JSON-RPC (C5).
   - *Précision du spec* : le client du Gateway rend le résultat `inputRequired` tel quel (`allowInputRequired`), sans le remplir lui-même. `inputResponses` et `requestState` de la Session repartent sans changement vers le serveur, `requestState` octet pour octet, sur un nouvel id de requête. Le retour va au même serveur parce que le tool porte la même route.
   - *Précision du spec* : un `inputRequired` qui revient pour une Session sans la capability `elicitation`, ou qui demande autre chose qu'une `elicitation/create` (roots, sampling), n'atteint jamais la Session : elle reçoit une erreur du Gateway (`server_failed`). La ligne `tool.call` porte `outcome: input_required` quand le résultat est relayé.
-- **Refus côté Gateway**. Le Gateway ne voit jamais de demande de confirmation quand il ne déclare pas la capability : le serveur exécute directement. Il lui faut donc savoir d'avance quels tools refuser. Chaque entrée les liste dans `confirmTools` (section 6.3), sous le nom que leur donne le serveur (`drop-collection`, pas `mongo-write_drop-collection`). Le Gateway refuse un tool de cette liste dans deux cas : la Session ne déclare pas `elicitation` dans le `_meta` de sa requête, ou le serveur ne parle que `2025-11-25`, qui ne reçoit jamais de capability client. Dans le premier cas, le serveur n'est même pas lancé. Dans le second, le Gateway ne connaît la version qu'une fois le serveur lancé : un serveur endormi démarre, mais ne reçoit pas l'appel. La Session reçoit une erreur JSON-RPC `-32600` dont `data.errorCode` vaut `confirmation_required`, et la ligne `tool.call` porte `outcome: confirmation_refused`, en `info`, puisque la cause tient à l'appelant ou à la Config. Une Session qui déclare `elicitation`, face à un serveur `2026-07-28`, voit la confirmation comme avant.
+- **Refus côté Gateway.** Le Gateway ne voit jamais de demande de confirmation quand il ne déclare pas la capability : le serveur exécute directement. Il lui faut donc savoir d'avance quels tools refuser. Chaque entrée les liste dans `confirmTools` (section 6.3), sous le nom que leur donne le serveur (`drop-collection`, pas `mongo-write_drop-collection`). Le Gateway refuse un tool de cette liste dans deux cas : la Session ne déclare pas `elicitation` dans le `_meta` de sa requête, ou le serveur ne parle que `2025-11-25`, qui ne reçoit jamais de capability client. Dans le premier cas, le serveur n'est même pas lancé. Dans le second, le Gateway ne connaît la version qu'une fois le serveur lancé : un serveur endormi démarre, mais ne reçoit pas l'appel. La Session reçoit une erreur JSON-RPC `-32600` dont `data.errorCode` vaut `confirmation_required`, et la ligne `tool.call` porte `outcome: confirmation_refused`, en `info`, puisque la cause tient à l'appelant ou à la Config. Une Session qui déclare `elicitation`, face à un serveur `2026-07-28`, voit la confirmation comme avant.
   - *Précision du spec* : la liste se tient à la main, et un tool oublié passe sans confirmation. Elle marche quelle que soit la version du serveur, ce que ne ferait pas une capability `elicitation` déclarée d'office à tout serveur `2026-07-28`. Elle se change à chaud, sans relancer le serveur (section 6.8).
 - Test d'intégration (`server-protocol.test.ts`, serveur de test `relay-server.ts`) : un client qui déclare l'elicitation reçoit la confirmation et sa réponse atteint le serveur ; un client qui ne la déclare pas ne la voit jamais. Pour un tool de `confirmTools`, un client sans elicitation reçoit le refus du Gateway et le serveur ne voit pas l'appel ; le même client appelle les autres tools sans changement ; un serveur `2025-11-25` refuse même à un client qui déclare l'elicitation.
 - Test (e2e avec Claude Code) : un `drop-collection` sur `mongo-write`, via le Gateway, déclenche la confirmation dans Claude Code.
@@ -518,7 +518,7 @@ Toutes les clés sont facultatives.
 
 ### 6.10 Config d'exemple
 
-C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux serveurs tiers et le Serveur maison) et montre chaque cas : Version par défaut partagée, épingle `-p`, objet dans `env`, entrée désactivée, `node` sur un clone, docker avec memoryMax en -m, image docker qui suit sa Version par défaut, auto-référence du binaire. Les URL sont des marqueurs. Elle vit dans `examples/config.jsonc`, et un test la valide contre le schéma.
+C'est la Config d'exemple de la V1. Elle couvre deux serveurs tiers et le Serveur maison et montre chaque cas : Version par défaut partagée, épingle `-p`, objet dans `env`, entrée désactivée, `node` sur un clone, docker avec memoryMax en -m, image docker qui suit sa Version par défaut, auto-référence du binaire. Les URL sont des marqueurs. Elle vit dans `examples/config.jsonc`, et un test la valide contre le schéma.
 
 ```jsonc
 {
@@ -1426,7 +1426,7 @@ Le `Dockerfile` et le `compose.yaml` sont à la racine, et [docker.md](docker.md
 
 ## 15. Jalons (livrable 6)
 
-Neuf jalons : V0, V1, puis V1.1 à V1.7. Les V1.x ont chacune leur milestone sur GitHub. **La V2 du brief disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
+Neuf jalons : V0, V1, puis V1.1 à V1.7. Les V1.x ont chacune leur milestone sur GitHub. **La V2 de l'idée de départ disparaît** : son contenu (Profils, lazy-load) est passé en V1, qui couvre tout le périmètre. Les V1.x dépendent toutes de la V1, mais pas les unes des autres : leur numéro dit ce qui est prévu, elles peuvent sortir dans n'importe quel ordre.
 
 ### 15.1 V0 : tracer bullet
 
@@ -1646,11 +1646,9 @@ Linéaire : +1 344 Mio par Session. Les Serveurs partageables en font 67 %. C'es
 
 Aucune ne bloque la V0 ni la V1.
 
-1. **Un token personnel par compte dans l'API de fichiers**, pour que le Module fs voie les Linked Drives du compte de l'opérateur. Du travail dans l'autre repo ; les tools gardent déjà `driveId`.
-2. **Exposer un document OpenAPI depuis l'API de fichiers** (`z.toJSONSchema` sur les contrats existants), dont le Module fs générerait ses schémas au build (section 12.1).
-3. **coolify 4.3.1 sur npm** : demander à wrediam de la publier, ou publier un fork scopé. L'entrée coolify redeviendrait `npx -y coolify-mcp-server@4.3.1`, sans clone local.
-4. **grafana par le binaire `mcp-grafana`** plutôt que docker : il est publié à chaque release et passerait sous la supervision complète (sous-cgroup, `memoryMax`, RAM dans `/health`). La Config d'exemple garde docker, épinglé par digest avec `"memoryMax": "256M"`.
-5. **Signaler en amont à `heroku/heroku-mcp-server`** le seuil de version faux (« ≥ 10.10 » alors que `repl` manque en 10.17) et le garde-fou qui ignore stderr.
-6. **Confirmer ou abandonner le jalon V1.3** (collecteur OTEL).
+1. **coolify 4.3.1 sur npm** : demander à wrediam de la publier, ou publier un fork scopé. L'entrée coolify redeviendrait `npx -y coolify-mcp-server@4.3.1`, sans clone local.
+2. **grafana par le binaire `mcp-grafana`** plutôt que docker : il est publié à chaque release et passerait sous la supervision complète (sous-cgroup, `memoryMax`, RAM dans `/health`). La Config d'exemple garde docker, épinglé par digest avec `"memoryMax": "256M"`.
+3. **Signaler en amont à `heroku/heroku-mcp-server`** le seuil de version faux (« ≥ 10.10 » alors que `repl` manque en 10.17) et le garde-fou qui ignore stderr.
+4. **Confirmer ou abandonner le jalon V1.3** (collecteur OTEL).
 
 Les *Précisions du spec* (sections 5.2, 6.5, 6.8, 6.10, 11.1, 11.2, 14.4 et 15.2) sont à relire au même moment : elles tirent la conséquence de décisions de la carte, sans ticket propre.

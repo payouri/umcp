@@ -49,8 +49,8 @@ Un seul binaire local, sans dépendance externe, qui écoute sur `127.0.0.1` der
 ## Evidence on Hand
 
 - Spec : `docs/spec.md` (§11.6 pour le front), vocabulaire : `CONTEXT.md`, décisions : `docs/adr/`.
-- Le prototype de la nouvelle identité, l'Artifact « Banc d'essai umcp », sert seulement d'exemple pendant le rework et ne fait pas foi. Sa référence disparaît d'ici quand la nouvelle identité est en place.
-- Aucun utilisateur externe, témoignage ni mesure publiée à ce jour. Les mesures de RAM avant et après font partie des critères de succès du brief, mais ne sont pas encore citables.
+- Le prototype de la nouvelle identité (un Artifact « Banc d'essai umcp ») ne fait pas foi : `docs/design.md` l'emporte.
+- Aucun utilisateur externe, témoignage ni mesure publiée à ce jour. Les mesures de RAM avant et après font partie des critères de succès, mais ne sont pas encore citables.
 
 ## Product Principles
 

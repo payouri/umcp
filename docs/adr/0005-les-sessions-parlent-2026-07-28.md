@@ -2,7 +2,7 @@
 
 Le Gateway ne sert aux Sessions que la révision `2026-07-28` du protocole. Un `initialize` en `2025-11-25` reçoit HTTP 400 et l'erreur `-32022`, avec `data.supported: ["2026-07-28"]`, et une ligne `warn` part au journal. Le Gateway passe pour cela `legacy: 'reject'` à `createMcpHandler`.
 
-La règle ne vaut que du côté des Sessions. Le Gateway continue de parler `2025-11-25` à un Serveur agrégé qui ne connaît que cette révision (C4, C6).
+La règle ne vaut que du côté des Sessions. Le Gateway continue de parler `2025-11-25` à un Serveur agrégé qui ne connaît que cette révision (`docs/spec.md`, section 5.2).
 
 ## Pourquoi
 

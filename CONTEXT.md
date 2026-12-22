@@ -25,7 +25,7 @@ La partie du Serveur maison qui enveloppe une API interne. Il tourne comme un Se
 _Avoid_: plugin, adapter, connecteur
 
 **API interne**:
-Une API HTTP que l'opérateur possède et qui n'a pas de serveur MCP propre (par exemple l'API que consulte le Module fs).
+Une API HTTP de l'opérateur qui n'a pas de serveur MCP propre (par exemple l'API que consulte le Module fs).
 _Avoid_: API maison
 
 **Serveur partageable**:

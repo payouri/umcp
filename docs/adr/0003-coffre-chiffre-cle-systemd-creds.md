@@ -42,10 +42,10 @@ La clé maître vient d'un fournisseur placé dans la couche d'adaptation de l'A
 - **Jetons** : le Coffre garde aussi les empreintes SHA-256 des Jetons, jamais leur valeur.
 - **Garde-fou** : un test d'intégration enregistre des Secrets témoins, puis vérifie qu'aucune de leurs valeurs n'apparaît dans la Config, le Coffre, le dossier d'état, le journal, `/health` ou les réponses de l'API.
 - **ADR 0002** : `Bun.secrets` ne sert plus en V1. Il reste dans la couche d'adaptation pour la V1.1 sous macOS.
-- **À vérifier au V0** : le chargement par `LoadCredentialEncrypted=`, dans une unit `--user`, d'un credential `--user` scellé par TPM2, sur le poste (systemd 261). Les pages `systemd-creds(1)` et `systemd.exec(5)` le documentent, mais aucun essai n'a été fait.
+- **À vérifier au V0** : le chargement par `LoadCredentialEncrypted=`, dans une unit `--user`, d'un credential `--user` scellé par TPM2, sous systemd 261. Les pages `systemd-creds(1)` et `systemd.exec(5)` le documentent, mais aucun essai n'a été fait.
 
 Sources :
 
-- Source de vérité de la config : fichier, UI et credentials ;
-- Bun comme runtime ;
+- la discussion sur la source de vérité de la config, qui a fixé le Coffre et écarté KWallet : il dépend du déverrouillage par PAM à la connexion, ce qui exclut un vrai démarrage au boot, il peut faire apparaître une demande de déverrouillage, `Bun.secrets` ne sait pas lister ses entrées, et il faudrait un Secret Service en CI. Elle a aussi fixé la sauvegarde : un export `.age` par phrase de passe, relisible avec `age -d` même si le Gateway est cassé ;
+- la recherche sur Bun comme runtime : `bun:sqlite` ne sait pas chiffrer, `PRAGMA key` y est ignoré en silence, d'où un chiffrement applicatif ;
 - `systemd-creds(1)` (`--user`) et `systemd.exec(5)` (`LoadCredentialEncrypted=`, credstore du manager utilisateur).

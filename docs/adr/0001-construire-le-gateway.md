@@ -1,6 +1,6 @@
 # Construire le Gateway plutôt qu'adopter ou forker un existant
 
-Le brief pose une règle : ne construire que pour combler un manque bloquant. Ici, le manque bloquant est le critère clé lui-même : une UI qui gère les serveurs et des credentials chiffrés au repos, jamais réaffichés en clair. Aucun des 11 gateways étudiés ne le remplit. MCPHub 1.2.2, le plus proche, ne l'atteint pas non plus avec un fork léger. **On construit donc le Gateway, UI comprise.** On reprend les idées des gateways existants, pas leur code.
+Le projet part d'une règle : ne construire que pour combler un manque bloquant. Ici, le manque bloquant est le critère clé lui-même : une UI qui gère les serveurs et des credentials chiffrés au repos, jamais réaffichés en clair. Aucun des 11 gateways étudiés ne le remplit. MCPHub 1.2.2, le plus proche, ne l'atteint pas non plus avec un fork léger. **On construit donc le Gateway, UI comprise.** On reprend les idées des gateways existants, pas leur code.
 
 ## Pourquoi
 
@@ -12,7 +12,7 @@ Le brief pose une règle : ne construire que pour combler un manque bloquant. Ic
 
   C'est un fork profond, que personne n'a estimé.
 - **Le rythme de l'upstream rend ce fork intenable.** Entre 1.1.15 et 1.2.2, en une semaine, MCPHub a reçu 22 commits qui modifient 189 fichiers. Il faudrait porter ~96 k lignes, surtout au service du multi-utilisateur et d'un serveur OAuth, deux choses hors V1.
-- **RAM au repos.** MCPHub pèse 156 Mio de PSS, au-dessus de l'exemple de plafond du brief (150 Mo). Un serveur Bun + SDK MCP v2 pèse 57 Mio.
+- **RAM au repos.** MCPHub pèse 156 Mio de PSS, au-dessus de l'exemple de plafond posé au départ du projet (150 Mo). Un serveur Bun + SDK MCP v2 pèse 57 Mio.
 - **Le SDK v2 fournit déjà le cœur validé par le spike** : le client, le transport streamable HTTP et la révision `2026-07-28` sans état.
 
 ## Options écartées
@@ -54,12 +54,14 @@ Aucun code de MCPHub ni d'un autre gateway n'est repris. Il n'y a donc ni NOTICE
   - installer les serveurs en versions épinglées, sans wrapper `npm exec` ;
   - retirer le doublon `mongodb-mcp-server` 1.10 du scope user.
 
-  La comparaison avant/après se fait contre la baseline mesurée, et non contre l'état qui suivra ces gains.
+  La comparaison avant/après se fait contre la baseline mesurée, et non contre l'état qui suivra ces gains. Cette baseline, relevée le 2026-11-08 sur un projet de 9 sous-arbres MCP stdio par Session, est linéaire : 1 354 Mio de PSS par Session à 5 Sessions (6,6 Gio en tout), dont 48,5 % dans les wrappers `npm exec`.
 - **Le langage et le runtime restent à trancher.** Le candidat mesuré est Bun avec le SDK TS v2.
 
-Sources :
+## D'où viennent ces constats
 
-- comparatif des gateways ;
-- partage stdio et classification des serveurs ;
-- Bun comme runtime ;
-- spike MCPHub.
+Ils sortent de quatre recherches, menées avant la décision :
+
+- **Comparatif des gateways.** Onze candidats lus, aucun ne remplit tel quel le critère clé. « Un seul process par Serveur agrégé » élimine agentgateway, Docker MCP Gateway et MetaMCP, et fragilise 1MCP. MCPHub 1.2.2 arrive en tête, 1MCP puis ToolHive suivent. Aucun candidat ne publie de RAM au repos mesurée.
+- **Partage stdio.** La révision `2026-07-28` rend MCP sans état, donc un serveur stdio qui la parle peut servir N Sessions. Avec un serveur `2025-11-25`, le multiplexage casse les ids et les `progressToken`, les capabilities négociées une seule fois, `roots`, `sampling` et `elicitation`, et l'état global de `logging/setLevel` et de `resources/subscribe`. Aucun des quatre gateways lus dans leur code ne règle tout.
+- **Bun comme runtime.** Bun 1.4 est viable pour le Gateway et le serveur maison avec le SDK TS v2 (voir l'ADR 0002).
+- **Spike MCPHub.** MCPHub 1.2.2 tient sur le cœur : un process par Serveur agrégé pour 2 Sessions, `tools/list` servi depuis l'instantané, chemin `2026-07-28` sans état. Il casse sur la reprise après un crash stdio, l'env transmis en bloc, les secrets en clair et l'OAuth anonyme actif par défaut. Le spike plaide donc pour construire, en reprenant son modèle.

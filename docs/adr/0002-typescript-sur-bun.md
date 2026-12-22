@@ -64,8 +64,8 @@ Si un bug Bun bloque, le passage à Node se limite à ces quatre adaptateurs ; l
 | Bun partout, sans couche | Un passage à Node deviendrait une réécriture imprévisible, sur une base jeune. |
 | Deux binaires | 2 × 110 Mo sur disque, et aucune page partagée. |
 
-Sources :
+## D'où viennent ces constats
 
-- Bun comme runtime ;
-- Spike : le candidat en tête branché sur Claude Code ;
-- Langage et runtime du Gateway et du serveur maison.
+- **Bun comme runtime.** Un banc de mesure donne Bun 1.4 viable avec le SDK TS v2. Le SDK teste Bun en CI, mais en streamable HTTP seulement : le client stdio y fonctionne sans y être testé. Un serveur MCP à 1 tool pèse 57 Mio de RSS sous Bun 1.4.4 (50 compilé), 105 sous Node 26.4 et 104 sous FastMCP Python. `bun:sqlite` ne chiffre pas, et `bun build --compile` produit un binaire unique de 110 Mo. Ni Bun ni Node ne propagent un signal à leurs enfants, et le SDK ne tue que l'enfant direct.
+- **Spike MCPHub.** Le spike a montré qu'un redémarrage du Gateway ne coûte qu'un appel, car Claude Code 2.1.312 rouvre `subscriptions/listen` environ 1 s après la coupure du flux.
+- **Décision sur le langage et le runtime.** Elle reprend les points ci-dessus : TypeScript, Bun ≥ 1.4 avec le SDK v2 seul, un repli vers Node qui reste une règle de structure sans être testé, un seul binaire `bun build --compile`. Les versions exactes et la politique de montée de version de Bun se règlent à part, avec la stack du monorepo, et le framework de l'UI avec l'UI d'administration.
