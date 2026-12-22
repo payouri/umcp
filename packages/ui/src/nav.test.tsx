@@ -22,6 +22,7 @@ function current(path: string) {
 test.each([
   ['/', 'Serveurs'],
   ['/servers/mongo', 'Serveurs'],
+  ['/profiles/workspace', 'Serveurs'],
   ['/add', 'Serveurs'],
   ['/secrets', 'Secrets'],
   ['/tokens', 'Jetons'],

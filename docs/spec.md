@@ -387,7 +387,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
 
 ### 5.4 `list_changed`
 
-- Le Gateway notifie `notifications/tools/list_changed` à toutes les Sessions dont le Profil expose un serveur touché (C8) : Instantané modifié, entrée ajoutée, retirée ou activée, Profil modifié (serveurs ou masque), Profil par défaut changé.
+- Le Gateway notifie `notifications/tools/list_changed` à toutes les Sessions dont le Profil expose un serveur touché (C8) : Instantané modifié, entrée ajoutée, retirée ou activée, Profil modifié (serveurs, masque ou Sélection), Profil par défaut changé.
 - La notification part sur le flux `subscriptions/listen` de la Session.
 - Le résultat côté Claude Code reste **au mieux**, pour trois limites connues : il n'écoute `list_changed` que si le serveur déclare `tools.listChanged: true` (anthropics/claude-code#66084) ; le schéma d'un tool déjà chargé reste figé (anthropics/claude-code#97369) ; l'écoute se perd après une coupure du flux `subscriptions/listen` ou un redémarrage du Gateway (anthropics/claude-code#102476).
 
@@ -439,7 +439,7 @@ Toutes les clés sont facultatives.
   - `openapi` : `false` par défaut (section 11.2) ;
   - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13).
 - **`defaultProfile`** : `{ name, enabled }`. L'objet garde le nom quand l'interrupteur est coupé. Clé absente : pas de Profil par défaut. Un `name` inconnu lève un Problème, et `/mcp` expose tout. `all` est accepté.
-- **`profiles`** : `{ <nom>: [<serveur>…] }`, ou `{ <nom>: { servers: [<serveur>…], hide: [<Nom exposé>…], instructions: "…" } }` quand le Profil masque des tools (section 7.1) ou porte ses propres instructions (section 7.4). Les deux formes sont valides. `hide` et `instructions` sont facultatifs, et l'API écrit la forme liste tant que le Profil ne masque rien et n'a pas d'instructions.
+- **`profiles`** : `{ <nom>: [<serveur>…] }`, ou `{ <nom>: { servers: [<serveur>…], hide: [<Nom exposé>…], only: { <serveur>: [<Nom exposé>…] }, instructions: "…" } }` quand le Profil masque des tools, n'en garde que certains d'un serveur (section 7.1) ou porte ses propres instructions (section 7.4). Les deux formes sont valides. `hide`, `only` et `instructions` sont facultatifs, et l'API écrit la forme liste tant que le Profil ne masque rien, ne sélectionne rien et n'a pas d'instructions.
 - **`defaultVersions`** : les Versions par défaut, imbriquées par registre (`npm`, `pypi`, `docker`), car un même nom peut exister sur plusieurs. Versions exactes seulement : pour `docker`, la clé est `image:tag` et la valeur le digest (`"mcp/grafana:latest": "sha256:…"`). Le Gateway y écrit à la première résolution de `latest`, et l'UI quand une mise à jour est acceptée (section 8.2).
 - **`mcpServers`** : les entrées (section 6.3).
 
@@ -472,8 +472,8 @@ Toutes les clés sont facultatives.
 - **Clé inconnue**, à tous les niveaux : ignorée, avec un Problème « clé inconnue ». Une Config d'une version plus récente ne rend donc pas un binaire plus ancien inutilisable.
 - **Le reste est écarté au plus petit niveau, avec un Problème** :
   - un réglage de `settings` invalide prend sa valeur par défaut ;
-  - un Profil invalide (nom hors règle, valeur qui n'est ni une liste ni un objet `servers` / `hide` bien formé) est écarté seul ;
-  - un doublon dans `servers` ou `hide` écrit à la main est dédoublonné (l'API, elle, répond 422) ;
+  - un Profil invalide (nom hors règle, valeur qui n'est ni une liste ni un objet `servers` / `hide` / `only` bien formé) est écarté seul ;
+  - un doublon dans `servers`, `hide` ou une liste de `only` écrit à la main est dédoublonné (l'API, elle, répond 422) ;
   - une clé inconnue dans un Profil en objet est ignorée, avec un Problème « clé inconnue » ;
   - le champ `instructions` d'un Profil écrit à la main qui n'est pas une chaîne écarte le Profil, comme un `hide` mal formé ; au-delà de 4 096 caractères il est tronqué, avec le Problème `instructions_truncated` (section 7.4). L'API, elle, répond 422 au-delà de 4 096 pour un texte nouveau (section 7.4) ;
   - un `defaultProfile` mal formé est traité comme absent ;
@@ -536,6 +536,14 @@ C'est la Config d'exemple de la V1. Elle couvre ce que demande le brief (deux se
     "mongo-prudent": {
       "servers": ["mongo", "mongo-write"],
       "hide": ["mongo-write_create"]
+    },
+
+    // `only` est l'inverse : pour un serveur, les seuls tools que le Profil expose.
+    // Ceux que le serveur ajoutera plus tard restent dehors. /mcp/all ignore `only`.
+    "coolify-lecture": {
+      "servers": ["coolify", "grafana"],
+      "hide": ["grafana_create_annotation"],
+      "only": { "coolify": ["coolify_list_applications", "coolify_get_application"] }
     }
   },
 
@@ -665,7 +673,27 @@ Notes sur l'exemple :
   - Un nom masqué qu'aucun Instantané ne connaît lève un Problème sur le Profil (section 11.1), sans l'écarter : le masque s'applique dès que le tool apparaît. Retirer une entrée retire aussi les masques de ses tools.
   - Changer un masque notifie `list_changed` aux Sessions du Profil (section 5.4).
   - Pas de masque par option de l'entrée, ni de motif : un nom exact par ligne. Pour un serveur qui a une option native, elle reste plus sûre (le tool n'est jamais exposé au Gateway).
-- Profils livrés dans l'exemple : `dev` (`mongo`, `mongo-write`, `heroku`), `observability` (`coolify`, `grafana`) et `mongo-prudent` (`mongo`, `mongo-write`, avec un masque sur `mongo-write_create`).
+- **Sélection de tools.** Un Profil en objet porte `only`, qui associe à un serveur membre la liste des seuls Noms exposés qu'il en garde (préfixe compris). C'est l'inverse du Masque : le Masque cache quelques tools et laisse passer le reste, la Sélection laisse passer quelques tools et cache le reste.
+
+  ```jsonc
+  "profiles": {
+    "coolify-lecture": {
+      "servers": ["coolify", "grafana"],
+      "hide": ["grafana_create_annotation"],
+      "only": { "coolify": ["coolify_list_applications", "coolify_get_application"] }
+    }
+  }
+  ```
+
+  - Pour un serveur en Sélection, le `tools/list` du Profil ne contient que les tools retenus. `tools/call` sur un autre tool du serveur renvoie la même erreur qu'un tool inconnu (la route n'est pas dans la table du Profil). Un tool que le serveur ajoute plus tard reste hors du Profil, tant qu'on ne l'ajoute pas à la liste. Une liste vide ne laisse passer aucun tool du serveur.
+  - Des Noms exposés exacts, sans motif, comme pour le Masque. Un nom retenu doit commencer par `<serveur>_`, sinon il ne correspond à aucun tool du serveur.
+  - **Un serveur présent dans `only` est en Sélection, et ses lignes de `hide` ne s'appliquent pas.** Le Masque des autres serveurs reste en vigueur. Un Profil écrit à la main qui masque et sélectionne sur le même serveur lève un Problème `profile_hide_and_only` (section 11.1), et la Sélection s'applique. L'API refuse en 422 toute nouvelle ligne de `hide` sur un serveur en Sélection. Une ligne que le Profil tient déjà se réécrit telle quelle, puisque la page renvoie le Profil entier à chaque enregistrement.
+  - `/mcp/all` ignore toutes les Sélections. `/mcp` applique celles du Profil par défaut quand il est actif.
+  - `PUT /api/profiles/:name` accepte `only` (facultatif ; absent, le Profil ne sélectionne plus rien). `GET` le renvoie toujours (`{}` sans Sélection), et l'`ETag` le couvre. Réponse 422 pour un nom en double dans une liste, pour une clé qui ne nomme pas un serveur de `servers`, et pour une nouvelle ligne de `hide` sur un serveur en Sélection (une ligne que le Profil tient déjà passe). Le `POST` ne le prend pas : un Profil reçoit sa Sélection par `PUT`.
+  - Un nom retenu qu'aucun Instantané ne connaît comme tool de ce serveur lève un Problème `profile_unknown_selected_tool` sur le Profil (section 11.1), sans l'écarter : la Sélection s'applique dès que le tool apparaît.
+  - Retirer un serveur d'un Profil retire sa Sélection : une clé de `only` qui n'est pas un membre est ignorée au service, et l'API refuse de l'écrire. Retirer l'entrée de la Config retire aussi sa Sélection de tous les Profils.
+  - Changer une Sélection notifie `list_changed` aux Sessions du Profil (section 5.4).
+- Profils livrés dans l'exemple : `dev` (`mongo`, `mongo-write`, `heroku`), `observability` (`coolify`, `grafana`) et `mongo-prudent` (`mongo`, `mongo-write`, avec un masque sur `mongo-write_create`), et `coolify-lecture` (`coolify`, `grafana`, avec une Sélection sur `coolify` et un masque sur `grafana_create_annotation`).
 
 ### 7.2 Routes
 
@@ -1002,6 +1030,8 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
 | Réglage, Profil, ligne de `defaultVersions` ou `defaultProfile` écarté | avertissement | Config ou Profil |
 | Profil qui cite une entrée absente | avertissement | Profil |
 | Profil qui masque un tool qu'aucun Instantané ne connaît | avertissement | Profil |
+| Profil qui sélectionne un tool qu'aucun Instantané ne connaît (`profile_unknown_selected_tool`) | avertissement | Profil |
+| Profil qui masque et sélectionne sur le même serveur (`profile_hide_and_only`) : la Sélection s'applique | avertissement | Profil |
 | `defaultProfile.name` inconnu | avertissement | Config |
 | Instructions d'un Profil tronquées (> 4 096 caractères) | avertissement | Profil |
 | Collision de Noms exposés | avertissement | entrée |
@@ -1048,7 +1078,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 | `POST` | `/api/prewarm` | Préchauffer (mesure) |
 | `POST` | `/api/stop-all` | Arrêter tout (mesure) |
 | `GET` / `POST` | `/api/profiles` | Lister, créer |
-| `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer. Le `PUT` refuse en 422 des `instructions` de plus de 4 096 caractères, sauf si elles sont identiques à celles stockées (section 7.4) |
+| `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer. Le `PUT` refuse en 422 des `instructions` de plus de 4 096 caractères, sauf si elles sont identiques à celles stockées (section 7.4). Il lit et écrit `hide` et `only`, et refuse en 422 un doublon, une clé de `only` qui n'est pas un serveur du Profil, ou une nouvelle ligne de `hide` sur un serveur en Sélection (section 7.1) |
 | `PUT` | `/api/default-profile` | Profil par défaut et son interrupteur |
 | `GET` / `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `logLevel`) |
 | `GET` | `/api/secrets` | Lister, jamais de valeur |
@@ -1073,7 +1103,12 @@ L'UI est en français. Les états s'affichent par leur terme français (section 
   - **Mises à jour des Versions par défaut** : pour chaque paquet dont une version plus récente existe, « mettre à jour 3.2.2 → 3.3.0 ». Accepter modifie toutes les entrées qui suivent cette version. Un bouton lance la vérification à la demande. Une entrée épinglée ne reçoit aucune proposition.
   - **Ajouter** : collage d'un bloc `mcpServers` (11.4).
   - **Page de détail** : l'entrée dans son éditeur ; l'Instantané (tools et date de la Découverte, ou « Découverte en échec : aucun tool exposé ») ; le dernier crash, avec la fin de stderr masquée ; les Erreurs d'exécution récentes ; les appels en cours, avec pour chacun le Jeton, le tool et la durée écoulée ; Retirer, avec confirmation (qui liste les Profils touchés).
-- **Profils** : la liste, la création (`all` refusé), la suppression, et le Profil par défaut avec son sélecteur et son interrupteur. L'éditeur de composition est une liste de cases à cocher, une par Serveur agrégé, avec son état (désactivé, En échec) à côté du nom.
+- **Profils** : la liste, la création (`all` refusé), la suppression, et le Profil par défaut avec son sélecteur et son interrupteur.
+  - **Fiche de la liste** : une carte par Profil, avec son nom, ses membres, « N / M tools visibles » (la Sélection et le Masque appliqués ; les serveurs sans Instantané sont nommés et pas comptés), ses Problèmes, et un lien « Composer » vers `/profiles/<nom>`. La carte ne modifie rien.
+  - **Page `/profiles/<nom>`** : les Problèmes du Profil ; les membres, une case par Serveur agrégé avec son état (désactivé, En échec) à côté du nom, un membre absent de la Config restant listé pour pouvoir être décoché ; le panneau des tools ; les instructions (section 7.4), avec le retour à celles que le Gateway assemble ; la suppression, avec confirmation. `all` n'a pas de page, la page le dit. Un nom inconnu aussi.
+  - **Panneau des tools** : deux colonnes, les serveurs du Profil à gauche (avec « visibles / total », leur mode et leur état), les tools du serveur choisi à droite, un interrupteur par tool. Une recherche (nom exposé, nom d'origine ou description, sans tenir compte de la casse), un filtre (Tous, Visibles, Masqués, Modifiés par rapport au Profil enregistré) et deux actions en masse, Masquer et Afficher, qui ne touchent que les résultats affichés. Les tools se rangent en groupes de nature (Lecture, Écriture, Destructif, Autre), chacun avec une case à trois états qui montre ou masque tout le groupe. La nature vient de ce que le serveur déclare (`readOnlyHint`, `destructiveHint`) et, à défaut, du verbe du nom ; le groupe dit sa source (« déclaré par le serveur » ou « d'après le nom »), et un groupe qui mêle les deux la dit sur chaque tool. Les noms masqués qu'aucun switch ne montre (aucun Instantané ne les liste, ou leur serveur est en Sélection) restent listés à part, « Masqués sans switch », pour être retirés du Masque.
+  - **Mode d'un serveur** : en tête de ses tools, chaque serveur a un mode, « Tout sauf les masqués » (le Masque) ou « Seulement ceux choisis » (la Sélection), et une phrase dit ce que deviennent dans chacun les tools qu'il ajoutera plus tard. Changer de mode ne change pas les tools visibles : passer en Sélection retient les tools visibles et retire les lignes de `hide` du serveur ; revenir au Masque masque les tools que la Sélection ne retenait pas, à la place des lignes de `hide` qu'elle ignorait. Le changement de mode compte pour un changement dans le brouillon, plus un par tool dont la visibilité diffère ensuite du Profil enregistré. Sans Instantané, le mode ne se change pas : la page ne saurait pas quels tools garder. En Sélection, les interrupteurs, les cases de groupe et les actions en masse (Retenir, Écarter) écrivent `only`, jamais `hide`, et le filtre dit Retenus et Hors Sélection. Les noms retenus qu'aucun Instantané du serveur ne liste restent listés à part, « Retenus sans tool », pour être retirés. L'enregistrement réécrit telles quelles les lignes de `hide` d'un serveur en Sélection que le Profil tenait déjà (Problème `profile_hide_and_only`) et n'en écrit jamais de nouvelle.
+  - **Brouillon.** Tout ce que la page change (membres, Masque, Sélection, instructions) s'accumule dans un brouillon local. Une barre collée en bas de page dit combien de changements il porte et offre Annuler (retour au Profil enregistré) et Enregistrer, un seul `PUT /api/profiles/:name` qui envoie le Profil entier avec l'`ETag` lu à l'ouverture. Sur un 412, la barre dit que le Profil a changé ailleurs, garde le brouillon et propose de relire le Profil, ce qui l'abandonne. Tant que le brouillon existe, quitter la page (lien de l'app, Précédent ou Suivant, fermeture ou rechargement de l'onglet) demande confirmation.
 - **Secrets** : la liste (nom, dates, entrées qui le référencent, état), l'écriture d'une valeur, la suppression avec confirmation.
 - **Jetons** : la liste avec la date de dernière utilisation, la création (valeur affichée une fois), la révocation. Révoquer le Jeton que l'UI utilise elle-même demande une confirmation explicite. Cet écran porte aussi l'interrupteur `openapi` et l'URL du document.
 - **Sauvegarde** : export et restauration (section 10.6).
@@ -1123,7 +1158,7 @@ Carte des ressources, c'est-à-dire les contrôles qui se bloquent ensemble. Un 
 | Ressource | Contrôles bloqués ensemble |
 |---|---|
 | Un serveur | son Switch, Relancer, Arrêter, l'édition de son Entrée (Enregistrer, Déplacer dans le Coffre, champs) et son retrait |
-| Les Profils | toute la section, création, membres, suppression, Profil par défaut et Switch « Actif » compris |
+| Les Profils | toute la section et la page `/profiles/<nom>` : création, membres, tools, instructions, enregistrement du brouillon, suppression, Profil par défaut et Switch « Actif » compris |
 | Un Secret | ses boutons, son formulaire de remplacement et son dialogue de suppression |
 | Un Jeton | sa révocation et son dialogue de confirmation |
 | Les réglages globaux | OpenAPI, délai de repos et niveau de journal |

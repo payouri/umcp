@@ -25,7 +25,14 @@ export const StateSnapshotSchema = z.object({
   /** When the Snapshot was last written by a start or a Discovery. */
   at: z.string(),
   tools: z.array(
-    z.object({ name: z.string(), description: z.string().optional() }),
+    z.object({
+      name: z.string(),
+      description: z.string().optional(),
+      /** The tool's `annotations.readOnlyHint`, present only when the server declares it. */
+      readOnlyHint: z.boolean().optional(),
+      /** The tool's `annotations.destructiveHint`, present only when the server declares it. */
+      destructiveHint: z.boolean().optional(),
+    }),
   ),
   /** The server's own `instructions`, as the Snapshot holds them. */
   instructions: z.string().optional(),

@@ -26,6 +26,8 @@ export const ProblemCodeSchema = z.enum([
   'default_profile_unknown',
   'profile_unknown_entry',
   'profile_unknown_tool',
+  'profile_unknown_selected_tool',
+  'profile_hide_and_only',
   'instructions_truncated',
   'name_collision',
   'name_too_long',

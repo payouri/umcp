@@ -228,6 +228,8 @@ export {
   instructionsBlock,
   joinInstructionBlocks,
   MAX_EXPOSED_NAME_LENGTH,
+  ownsTool,
+  selectingServerOf,
 } from './exposed-name.ts';
 export {
   ImageConfigSchema,

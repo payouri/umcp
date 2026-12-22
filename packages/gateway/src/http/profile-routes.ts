@@ -23,6 +23,7 @@ export function mountProfileRoutes(
       {
         servers: profile.servers,
         hide: profile.hide,
+        only: profile.only,
         ...(profile.instructions !== undefined && {
           instructions: profile.instructions,
         }),

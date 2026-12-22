@@ -122,6 +122,75 @@ describe('tool masks', () => {
   });
 });
 
+describe('tool Selections', () => {
+  const selecting = {
+    profiles: {
+      lecture: {
+        servers: ['echo', 'other'],
+        only: { echo: ['echo_echo'] },
+      },
+      both: {
+        servers: ['echo'],
+        hide: ['echo_echo'],
+        only: { echo: ['echo_echo', 'echo_ghost'] },
+      },
+    },
+  };
+  const start = (config: Record<string, unknown> = selecting) =>
+    startHarness(
+      { echo, other },
+      { 'echo-server': echoProgram, 'other-server': echoProgram },
+      { config },
+    );
+
+  test('a server in Selection exposes only the tools kept, the other servers all of theirs', async () => {
+    harness = await start();
+    const names = await exposed('/mcp/lecture');
+    expect(names.filter((name) => name.startsWith('echo_'))).toEqual([
+      'echo_echo',
+    ]);
+    expect(names).toContain('other_fail');
+    expect(names).toContain('other_echo');
+  });
+
+  test('a call to a tool left out of the Selection fails as a call to an unknown tool', async () => {
+    harness = await start();
+    const session = await harness.connect(undefined, '/mcp/lecture');
+    const outcome = (name: string) =>
+      session
+        .callTool({ name, arguments: {} })
+        .then(() => 'answered')
+        .catch((error: unknown) => String(error));
+    const left = await outcome('echo_fail');
+    const unknown = await outcome('echo_ghost');
+    expect(unknown).toContain('Unknown tool');
+    expect(left.replace('echo_fail', '')).toBe(
+      unknown.replace('echo_ghost', ''),
+    );
+  });
+
+  test('/mcp/all ignores the Selection', async () => {
+    harness = await start();
+    expect(await exposed('/mcp/all')).toContain('echo_fail');
+  });
+
+  test('a Profile that hides and selects on one server raises a Problem, and the Selection applies', async () => {
+    harness = await start();
+    const problems = harness.gateway
+      .problems()
+      .filter(({ carrier }) => carrier.name === 'both');
+    expect(problems.map(({ code }) => code).sort()).toEqual([
+      'profile_hide_and_only',
+      'profile_unknown_selected_tool',
+    ]);
+    expect(
+      problems.find(({ code }) => code === 'profile_unknown_selected_tool')
+        ?.message,
+    ).toContain('echo_ghost');
+    expect(await exposed('/mcp/both')).toEqual(['echo_echo']);
+  });
+});
+
 describe('Profiles', () => {
   test('/mcp/<profile> serves its servers only, /mcp/all serves everything', async () => {
     harness = await startHarness(

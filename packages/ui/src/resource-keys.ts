@@ -36,13 +36,10 @@ export type ServerLabel =
   | `move:${number}`;
 export type ProfileLabel =
   | 'create'
-  | 'instructions'
-  | 'instructions-reset'
+  | 'save'
   | 'default-profile'
   | 'default-enabled'
-  | `delete:${string}`
-  | `hide:${string}:${string}`
-  | `members:${string}:${string}`;
+  | `delete:${string}`;
 
 export const secretResource = (name: string) =>
   key<SecretLabel>(`secret:${name}`);
@@ -66,11 +63,3 @@ export const leaveResource = key<ConfirmLabel>('leave');
 export const moveLabel = (lineId: number): `move:${number}` => `move:${lineId}`;
 export const deleteProfileLabel = (name: string): `delete:${string}` =>
   `delete:${name}`;
-export const hideToolLabel = (
-  name: string,
-  exposed: string,
-): `hide:${string}:${string}` => `hide:${name}:${exposed}`;
-export const memberLabel = (
-  name: string,
-  server: string,
-): `members:${string}:${string}` => `members:${name}:${server}`;

@@ -33,6 +33,7 @@ import {
   ServerCancelledError,
 } from '../servers/running-server.ts';
 import { GATEWAY_VERSION } from '../version.ts';
+import type { ViewExposure } from './profiles.ts';
 
 interface Route {
   server: AggregatedServer;
@@ -60,17 +61,20 @@ export interface ToolTable {
 }
 
 /**
- * The part of a table that the given servers provide, less the hidden tools.
- * A hidden tool has no route: a call to it fails as a call to an unknown tool.
+ * The part of a table that the view's servers provide, less the hidden tools,
+ * and, for a server in Selection, only the tools it keeps: its Selection wins
+ * over the mask. A tool left out has no route: a call to it fails as a call to
+ * an unknown tool, and a tool the server adds later is left out too.
  */
 export function restrictTable(
   table: ToolTable,
-  servers: ReadonlySet<string>,
-  hidden: ReadonlySet<string> = new Set(),
+  { servers, hidden, selected }: ViewExposure,
 ): ToolTable {
   const routes = new Map(
     [...table.routes].filter(
-      ([name, route]) => servers.has(route.server.name) && !hidden.has(name),
+      ([name, route]) =>
+        servers.has(route.server.name) &&
+        (selected.get(route.server.name)?.has(name) ?? !hidden.has(name)),
     ),
   );
   return {

@@ -107,6 +107,7 @@ describe('GET /api/profiles', () => {
     expect(await one.json()).toEqual({
       servers: ['echo', 'other'],
       hide: [],
+      only: {},
     });
     expect(one.headers.get('etag')).toBe(`"${body.profiles[0]?.etag}"`);
   });
@@ -199,6 +200,7 @@ describe('PUT /api/profiles/:name', () => {
     expect(await masked.json()).toEqual({
       servers: ['echo', 'other'],
       hide: ['echo_fail'],
+      only: {},
     });
     expect((await onDisk(harness)).profiles).toMatchObject({
       work: { servers: ['echo', 'other'], hide: ['echo_fail'] },
@@ -207,6 +209,7 @@ describe('PUT /api/profiles/:name', () => {
     expect(await read.json()).toEqual({
       servers: ['echo', 'other'],
       hide: ['echo_fail'],
+      only: {},
     });
     expect((await put({ servers: ['echo', 'other'] })).status).toBe(200);
     expect((await onDisk(harness)).profiles).toMatchObject({
@@ -230,6 +233,7 @@ describe('PUT /api/profiles/:name', () => {
     expect(await written.json()).toEqual({
       servers: ['echo'],
       hide: [],
+      only: {},
       instructions: 'x'.repeat(4096),
     });
     expect((await onDisk(harness)).profiles).toMatchObject({
@@ -281,6 +285,153 @@ describe('PUT /api/profiles/:name', () => {
       ifMatch: before,
     });
     expect(await etagOf(harness, 'work')).not.toBe(before);
+  });
+
+  test('writes a Selection, reads it back, and the ETag covers it', async () => {
+    harness = await start();
+    const before = await etagOf(harness, 'work');
+    const written = await call(harness, 'PUT', '/api/profiles/work', {
+      body: { servers: ['echo', 'other'], only: { echo: ['echo_echo'] } },
+      ifMatch: before,
+    });
+    expect(written.status).toBe(200);
+    expect(await written.json()).toEqual({
+      servers: ['echo', 'other'],
+      hide: [],
+      only: { echo: ['echo_echo'] },
+    });
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: { servers: ['echo', 'other'], only: { echo: ['echo_echo'] } },
+    });
+    const after = await etagOf(harness, 'work');
+    expect(after).not.toBe(before);
+    const list = await call(harness, 'GET', '/api/profiles');
+    const { profiles } = (await list.json()) as {
+      profiles: Array<{ name: string; only: unknown }>;
+    };
+    expect(profiles.find(({ name }) => name === 'work')?.only).toEqual({
+      echo: ['echo_echo'],
+    });
+    expect(
+      (
+        await call(harness, 'PUT', '/api/profiles/work', {
+          body: { servers: ['echo', 'other'] },
+          ifMatch: after,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: ['echo', 'other'],
+    });
+  });
+
+  test.each([
+    [
+      'a duplicate in a Selection',
+      { servers: ['echo'], only: { echo: ['echo_echo', 'echo_echo'] } },
+    ],
+    [
+      'a Selection on a server that is not a member',
+      { servers: ['echo'], only: { other: ['other_echo'] } },
+    ],
+    [
+      'a server in Selection that the Profile also hides',
+      { servers: ['echo'], hide: ['echo_fail'], only: { echo: ['echo_echo'] } },
+    ],
+  ])('422 for %s', async (_label, body) => {
+    harness = await start();
+    const response = await call(harness, 'PUT', '/api/profiles/work', {
+      body,
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    expect(response.status).toBe(422);
+    expect(await readFile(file(harness), 'utf8')).toBe(CONFIG);
+  });
+
+  test('a Selection on a non-member puts no server in Selection: its hide lines are not refused', async () => {
+    harness = await start();
+    const response = await call(harness, 'PUT', '/api/profiles/work', {
+      body: {
+        servers: ['echo'],
+        hide: ['other_echo'],
+        only: { other: ['other_echo'] },
+      },
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    expect(response.status).toBe(422);
+    const { errors } = (await response.json()) as {
+      errors: Array<{ path: string }>;
+    };
+    expect(errors.map(({ path }) => path)).toEqual(['only.other']);
+  });
+
+  test('a hand-written hide line on a server in Selection can be written back, a new one is refused', async () => {
+    harness = await start(
+      CONFIG.replace(
+        '"work": ["echo", "other"], // the daily one',
+        '"work": { "servers": ["echo", "other"], "hide": ["echo_fail"], "only": { "echo": ["echo_echo"] } },',
+      ),
+    );
+    const put = async (body: unknown) =>
+      call(harness as Harness, 'PUT', '/api/profiles/work', {
+        body,
+        ifMatch: await etagOf(harness as Harness, 'work'),
+      });
+    const read = await call(harness, 'GET', '/api/profiles/work');
+    const held = (await read.json()) as object;
+    const echoed = await put({ ...held, instructions: 'hi' });
+    expect(echoed.status).toBe(200);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: {
+        hide: ['echo_fail'],
+        only: { echo: ['echo_echo'] },
+        instructions: 'hi',
+      },
+    });
+    const added = await put({
+      servers: ['echo', 'other'],
+      hide: ['echo_fail', 'echo_echo'],
+      only: { echo: ['echo_echo'] },
+    });
+    expect(added.status).toBe(422);
+    expect(
+      ((await added.json()) as { errors: Array<{ path: string }> }).errors.map(
+        ({ path }) => path,
+      ),
+    ).toEqual(['hide.1']);
+  });
+
+  test('a Selection left on a server the Profile no longer holds is not read, and the next write drops it', async () => {
+    harness = await start(
+      CONFIG.replace(
+        '"work": ["echo", "other"], // the daily one',
+        '"work": { "servers": ["other"], "only": { "echo": ["echo_echo"] } },',
+      ),
+    );
+    const read = await call(harness, 'GET', '/api/profiles/work');
+    const held = (await read.json()) as object;
+    expect(held).toEqual({ servers: ['other'], hide: [], only: {} });
+    const echoed = await call(harness, 'PUT', '/api/profiles/work', {
+      body: { ...held, servers: ['other', 'echo'] },
+      ifMatch: read.headers.get('etag') ?? '',
+    });
+    expect(echoed.status).toBe(200);
+    expect((await onDisk(harness)).profiles).toMatchObject({
+      work: ['other', 'echo'],
+    });
+  });
+
+  test('a duplicate in a Selection names its place in that Selection', async () => {
+    harness = await start();
+    const response = await call(harness, 'PUT', '/api/profiles/work', {
+      body: { servers: ['echo'], only: { echo: ['echo_echo', 'echo_echo'] } },
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    expect(
+      (
+        (await response.json()) as { errors: Array<{ path: string }> }
+      ).errors.map(({ path }) => path),
+    ).toEqual(['only.echo.1']);
   });
 
   test('428 without If-Match, 412 on a stale one', async () => {
@@ -557,6 +708,23 @@ describe('list_changed', () => {
     await waitFor(() => work.seen.length > 0);
     expect(work.seen.at(-1)).not.toContain('echo_fail');
     expect(work.seen.at(-1)).toContain('echo_echo');
+    expect(solo.seen).toEqual([]);
+  });
+
+  test('a changed Selection tells the Sessions of that Profile, and only them', async () => {
+    harness = await start();
+    const work = await watching(harness, '/mcp/work');
+    const solo = await watching(harness, '/mcp/solo');
+    const mark = await markConfig(harness);
+    await call(harness, 'PUT', '/api/profiles/work', {
+      body: { servers: ['echo', 'other'], only: { echo: ['echo_echo'] } },
+      ifMatch: await etagOf(harness, 'work'),
+    });
+    await untilReloaded(harness, mark);
+    await waitFor(() => work.seen.length > 0);
+    expect(work.seen.at(-1)).not.toContain('echo_fail');
+    expect(work.seen.at(-1)).toContain('echo_echo');
+    expect(work.seen.at(-1)).toContain('other_fail');
     expect(solo.seen).toEqual([]);
   });
 

@@ -4,6 +4,7 @@ import { Link, Route, Switch } from 'wouter';
 import { useInitialLoad } from './action.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
+import { ProfilePage } from './profile-page.tsx';
 import { ProfilesSection } from './profiles-section.tsx';
 import { ServerDetail } from './server-detail.tsx';
 import { ServerRow } from './server-list.tsx';
@@ -69,6 +70,16 @@ function DashboardBody({
             problems={problems}
             now={state.dataUpdatedAt}
             markSeen={markSeen}
+          />
+        )}
+      </Route>
+      <Route path="/profiles/:name">
+        {({ name }) => (
+          <ProfilePage
+            client={client}
+            name={name}
+            state={state.data}
+            stateLoading={state.isPending}
           />
         )}
       </Route>

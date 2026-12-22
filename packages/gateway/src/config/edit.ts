@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ownsTool } from '@umcp/contracts';
 import { applyEdits, type JSONPath, modify, parse } from 'jsonc-parser';
 import { type ProfileValue, toProfileValue } from './profile-value.ts';
 
@@ -98,18 +99,23 @@ export function setDisabled(
 
 /**
  * Removes the entry, and its name from every Profile that lists it, in the same
- * text. The masks on the entry's tools go with it: `<entry>_` is unambiguous,
- * entry names hold no `_`.
+ * text. The masks on the entry's tools and its Selection go with it.
  */
 export function removeEntry(text: string, name: string): string {
   let edited = set(text, ['mcpServers', name], undefined);
   for (const [profile, value] of Object.entries(readProfiles(edited))) {
-    const hide = value.hide.filter((tool) => !tool.startsWith(`${name}_`));
-    if (value.servers.includes(name) || hide.length !== value.hide.length) {
+    const hide = value.hide.filter((tool) => !ownsTool(name, tool));
+    const { [name]: _selection, ...only } = value.only;
+    if (
+      value.servers.includes(name) ||
+      hide.length !== value.hide.length ||
+      name in value.only
+    ) {
       edited = writeProfile(edited, profile, {
         ...value,
         servers: value.servers.filter((member) => member !== name),
         hide,
+        only,
       });
     }
   }
@@ -153,34 +159,48 @@ export function readProfiles(text: string): Record<string, ProfileValue> {
 export function profileFingerprint({
   servers,
   hide,
+  only,
   instructions,
 }: ProfileValue): string {
   return fingerprint({
     servers: [...servers].sort(),
     hide: [...hide].sort(),
+    only: Object.fromEntries(
+      Object.entries(only).map(([server, tools]) => [
+        server,
+        [...tools].sort(),
+      ]),
+    ),
     ...(instructions !== undefined && { instructions }),
   });
 }
 
-const PROFILE_KEYS: readonly string[] = ['servers', 'hide', 'instructions'];
+const PROFILE_KEYS: readonly string[] = [
+  'servers',
+  'hide',
+  'only',
+  'instructions',
+];
 
 /**
- * Writes the Profile `name`, in the list form while it hides nothing and has
- * no instructions. A Profile the file holds as an object is edited field by
+ * Writes the Profile `name`, in the list form while it hides nothing, selects
+ * nothing and has no instructions. A Profile the file holds as an object is edited field by
  * field, so its comments stay; it keeps the object form while it holds keys
  * the Gateway does not know, which a list would lose.
  */
 export function writeProfile(
   text: string,
   name: string,
-  { servers, hide, instructions }: ProfileValue,
+  { servers, hide, only, instructions }: ProfileValue,
 ): string {
+  const selects = Object.keys(only).length > 0;
   const asObject = {
     servers,
     ...(hide.length > 0 && { hide }),
+    ...(selects && { only }),
     ...(instructions !== undefined && { instructions }),
   };
-  const asList = hide.length === 0 && instructions === undefined;
+  const asList = hide.length === 0 && !selects && instructions === undefined;
   const before = storedProfile(text, name);
   if (
     isObject(before) &&

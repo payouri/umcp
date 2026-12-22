@@ -14,6 +14,14 @@
     "mongo-prudent": {
       "servers": ["mongo", "mongo-write"],
       "hide": ["mongo-write_create"]
+    },
+
+    // `only` est l'inverse : pour un serveur, les seuls tools que le Profil expose.
+    // Ceux que le serveur ajoutera plus tard restent dehors. /mcp/all ignore `only`.
+    "coolify-lecture": {
+      "servers": ["coolify", "grafana"],
+      "hide": ["grafana_create_annotation"],
+      "only": { "coolify": ["coolify_list_applications", "coolify_get_application"] }
     }
   },
 

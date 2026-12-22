@@ -3,6 +3,7 @@ import {
   INSTRUCTIONS_LIMIT,
   ProfileNameSchema,
   RESERVED_PROFILE_NAME,
+  selectingServerOf,
   type Settings,
   SettingsSchema,
   type ValidationError,
@@ -60,10 +61,13 @@ function nameFaults(name: string): ValidationError['errors'] {
       }));
 }
 
-/** A name listed twice is refused: the API never writes what a hand edit would have deduplicated. */
+/**
+ * A name listed twice is refused: the API never writes what a hand edit would
+ * have deduplicated. `field` is the path of the list (`servers`, `only.<server>`).
+ */
 function memberFaults(
   names: readonly string[],
-  field: 'servers' | 'hide',
+  field: string,
 ): ValidationError['errors'] {
   const seen = new Set<string>();
   const faults: ValidationError['errors'] = [];
@@ -75,6 +79,52 @@ function memberFaults(
       });
     }
     seen.add(name);
+  });
+  return faults;
+}
+
+/** The `hide` lines of a server in Selection, which the Gateway ignores. */
+const hiddenInSelection = (
+  profile: Pick<ProfileValue, 'servers' | 'hide' | 'only'>,
+): Map<string, string> =>
+  new Map(
+    profile.hide.flatMap((tool) => {
+      const server = selectingServerOf(profile, tool);
+      return server === undefined ? [] : [[tool, server] as const];
+    }),
+  );
+
+/**
+ * The Selection: each key names a member of the Profile, no name is listed
+ * twice, and a server in Selection gets no new `hide` line (it would be
+ * ignored). A line the Profile already holds that way can be written back as
+ * it is: the Problem `profile_hide_and_only` names it, and the page resends
+ * the whole Profile on each save.
+ */
+function selectionFaults(
+  profile: Pick<ProfileValue, 'servers' | 'hide' | 'only'>,
+  held: Pick<ProfileValue, 'servers' | 'hide' | 'only'>,
+): ValidationError['errors'] {
+  const faults: ValidationError['errors'] = [];
+  for (const [server, tools] of Object.entries(profile.only)) {
+    if (!profile.servers.includes(server)) {
+      faults.push({
+        path: `only.${server}`,
+        message: `${server} is not a server of the Profile: a Selection names a member`,
+      });
+    }
+    faults.push(...memberFaults(tools, `only.${server}`));
+  }
+  const alreadyHeld = hiddenInSelection(held);
+  const hidden = hiddenInSelection(profile);
+  profile.hide.forEach((tool, index) => {
+    const server = hidden.get(tool);
+    if (server !== undefined && alreadyHeld.get(tool) !== server) {
+      faults.push({
+        path: `hide.${index}`,
+        message: `${server} is in Selection: its hide lines are ignored, so ${tool} cannot be hidden too`,
+      });
+    }
   });
   return faults;
 }
@@ -150,7 +200,7 @@ export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
         if (readProfile(text, name) !== undefined) {
           throw new EntryExistsError(`A Profile is already named ${name}`);
         }
-        const profile = { servers, hide: [] };
+        const profile = { servers, hide: [], only: {} };
         await written(writeProfile(text, name, profile), 'add', name);
         return stored(profile);
       }),
@@ -164,6 +214,7 @@ export function createProfilesAdmin(deps: { file: ConfigFile }): ProfilesAdmin {
         refuse([
           ...memberFaults(profile.servers, 'servers'),
           ...memberFaults(profile.hide, 'hide'),
+          ...selectionFaults(profile, current),
           ...instructionsFaults(profile.instructions, current.instructions),
         ]);
         await written(writeProfile(text, name, profile), 'replace', name);

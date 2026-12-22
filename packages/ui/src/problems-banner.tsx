@@ -114,6 +114,20 @@ const DETAILED: Partial<
         `le Profil masque ${names}, qu’aucun Instantané ne connaît comme tool : le masque s’applique si le tool apparaît`,
     ],
   ],
+  profile_unknown_selected_tool: [
+    [
+      /^the Profile selects (.*), which no Snapshot knows/,
+      ([, names = '']) =>
+        `le Profil sélectionne ${names}, qu’aucun Instantané ne connaît comme tool : la Sélection s’applique si le tool apparaît`,
+    ],
+  ],
+  profile_hide_and_only: [
+    [
+      /^the Profile hides and selects on (.*): the Selection applies/,
+      ([, names = '']) =>
+        `le Profil masque et sélectionne sur ${names} : la Sélection s’applique, le masque de ce serveur est ignoré`,
+    ],
+  ],
   instructions_truncated: [
     [
       /^the instructions pass (\d+) characters/,

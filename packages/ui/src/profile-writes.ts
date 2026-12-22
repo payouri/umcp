@@ -1,0 +1,47 @@
+import { ApiError, type Client } from '@umcp/contracts';
+import { useState } from 'react';
+import { useResource } from './action.tsx';
+import { type ProfileAction, useProfileAction } from './profiles-state.ts';
+import { type ProfileLabel, profilesResource } from './resource-keys.ts';
+import { CONFIG_NOT_RELOADED_TEXT, ConfigNotReloaded } from './state-query.ts';
+
+/** What the operator reads after a refused write: a stale list, or a plain failure. */
+export function failureText(error: unknown): string {
+  if (error instanceof ConfigNotReloaded) return CONFIG_NOT_RELOADED_TEXT;
+  if (error instanceof ApiError && error.status === 412) {
+    return 'Le Profil a changé entre-temps : la liste est relue.';
+  }
+  if (error instanceof ApiError && error.status === 409) {
+    return 'Un Profil porte déjà ce nom, ou le fichier de Config est en erreur.';
+  }
+  return "L'écriture a échoué. La liste est relue.";
+}
+
+/**
+ * The writes on the Profiles, shared by the dashboard and the page of a
+ * Profile: one resource, so one action blocks every control of both.
+ */
+export function useProfileWrites(client: Client) {
+  const write = useProfileAction(client);
+  const resource = useResource(profilesResource);
+  const [failure, setFailure] = useState<{ error: unknown }>();
+
+  const perform = (
+    label: ProfileLabel,
+    action: ProfileAction,
+    done?: () => void,
+    failed?: () => void,
+  ) => {
+    void resource.run(() => write(action), {
+      label,
+      onStart: () => setFailure(undefined),
+      onSuccess: () => done?.(),
+      onError: (error) => {
+        setFailure({ error });
+        failed?.();
+      },
+    });
+  };
+
+  return { resource, failure, setFailure, perform };
+}

@@ -24,6 +24,11 @@ const HIDDEN = z.array(z.string().min(1)).meta({
     'The exposed names (entry prefix included) of the tools the Profile hides. A name listed twice is refused.',
 });
 
+const SELECTED = z.record(z.string(), z.array(z.string().min(1))).meta({
+  description:
+    'The Selection: by member entry, the only tools (exposed names, entry prefix included) the Profile exposes of it. The key must be one of `servers`, and a name listed twice is refused. An entry in `only` ignores its `hide` lines.',
+});
+
 /** What Claude Code loads of a server's `instructions` (spec section 7.4). */
 export const INSTRUCTIONS_LIMIT = 4096;
 
@@ -42,6 +47,7 @@ export const ProfileBodySchema = z.strictObject(
   {
     servers: MEMBERS,
     hide: HIDDEN.default([]),
+    only: SELECTED.default({}),
     instructions: INSTRUCTIONS.optional(),
   },
   { error: unknownField },
@@ -58,7 +64,7 @@ export const ProfileNameSchema = z
       'The Profile name: lowercase letters, digits and `-`, 32 characters at most, never `all`.',
   });
 
-/** A Profile is created with its servers only: `hide` and `instructions` come with a PUT. */
+/** A Profile is created with its servers only: `hide`, `only` and `instructions` come with a PUT. */
 export const CreateProfileSchema = z.strictObject(
   { name: ProfileNameSchema, servers: MEMBERS },
   {
@@ -80,6 +86,7 @@ export const ProfileNameParamSchema = z.object({
 export const StoredProfileSchema = z.object({
   servers: z.array(z.string()),
   hide: z.array(z.string()),
+  only: z.record(z.string(), z.array(z.string())),
   instructions: z.string().optional(),
 });
 export type StoredProfile = z.infer<typeof StoredProfileSchema>;
@@ -90,6 +97,7 @@ export const ProfilesListSchema = z.object({
       name: z.string(),
       servers: z.array(z.string()),
       hide: z.array(z.string()),
+      only: z.record(z.string(), z.array(z.string())),
       instructions: z.string().optional(),
       etag: z.string().meta({
         description: 'The ETag a write to this Profile must send as If-Match.',

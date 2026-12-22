@@ -40,6 +40,10 @@ _Avoid_: tag, groupe
 La liste de Noms exposés qu'un Profil cache. Un tool masqué disparaît du `tools/list` du Profil et un appel à ce tool est refusé comme celui d'un tool inconnu. Le Profil `all` ignore les masques.
 _Avoid_: filtre, blocklist, deny
 
+**Sélection**:
+Pour un serveur membre d'un Profil, la liste des seuls Noms exposés que le Profil en garde. Les autres tools du serveur, ceux qu'il ajoutera plus tard compris, restent hors du `tools/list` du Profil, et un appel à l'un d'eux est refusé comme celui d'un tool inconnu. C'est l'inverse du Masque. Un serveur en Sélection ignore ses lignes de Masque, et le Profil `all` ignore les Sélections.
+_Avoid_: allowlist, filtre
+
 **Profil par défaut**:
 Le Profil que voit une Session qui n'en choisit aucun. Tant qu'il n'est pas défini, ou qu'il est désactivé, cette Session voit tous les tools du Gateway.
 _Avoid_: profil implicite

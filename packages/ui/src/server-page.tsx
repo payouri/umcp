@@ -97,6 +97,7 @@ function Editing({
   const [state, setState] = useState(loaded);
   useLeaveGuard(
     loaded !== undefined && state !== undefined && entryEdited(loaded, state),
+    'Les modifications de l’entrée ne sont pas enregistrées : elles seront perdues.',
   );
   const [faults, setFaults] = useState<Fault[]>(() =>
     'error' in split || !invalid

@@ -5,12 +5,12 @@ import type { GuardEnv } from './guard.ts';
 import { mountProfileRoutes } from './profile-routes.ts';
 
 describe('mountProfileRoutes', () => {
-  test('PUT hands the validated body to replace, hide defaulting to []', async () => {
+  test('PUT hands the validated body to replace, hide defaulting to [] and only to {}', async () => {
     const seen: unknown[] = [];
     const admin = {
       replace: async (_name: string, profile: unknown) => {
         seen.push(profile);
-        return { servers: ['a'], hide: [], etag: 'e' };
+        return { servers: ['a'], hide: [], only: {}, etag: 'e' };
       },
     } as unknown as ProfilesAdmin;
     const app = new OpenAPIHono<GuardEnv>();
@@ -23,6 +23,8 @@ describe('mountProfileRoutes', () => {
     });
 
     expect(answer.status).toBe(200);
-    expect(seen).toEqual([{ servers: ['a'], hide: [], instructions: 'hi' }]);
+    expect(seen).toEqual([
+      { servers: ['a'], hide: [], only: {}, instructions: 'hi' },
+    ]);
   });
 });

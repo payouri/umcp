@@ -141,6 +141,24 @@ test('an edited entry asks before a link of the nav leaves, and goes once confir
   await waitFor(() => expect(location.pathname).toBe('/ui/secrets'));
 });
 
+test('an edited entry asks before Forward leaves, and Annuler stays with the draft', async () => {
+  await openPage('a', { a: { command: 'ping-server' } });
+  const nav = within(screen.getByRole('navigation', { name: 'Écrans' }));
+  fireEvent.click(nav.getByRole('link', { name: 'Secrets' }));
+  await waitFor(() => expect(location.pathname).toBe('/ui/secrets'));
+  history.back();
+  await screen.findByRole('heading', { name: 'a', level: 2 });
+  await unfold();
+  fireEvent.change(command(), { target: { value: 'mine' } });
+
+  history.forward();
+  const dialog = await screen.findByRole('dialog');
+  expect(location.pathname).toBe('/ui/servers/a');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(command().value).toBe('mine');
+});
+
 test('closing or reloading the tab prompts only while the entry is edited', async () => {
   await openPage('a', { a: { command: 'ping-server' } });
   await unfold();

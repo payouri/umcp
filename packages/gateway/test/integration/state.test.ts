@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
+import { McpServer } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import {
   type Client,
   createClient,
@@ -7,6 +9,7 @@ import {
   stateRoute,
   stopServerRoute,
 } from '@umcp/contracts';
+import type { FakeProgram } from '@umcp/platform';
 import { echoProgram, PORT, startHarness, TOKEN, urlOf } from './helpers.ts';
 
 let harness: Awaited<ReturnType<typeof startHarness>> | undefined;
@@ -148,4 +151,39 @@ test('restart and stop answer 404 for a name that is not a launchable server', a
       expect(error).toMatchObject({ status: 404 });
     }
   }
+});
+
+test('/api/state carries the annotations a server declares on its tools, and nothing else', async () => {
+  const annotated: FakeProgram = ({ stdin, stdout }) => {
+    const server = new McpServer({ name: 'ann', version: '1.0.0' });
+    const reply = () => ({ content: [{ type: 'text' as const, text: 'ok' }] });
+    server.registerTool('peek', { annotations: { readOnlyHint: true } }, reply);
+    server.registerTool(
+      'wipe',
+      { annotations: { readOnlyHint: false, destructiveHint: true } },
+      reply,
+    );
+    server.registerTool(
+      'title_only',
+      { annotations: { title: 'Only a title' } },
+      reply,
+    );
+    server.registerTool('bare', {}, reply);
+    return server.connect(new StdioServerTransport(stdin, stdout));
+  };
+  harness = await startHarness(
+    { ann: { command: 'ann-server' } },
+    { 'ann-server': annotated },
+  );
+  const tools = (await clientOf().call(stateRoute)).servers.ann?.snapshot
+    ?.tools;
+  const byName = Object.fromEntries(
+    (tools ?? []).map(({ name, ...hints }) => [name, hints]),
+  );
+  expect(byName).toEqual({
+    peek: { readOnlyHint: true },
+    wipe: { readOnlyHint: false, destructiveHint: true },
+    title_only: {},
+    bare: {},
+  });
 });

@@ -30,7 +30,7 @@ import {
   assembleInstructions,
   profileProblems,
   resolveView,
-  viewHidden,
+  viewExposure,
   viewNames,
   viewServers,
 } from './mcp/profiles.ts';
@@ -91,6 +91,16 @@ const DEFAULT_LOG_LEVEL = 'info';
 
 const sameNames = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((name) => b.has(name));
+
+const sameSelections = (
+  a: ReadonlyMap<string, ReadonlySet<string>>,
+  b: ReadonlyMap<string, ReadonlySet<string>>,
+) =>
+  a.size === b.size &&
+  [...a].every(([server, tools]) => {
+    const other = b.get(server);
+    return other !== undefined && sameNames(tools, other);
+  });
 
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -441,10 +451,19 @@ export function createGateway(deps: GatewayDeps): Gateway {
         if (server?.snapshotAt === undefined) return undefined;
         return {
           at: new Date(server.snapshotAt).toISOString(),
-          tools: server.tools.map(({ name: tool, description }) => ({
-            name: tool,
-            ...(description !== undefined && { description }),
-          })),
+          tools: server.tools.map(
+            ({ name: tool, description, annotations }) => {
+              const { readOnlyHint, destructiveHint } = annotations ?? {};
+              return {
+                name: tool,
+                ...(description !== undefined && { description }),
+                ...(typeof readOnlyHint === 'boolean' && { readOnlyHint }),
+                ...(typeof destructiveHint === 'boolean' && {
+                  destructiveHint,
+                }),
+              };
+            },
+          ),
           ...(server.instructions !== undefined && {
             instructions: server.instructions,
           }),
@@ -557,12 +576,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
 
   const makeRelay = (view: string): Relay =>
     createRelay(
-      () =>
-        restrictTable(
-          table,
-          viewServers(store.config, view),
-          viewHidden(store.config, view),
-        ),
+      () => restrictTable(table, viewExposure(store.config, view)),
       log,
       {
         profile: view,
@@ -647,20 +661,19 @@ export function createGateway(deps: GatewayDeps): Gateway {
     const defaultBefore = resolveView(before, undefined);
     const defaultAfter = resolveView(after, undefined);
     for (const [view, relay] of relaysByView ?? []) {
-      const was = viewServers(before, view);
-      const now = viewServers(after, view);
-      const reshaped = !sameNames(was, now);
+      const was = viewExposure(before, view);
+      const now = viewExposure(after, view);
+      const reshaped = !sameNames(was.servers, now.servers);
       const touchedHere = [...touched].some(
-        (name) => was.has(name) || now.has(name),
+        (name) => was.servers.has(name) || now.servers.has(name),
       );
-      const maskMoved = !sameNames(
-        viewHidden(before, view),
-        viewHidden(after, view),
-      );
+      const exposureMoved =
+        !sameNames(was.hidden, now.hidden) ||
+        !sameSelections(was.selected, now.selected);
       const defaultMoved =
         defaultBefore !== defaultAfter &&
         (view === defaultBefore || view === defaultAfter);
-      if (reshaped || touchedHere || maskMoved || defaultMoved)
+      if (reshaped || touchedHere || exposureMoved || defaultMoved)
         relay.notifyToolsChanged();
     }
 

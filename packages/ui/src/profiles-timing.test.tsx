@@ -84,7 +84,6 @@ const createButton = () =>
   screen.getByRole('button', { name: 'Créer le Profil' });
 const defaultSelect = () =>
   document.getElementById('default-profile') as HTMLSelectElement;
-const echoBox = () => screen.getByRole('checkbox', { name: 'echo' });
 
 test('an action on a Profile blocks the whole section, and shows its indicator after the delay', async () => {
   const clock = createFakeClock();
@@ -100,7 +99,6 @@ test('an action on a Profile blocks the whole section, and shows its indicator a
   expect(defaultSelect().getAttribute('aria-disabled')).toBe('true');
   expect(newName().getAttribute('aria-disabled')).toBe('true');
   expect(createButton().getAttribute('aria-disabled')).toBe('true');
-  expect(echoBox().getAttribute('aria-disabled')).toBe('true');
   expect(profileSwitch().hasAttribute('data-pending')).toBe(false);
 
   fireEvent.change(newName(), { target: { value: 'coolify' } });
@@ -127,7 +125,6 @@ test('an action on a Profile blocks the whole section, and shows its indicator a
     expect(profileSwitch().hasAttribute('aria-disabled')).toBe(false);
   });
   expect(newName().hasAttribute('aria-disabled')).toBe(false);
-  expect(echoBox().hasAttribute('aria-disabled')).toBe(false);
 }, 15_000);
 
 test('the section shows its indicator on the first load, never an empty list', async () => {

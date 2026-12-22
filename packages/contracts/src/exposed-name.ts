@@ -14,6 +14,30 @@ export function exposedName(entry: string, tool: string): string {
   return tool.startsWith(`${entry}_`) ? sanitized : `${entry}_${sanitized}`;
 }
 
+/**
+ * Whether the exposed name is one of the entry's tools: `<entry>_` is
+ * unambiguous, entry names hold no `_`.
+ */
+export const ownsTool = (entry: string, tool: string): boolean =>
+  tool.startsWith(`${entry}_`);
+
+/**
+ * The member of the Profile whose Selection holds the exposed name's server,
+ * if any: that server is in Selection and its `hide` lines are ignored. A key
+ * of `only` that is not a member selects nothing (spec section 7.1).
+ */
+export function selectingServerOf(
+  profile: {
+    servers: readonly string[];
+    only: Readonly<Record<string, readonly string[]>>;
+  },
+  tool: string,
+): string | undefined {
+  return Object.keys(profile.only).find(
+    (server) => profile.servers.includes(server) && ownsTool(server, tool),
+  );
+}
+
 /** The block a server's `instructions` take in a Profile's assembled text (spec 7.4). */
 export function instructionsBlock(entry: string, instructions: string): string {
   return `## ${entry} (tools préfixés ${entry}_)\n${instructions}`;

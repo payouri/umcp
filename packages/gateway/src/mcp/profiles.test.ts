@@ -6,6 +6,7 @@ import {
   profileProblems,
   resolveView,
   viewHidden,
+  viewSelected,
   viewServers,
 } from './profiles.ts';
 
@@ -80,6 +81,41 @@ describe('viewHidden', () => {
     };
     expect(hiddenOnMcp(true)).toEqual(['a_drop']);
     expect(hiddenOnMcp(false)).toEqual([]);
+  });
+});
+
+describe('viewSelected', () => {
+  const parsed = config({
+    mcpServers: servers,
+    profiles: {
+      p: {
+        servers: ['a', 'b'],
+        hide: ['a_drop', 'b_drop'],
+        only: { a: ['a_x'], c: ['c_y'] },
+      },
+      plain: ['a'],
+    },
+  });
+
+  test('a member in Selection keeps the names it lists, a non-member is ignored', () => {
+    expect([...viewSelected(parsed, 'p')]).toEqual([['a', new Set(['a_x'])]]);
+    expect([...viewSelected(parsed, 'plain')]).toEqual([]);
+  });
+
+  test('all ignores the Selections', () => {
+    expect([...viewSelected(parsed, 'all')]).toEqual([]);
+  });
+
+  test('a server in Selection has its hide lines ignored, the others keep theirs', () => {
+    expect([...viewHidden(parsed, 'p')]).toEqual(['b_drop']);
+  });
+
+  test('an empty Selection exposes nothing of the server', () => {
+    const empty = config({
+      mcpServers: servers,
+      profiles: { p: { servers: ['a'], only: { a: [] } } },
+    });
+    expect(viewSelected(empty, 'p').get('a')?.size).toBe(0);
   });
 });
 
@@ -193,6 +229,49 @@ describe('profileProblems', () => {
     expect(problems[0]?.message).toContain('a_ghost');
     expect(problems[0]?.message).not.toContain('a_drop');
     expect(Object.keys(parsed.profiles)).toEqual(['p']);
+  });
+
+  test('a selected name no Snapshot knows, or that is not of its server, is a warning', () => {
+    const parsed = config({
+      mcpServers: servers,
+      profiles: {
+        p: { servers: ['a', 'b'], only: { a: ['a_x', 'a_ghost', 'b_y'] } },
+      },
+    });
+    const problems = profileProblems(
+      parsed,
+      () => undefined,
+      new Set(['a_x', 'b_y']),
+    );
+    expect(problems.map((p) => `${p.code}:${p.carrier.name}`)).toEqual([
+      'profile_unknown_selected_tool:p',
+    ]);
+    expect(problems[0]?.message).toContain('a_ghost');
+    expect(problems[0]?.message).toContain('b_y');
+    expect(problems[0]?.message).not.toContain('a_x,');
+  });
+
+  test('a Profile that hides and selects on the same server raises a Problem, and keeps the Selection', () => {
+    const parsed = config({
+      mcpServers: servers,
+      profiles: {
+        p: {
+          servers: ['a', 'b'],
+          hide: ['a_drop', 'b_drop'],
+          only: { a: ['a_x'] },
+        },
+      },
+    });
+    const problems = profileProblems(
+      parsed,
+      () => undefined,
+      new Set(['a_x', 'a_drop', 'b_drop']),
+    );
+    expect(problems.map((p) => `${p.code}:${p.carrier.name}`)).toEqual([
+      'profile_hide_and_only:p',
+    ]);
+    expect(problems[0]?.message).toContain('on a:');
+    expect([...viewSelected(parsed, 'p').keys()]).toEqual(['a']);
   });
 
   test('a missing entry is a warning, a disabled one is not, an empty Profile is fine', () => {

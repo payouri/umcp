@@ -146,7 +146,9 @@ describe('profiles', () => {
     const config = parsed({
       profiles: { ok: ['a'], Bad_Name: ['a'], notalist: 'a', mixed: ['a', 1] },
     });
-    expect(config.profiles).toEqual({ ok: { servers: ['a'], hide: [] } });
+    expect(config.profiles).toEqual({
+      ok: { servers: ['a'], hide: [], only: {} },
+    });
     expect(config.problems.map((p) => [p.code, p.carrier])).toEqual([
       ['profile_discarded', { kind: 'profile', name: 'Bad_Name' }],
       ['profile_discarded', { kind: 'profile', name: 'notalist' }],
@@ -156,20 +158,20 @@ describe('profiles', () => {
 
   test('a duplicate written by hand is removed', () => {
     expect(parsed({ profiles: { p: ['a', 'b', 'a'] } }).profiles).toEqual({
-      p: { servers: ['a', 'b'], hide: [] },
+      p: { servers: ['a', 'b'], hide: [], only: {} },
     });
   });
 
   test('the object form carries servers and a mask, deduplicated', () => {
     const config = parsed({
       profiles: {
-        p: { servers: ['a', 'a'], hide: ['a_x', 'a_x'] },
+        p: { servers: ['a', 'a'], hide: ['a_x', 'a_x'], only: {} },
         q: { servers: ['a'] },
       },
     });
     expect(config.profiles).toEqual({
-      p: { servers: ['a'], hide: ['a_x'] },
-      q: { servers: ['a'], hide: [] },
+      p: { servers: ['a'], hide: ['a_x'], only: {} },
+      q: { servers: ['a'], hide: [], only: {} },
     });
     expect(config.problems).toEqual([]);
   });
@@ -192,9 +194,38 @@ describe('profiles', () => {
     ]);
   });
 
+  test('the Selection is read by server, deduplicated, and absent means none', () => {
+    const config = parsed({
+      profiles: {
+        p: { servers: ['a', 'b'], only: { a: ['a_x', 'a_x', 'a_y'] } },
+        q: { servers: ['a'] },
+      },
+    });
+    expect(config.profiles.p?.only).toEqual({ a: ['a_x', 'a_y'] });
+    expect(config.profiles.q?.only).toEqual({});
+    expect(config.problems).toEqual([]);
+  });
+
+  test('a Selection on a server that is not a member is not read', () => {
+    const config = parsed({
+      profiles: { p: { servers: ['a'], only: { a: ['a_x'], b: ['b_y'] } } },
+    });
+    expect(config.profiles.p?.only).toEqual({ a: ['a_x'] });
+  });
+
+  test('a Selection that is not a record of lists drops the Profile', () => {
+    const config = parsed({
+      profiles: {
+        a: { servers: ['a'], only: ['a_x'] },
+        b: { servers: ['a'], only: { a: 'a_x' } },
+      },
+    });
+    expect(Object.keys(config.profiles)).toEqual([]);
+  });
+
   test('an empty Profile is valid, with no Problem', () => {
     const config = parsed({ profiles: { p: [] } });
-    expect(config.profiles).toEqual({ p: { servers: [], hide: [] } });
+    expect(config.profiles).toEqual({ p: { servers: [], hide: [], only: {} } });
     expect(config.problems).toEqual([]);
   });
 });

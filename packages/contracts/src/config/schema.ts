@@ -144,13 +144,18 @@ const PROFILE_SERVERS = z.array(z.string()).meta({
   description: 'The entries this Profile exposes. The order does not matter.',
 });
 
-/** A Profile as an object: its servers, and the tools it hides from them. */
+/** A Profile as an object: its servers, the tools it hides from them, and the only tools it exposes of some. */
 export const ProfileObjectSchema = z.object({
   servers: PROFILE_SERVERS,
   hide: z.array(z.string()).optional().meta({
     description:
       'The exposed names (entry prefix included, as in `mongo-write_drop-collection`) of the tools this Profile hides. A hidden tool is absent from `tools/list` and refused like an unknown tool. `/mcp/all` ignores it.',
     default: [],
+  }),
+  only: z.record(z.string(), z.array(z.string())).optional().meta({
+    description:
+      'The Selection: for a member entry, the only tools the Profile exposes of it, by exposed name (entry prefix included, as in `coolify_list_applications`). The other tools of the entry, those it adds later too, are absent from `tools/list` and refused like an unknown tool. An entry in `only` ignores its `hide` lines. `/mcp/all` ignores it.',
+    default: {},
   }),
   instructions: z.string().optional().meta({
     description:

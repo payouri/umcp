@@ -8,6 +8,7 @@ import {
   putProfileRoute,
 } from '@umcp/contracts';
 import { useCallback } from 'react';
+import type { ProfilePutBody } from './profile-draft.ts';
 import {
   STATE_KEY,
   STATE_POLL_MS,
@@ -30,23 +31,13 @@ export function profilesQueryOptions(client: Client) {
   });
 }
 
-/** The fields a write changes; the others keep the Profile's current value. */
-export type ProfileChange = Partial<
-  Pick<
-    Extract<ProfileAction, { kind: 'write' }>,
-    'servers' | 'hide' | 'instructions'
-  >
->;
-
 export type ProfileAction =
   | { kind: 'create'; name: string }
   | {
       /** A whole Profile write: what is left out (instructions) is removed. */
       kind: 'write';
       name: string;
-      servers: string[];
-      hide: string[];
-      instructions?: string;
+      body: ProfilePutBody;
       etag: string;
     }
   | { kind: 'delete'; name: string; etag: string }
@@ -60,13 +51,7 @@ async function perform(client: Client, action: ProfileAction) {
   } else if (action.kind === 'write') {
     await client.call(putProfileRoute, {
       params: { name: action.name },
-      body: {
-        servers: action.servers,
-        hide: action.hide,
-        ...(action.instructions !== undefined && {
-          instructions: action.instructions,
-        }),
-      },
+      body: action.body,
       headers: { 'if-match': `"${action.etag}"` },
     });
   } else if (action.kind === 'delete') {

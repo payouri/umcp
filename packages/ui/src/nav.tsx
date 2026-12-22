@@ -3,7 +3,7 @@ import { useGuardedLink } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 
 const ITEMS = [
-  { href: '/', label: 'Serveurs', prefixes: ['/servers', '/add'] },
+  { href: '/', label: 'Serveurs', prefixes: ['/servers', '/profiles', '/add'] },
   { href: '/secrets', label: 'Secrets', prefixes: [] },
   { href: '/tokens', label: 'Jetons', prefixes: [] },
   { href: '/backup', label: 'Sauvegarde', prefixes: [] },
