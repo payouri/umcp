@@ -4,7 +4,7 @@ import {
   looksLikeSecretName,
   type SecretState,
 } from '@umcp/contracts';
-import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
@@ -307,6 +307,73 @@ const FORM_PATHS = [
   ...entryOptions().map((o) => o.key),
 ];
 
+/**
+ * The delays and the memory limit, folded away until they matter: open from
+ * the start when one has a value, and open as soon as an error lands on one.
+ */
+function AdvancedSettings({
+  state,
+  onChange,
+  faults,
+  globalIdleTimeout,
+}: {
+  state: EditorState;
+  onChange: (state: EditorState) => void;
+  faults: readonly Fault[];
+  globalIdleTimeout?: string;
+}) {
+  const options = entryOptions();
+  const hasValue = options.some((o) => stringField(state.draft, o.key) !== '');
+  const hasFault = options.some((o) => under(faults, o.key).length > 0);
+  const [open, setOpen] = useState(hasValue || hasFault);
+  const [faulted, setFaulted] = useState(hasFault);
+  if (hasFault !== faulted) {
+    setFaulted(hasFault);
+    if (hasFault) setOpen(true);
+  }
+  return (
+    <details
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      className="group"
+    >
+      <summary className="flex w-fit cursor-pointer items-center gap-1.5 rounded-(--radius) text-sm font-medium outline-none focus-ring">
+        <ChevronRight
+          aria-hidden
+          className="size-4 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+        />
+        Réglages avancés
+      </summary>
+      <div className="mt-5 flex flex-col gap-5">
+        {options.map((option) => {
+          const { hint, placeholder } = optionHint(option, globalIdleTimeout);
+          return (
+            <Field
+              key={option.key}
+              label={OPTION_LABELS[option.key]}
+              hint={hint}
+              faults={under(faults, option.key)}
+            >
+              {(id, field) => (
+                <Input
+                  id={id}
+                  {...field}
+                  className="mono-inline"
+                  placeholder={placeholder}
+                  value={stringField(state.draft, option.key)}
+                  onChange={(e) =>
+                    onChange(setField(state, option.key, e.target.value))
+                  }
+                />
+              )}
+            </Field>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
 export function EntryEditor({
   state,
   onChange,
@@ -423,30 +490,12 @@ export function EntryEditor({
               />
             )}
           </Field>
-          {entryOptions().map((option) => {
-            const { hint, placeholder } = optionHint(option, globalIdleTimeout);
-            return (
-              <Field
-                key={option.key}
-                label={OPTION_LABELS[option.key]}
-                hint={hint}
-                faults={under(faults, option.key)}
-              >
-                {(id, field) => (
-                  <Input
-                    id={id}
-                    {...field}
-                    className="mono-inline"
-                    placeholder={placeholder}
-                    value={stringField(state.draft, option.key)}
-                    onChange={(e) =>
-                      onChange(setField(state, option.key, e.target.value))
-                    }
-                  />
-                )}
-              </Field>
-            );
-          })}
+          <AdvancedSettings
+            state={state}
+            onChange={onChange}
+            faults={faults}
+            globalIdleTimeout={globalIdleTimeout}
+          />
           <div className="flex items-center gap-3">
             <Switch
               id={disabledId}

@@ -426,6 +426,14 @@ Champ, zone de texte, liste : 34 px de haut, fond transparent, bordure `--input`
 
 Lignes séparées par `--border`, métriques alignées à droite en chiffres tabulaires, nom de l'entrée en mono 500 et paquet en mono 12 px `--muted-foreground` dessous. Les paquets longs passent à la ligne.
 
+### Section repliable
+
+Un `<details>` natif, pour ce qui sert rarement : les « Réglages avancés » d'une entrée (les trois délais et la mémoire maximale). Le résumé est en 14 px 500, précédé d'un chevron de 16 px qui pivote de 90° à l'ouverture (transition de 150 ms), avec l'anneau de focus des contrôles. Fermée au repos, elle s'ouvre d'emblée si l'un de ses champs a une valeur, et s'ouvre seule dès qu'une erreur tombe sur l'un d'eux : une faute ne reste jamais cachée. Le contenu garde l'écart de 20 px des champs du formulaire, et ne reçoit ni bordure ni fond.
+
+### Barre d'action collée
+
+La barre d'une page dont la liste peut s'allonger (l'ajout de serveurs) : `position: sticky` au bas de l'écran, fond `--background`, filet de 1 px `--border` au-dessus, 12 px de marge verticale. À gauche, le compte en 14 px (« 2 entrées à importer »), à droite l'action principale de la zone, seule en `--primary`. Elle n'a ni ombre ni halo, et disparaît quand il n'y a plus rien à faire. Elle ne cache ni le dernier champ de la page, puisqu'elle est dans le flux, ni un champ atteint au clavier : `styles.css` réserve sa hauteur en `scroll-padding-bottom` tant qu'elle est là (`[data-import-bar]`).
+
 ### Bloc de code et stderr
 
 Fond `--background`, bordure `--border`, mono 13 px, interligne de 1,5. Le texte passe à la ligne plutôt que d'être coupé. Bouton « Copier » en haut à droite.

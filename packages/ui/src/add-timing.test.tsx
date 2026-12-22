@@ -85,9 +85,6 @@ test('Importer stays blocked until the entry to replace has been read', async ()
     expect(radio.getAttribute('aria-disabled')).toBe('true');
     expect(radio.disabled).toBe(false);
   }
-  const field = screen.getByLabelText<HTMLTextAreaElement>('Bloc mcpServers');
-  expect(field.readOnly).toBe(false);
-  expect(field.hasAttribute('aria-disabled')).toBe(false);
   expect(
     screen
       .getByLabelText<HTMLInputElement>('Commande')
@@ -123,8 +120,6 @@ test('the fields are locked while an import runs', async () => {
   await waitFor(() =>
     expect(importButton().getAttribute('aria-disabled')).toBe('true'),
   );
-  const paste_ = screen.getByLabelText<HTMLTextAreaElement>('Bloc mcpServers');
-  expect(paste_.readOnly).toBe(true);
   expect(
     screen.getByLabelText<HTMLInputElement>('Valeur de HEROKU_API_KEY')
       .readOnly,
@@ -227,13 +222,17 @@ test('a paste made before the state arrives shows no entry until the collision c
     return gate.fetch;
   });
   await paste({ echo: { command: 'new' } });
-  const field = screen.getByLabelText('Bloc mcpServers');
-  expect(field.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+  const busy = () =>
+    screen
+      .getByText(/entrée lue/)
+      .closest('[aria-busy]')
+      ?.getAttribute('aria-busy');
+  expect(busy()).toBe('true');
   expect(screen.queryByLabelText('Entrée echo')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Importer' })).toBeNull();
 
   gate.release();
   await screen.findByText(/existe déjà/);
-  expect(field.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('false');
+  expect(busy()).toBe('false');
   expect(importButton()).toBeDefined();
 });

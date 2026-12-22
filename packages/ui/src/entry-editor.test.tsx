@@ -422,3 +422,176 @@ test('the global idle timeout leaves the other options alone', () => {
     placeholder: '',
   });
 });
+
+const advanced = (scope: { getByText: (t: string) => HTMLElement } = screen) =>
+  scope.getByText('Réglages avancés').closest('details') as HTMLDetailsElement;
+
+test('a read block leaves a summary of names in place of the box, values included nowhere', async () => {
+  await open('/add');
+  await paste({
+    mcpServers: {
+      github: { command: 'npx', env: { GITHUB_TOKEN: 'ghp-very-secret' } },
+      grafana: { command: 'npx' },
+    },
+  });
+  expect(screen.getByText(/2 entrées lues/).textContent).toContain(
+    'github, grafana',
+  );
+  expect(screen.queryByLabelText('Bloc mcpServers')).toBeNull();
+  expect(screen.getByText(/2 entrées lues/).textContent).not.toContain(
+    'ghp-very-secret',
+  );
+  const textareas = [...document.querySelectorAll('textarea')];
+  expect(textareas.some((t) => t.value.includes('ghp-very-secret'))).toBe(
+    false,
+  );
+});
+
+test('a block that does not read keeps the box open with its error', async () => {
+  await open('/add');
+  const field =
+    await screen.findByLabelText<HTMLTextAreaElement>('Bloc mcpServers');
+  fireEvent.change(field, { target: { value: '{ nope' } });
+  expect(await screen.findByRole('alert')).toBeDefined();
+  expect(field.value).toBe('{ nope');
+  expect(screen.queryByText(/entrée lue/)).toBeNull();
+});
+
+test('a second block adds its entries and leaves the cards already there as edited', async () => {
+  await open('/add');
+  await paste({ a: { command: 'npx' } });
+  expect(document.activeElement).toBe(screen.getByText(/1 entrée lue/));
+  fireEvent.change(card('a').getByLabelText('Commande'), {
+    target: { value: 'edited' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Coller un autre bloc' }));
+  const box =
+    await screen.findByLabelText<HTMLTextAreaElement>('Bloc mcpServers');
+  expect(box.value).toBe('');
+  expect(document.activeElement).toBe(box);
+  fireEvent.change(box, {
+    target: { value: JSON.stringify({ b: { command: 'npx' } }) },
+  });
+  expect(await screen.findByLabelText('Entrée b')).toBeDefined();
+  expect(card('a').getByLabelText<HTMLInputElement>('Commande').value).toBe(
+    'edited',
+  );
+  expect(screen.getByText(/2 entrées à importer/)).toBeDefined();
+});
+
+test('the lower of two cards with the same name flags it and is refused until renamed', async () => {
+  const g = await open('/add');
+  await paste({ twin: { command: 'first' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Coller un autre bloc' }));
+  fireEvent.change(await screen.findByLabelText('Bloc mcpServers'), {
+    target: { value: JSON.stringify({ twin: { command: 'second' } }) },
+  });
+  const cards = await screen.findAllByLabelText('Entrée twin');
+  expect(
+    within(cards[0] as HTMLElement).queryByText(/porte déjà le nom/),
+  ).toBeNull();
+  expect(
+    within(cards[1] as HTMLElement).getByText(/porte déjà le nom/),
+  ).toBeDefined();
+
+  fireEvent.click(importButton());
+  await screen.findByText('Importée : twin');
+  expect(
+    await screen.findByText(
+      /Une autre entrée de la liste porte ce nom|existe déjà/,
+    ),
+  ).toBeDefined();
+  expect(g.requests.filter((r) => r === 'POST /api/servers')).toHaveLength(1);
+  const file = await readFile(configFile(g), 'utf8');
+  expect(file).toContain('"first"');
+  expect(file).not.toContain('"second"');
+});
+
+test('the advanced settings are folded on both pages unless one has a value', async () => {
+  await open('/add');
+  await paste({
+    a: { command: 'npx' },
+    b: { command: 'npx', callTimeout: '2m' },
+  });
+  expect(advanced(card('a')).open).toBe(false);
+  expect(advanced(card('b')).open).toBe(true);
+  cleanup();
+  await gateway?.close();
+
+  await open('/servers/echo', { echo: { command: 'ping-server' } });
+  await screen.findByLabelText('Commande');
+  expect(advanced().open).toBe(false);
+  expect(screen.getByLabelText('Commande')).toBeDefined();
+  expect(screen.getByRole('switch', { name: 'Désactivée' })).toBeDefined();
+});
+
+test('the advanced settings open when an error lands on one of them', async () => {
+  const refuse = (inner: typeof fetch): typeof fetch =>
+    Object.assign(
+      (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+        init?.method === 'POST' && urlOf(input) === '/api/servers'
+          ? Promise.resolve(
+              Response.json(
+                {
+                  error: 'x',
+                  errors: [{ path: 'entry.callTimeout', message: 'trop long' }],
+                },
+                { status: 422 },
+              ),
+            )
+          : inner(input, init),
+      { preconnect: () => {} },
+    );
+  await open('/add', {}, refuse);
+  await paste({ a: { command: 'npx' } });
+  const a = card('a');
+  expect(advanced(a).open).toBe(false);
+  fireEvent.click(importButton());
+  expect(await a.findByText('trop long')).toBeDefined();
+  expect(advanced(a).open).toBe(true);
+});
+
+test('a server typed in a blank card imports without any JSON, beside a pasted one', async () => {
+  const g = await open('/add');
+  await screen.findByLabelText('Bloc mcpServers');
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Remplir un formulaire' }),
+  );
+  fireEvent.change(await screen.findByLabelText('Nom'), {
+    target: { value: 'typed' },
+  });
+  type('Commande', 'npx');
+  fireEvent.click(importButton());
+  await screen.findByText('Importée : typed');
+  expect(g.requests).toContain('POST /api/servers');
+  expect(await readFile(configFile(g), 'utf8')).toContain('"typed"');
+  expect(screen.queryByRole('button', { name: 'Importer' })).toBeNull();
+});
+
+test('Retirer drops a card without touching the Config, and the import skips it', async () => {
+  const g = await open('/add');
+  await paste({ a: { command: 'npx' }, b: { command: 'npx' } });
+  fireEvent.click(card('a').getByRole('button', { name: /Retirer/ }));
+  expect(screen.queryByLabelText('Entrée a')).toBeNull();
+  expect(g.requests).not.toContain('POST /api/servers');
+  fireEvent.click(importButton());
+  await screen.findByText('Importée : b');
+  expect(g.requests.filter((r) => r === 'POST /api/servers')).toHaveLength(1);
+  expect(await readFile(configFile(g), 'utf8')).not.toContain('"a"');
+});
+
+test('the import bar counts the cards, stays with three of them, and goes once all are imported', async () => {
+  await open('/add');
+  await paste({
+    a: { command: 'npx' },
+    b: { command: 'npx' },
+    c: { command: 'npx' },
+  });
+  expect(screen.getByText('3 entrées à importer')).toBeDefined();
+  const bar = importButton().closest('[data-import-bar]') as HTMLElement;
+  expect(bar.className).toContain('sticky');
+  expect(bar.className).toContain('bottom-0');
+  fireEvent.click(importButton());
+  await screen.findByText('Importée : c');
+  expect(document.querySelector('[data-import-bar]')).toBeNull();
+});

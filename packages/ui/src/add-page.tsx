@@ -8,7 +8,8 @@ import {
   parsePaste,
   suggestName,
 } from '@umcp/contracts';
-import { useMemo, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
 import { BackLink } from './back-link.tsx';
 import { Alert } from './components/ui/alert.tsx';
@@ -60,6 +61,17 @@ const itemOf = (entry: PastedEntry, key: number): Item => ({
   status: 'idle',
 });
 
+/** The card of the form filled in by hand: nothing to start from. */
+const blankItem = (key: number): Item =>
+  itemOf({ name: '', draft: {}, env: [], warnings: [] }, key);
+
+const countOf = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+// The box under the cursor goes away once read, and comes back on demand: the
+// focus follows what replaces it instead of falling back to the page.
+const focusOnMount = (element: HTMLElement | null) => element?.focus();
+
 const READ_FAILED = "Impossible de lire l'entrée à remplacer.";
 
 // Reading an entry to replace and the import block each other: an import must
@@ -96,6 +108,17 @@ export function AddPage({
   const [text, setText] = useState('');
   const [error, setError] = useState<string>();
   const [items, setItems] = useState<Item[]>([]);
+  // The names of the block read last: once a block is read, the box is emptied
+  // and this is all that stays of it, so no value lingers on screen.
+  const [lastRead, setLastRead] = useState<string[]>();
+  const [pasting, setPasting] = useState(true);
+  // A card's key never repeats, whatever its origin: a block pasted later or a
+  // blank card must not take the key of a card still on screen.
+  const nextKey = useRef(0);
+  const newKey = () => {
+    nextKey.current += 1;
+    return nextKey.current;
+  };
   const reading = useResource(addReadResource, {
     blockedBy: BLOCKED_BY_IMPORT,
   });
@@ -114,23 +137,44 @@ export function AddPage({
     );
 
   const read = (value: string) => {
-    setText(value);
     if (value.trim() === '') {
+      setText(value);
       setError(undefined);
-      setItems([]);
       return;
     }
     const result = parsePaste(value);
     if (!result.ok) {
+      setText(value);
       setError(result.error);
-      setItems([]);
       return;
     }
+    setText('');
     setError(undefined);
-    setItems(result.entries.map(itemOf));
+    setLastRead(result.entries.map((entry) => entry.name));
+    setPasting(false);
+    setItems((all) => [
+      ...all,
+      ...result.entries.map((entry) => itemOf(entry, newKey())),
+    ]);
   };
 
+  const addBlank = () => setItems((all) => [...all, blankItem(newKey())]);
+
+  const remove = (key: number) =>
+    setItems((all) => all.filter((item) => item.key !== key));
+
   const collides = (item: Item) => existing.has(item.editor.name);
+
+  // Two cards of the list can carry the same name: the lower one is the one
+  // that collides, as with the Config. An imported card is in the Config now.
+  const duplicates = (item: Item) =>
+    item.editor.name !== '' &&
+    items
+      .slice(0, items.indexOf(item))
+      .some(
+        (other) =>
+          other.status !== 'done' && other.editor.name === item.editor.name,
+      );
 
   const choose = (item: Item, collision: Collision) => {
     if (collision !== 'replace') {
@@ -185,6 +229,18 @@ export function AddPage({
     const planned = plan(item.editor);
     const name = item.editor.name;
     const replacing = collides(item);
+    if (duplicates(item)) {
+      return {
+        status: 'failed',
+        faults: [
+          {
+            path: 'name',
+            message: 'Une autre entrée de la liste porte ce nom : changez-le.',
+          },
+        ],
+        message: undefined,
+      };
+    }
     if (replacing && item.collision === undefined) {
       return {
         status: 'failed',
@@ -278,28 +334,62 @@ export function AddPage({
             </h2>
           </div>
           <div aria-busy={load.busy} className="flex flex-col gap-6">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="paste">Bloc mcpServers</Label>
-              <Textarea
-                id="paste"
-                {...errorProps('paste-error', error !== undefined)}
-                rows={8}
-                spellCheck={false}
-                placeholder={
-                  '{ "mcpServers": { "nom": { "command": "npx", "args": [] } } }'
-                }
-                value={text}
-                onChange={(e) => read(e.target.value)}
-              />
-              {error !== undefined && (
-                <p
-                  id="paste-error"
-                  role="alert"
-                  className="text-sm text-(color:--destructive)"
+            {pasting || lastRead === undefined ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="paste">Bloc mcpServers</Label>
+                <Textarea
+                  ref={lastRead === undefined ? undefined : focusOnMount}
+                  id="paste"
+                  {...errorProps('paste-error', error !== undefined)}
+                  rows={8}
+                  spellCheck={false}
+                  placeholder={
+                    '{ "mcpServers": { "nom": { "command": "npx", "args": [] } } }'
+                  }
+                  value={text}
+                  onChange={(e) => read(e.target.value)}
+                />
+                {error !== undefined && (
+                  <p
+                    id="paste-error"
+                    role="alert"
+                    className="text-sm text-(color:--destructive)"
+                  >
+                    {error}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p
+                ref={focusOnMount}
+                tabIndex={-1}
+                className="text-sm outline-none"
+              >
+                {countOf(lastRead.length, 'entrée lue', 'entrées lues')} :{' '}
+                <span className="mono-inline">{lastRead.join(', ')}</span>
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              {!pasting && lastRead !== undefined && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPasting(true)}
                 >
-                  {error}
-                </p>
+                  Coller un autre bloc
+                </Button>
               )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addBlank}
+              >
+                <Plus aria-hidden />
+                Remplir un formulaire
+              </Button>
             </div>
 
             {load.spinner && (
@@ -312,9 +402,24 @@ export function AddPage({
               {(load.busy ? [] : items).map((item) => (
                 <li
                   key={item.key}
-                  aria-label={`Entrée ${item.editor.name}`}
+                  aria-label={`Entrée ${item.editor.name || 'sans nom'}`}
                   className="flex flex-col gap-4 rounded-(--radius-card) border p-4"
                 >
+                  {item.status !== 'done' && (
+                    <div className="-mt-1 flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-(color:--muted-foreground)"
+                        onClick={() => remove(item.key)}
+                      >
+                        <X aria-hidden />
+                        Retirer
+                        <span className="sr-only"> {item.editor.name}</span>
+                      </Button>
+                    </div>
+                  )}
                   {item.warnings.map((warning) => (
                     <Alert key={warning} variant="warning">
                       {warning}
@@ -328,6 +433,13 @@ export function AddPage({
                   {item.message !== undefined && (
                     <Alert variant="destructive" role="alert">
                       {item.message}
+                    </Alert>
+                  )}
+                  {item.status !== 'done' && duplicates(item) && (
+                    <Alert variant="warning">
+                      Une autre entrée de la liste porte déjà le nom «{' '}
+                      <span className="mono-inline">{item.editor.name}</span> ».
+                      Renommez celle-ci pour l'importer.
                     </Alert>
                   )}
                   {item.status !== 'done' && collides(item) && (
@@ -411,15 +523,24 @@ export function AddPage({
               ))}
             </ul>
 
-            {!load.busy && items.length > 0 && (
+            {!load.busy && pending.length > 0 && (
               <ResourceScope resource={importing}>
-                <div className="flex items-center gap-3">
+                <div
+                  data-import-bar
+                  className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-3 border-t bg-(color:--background) px-4 py-3"
+                >
+                  <p className="text-sm">
+                    {countOf(
+                      pending.length,
+                      'entrée à importer',
+                      'entrées à importer',
+                    )}
+                  </p>
                   <Button
                     type="button"
                     working={
                       importing.working('import') || reading.working('read')
                     }
-                    disabled={pending.length === 0}
                     onClick={importAll}
                   >
                     Importer
