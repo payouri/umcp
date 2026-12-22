@@ -1529,12 +1529,17 @@ Passée sur un Gateway de dev (`umcp serve --port 7351`) servant le fixture `ech
 
 **Contenu** : watchdog systemd ; filet `memory.max` de 1 Gio que le Gateway écrit sur sa propre feuille `gateway` (un `MemoryMax=` dans l'unit couvrirait aussi les Serveurs agrégés, et `MemoryHigh=` ralentirait une fuite sans l'arrêter) ; sandboxing de l'unit ; relais de l'elicitation `2026-07-28` et son test (section 5.6), puis réactivation de `delete` sur `mongo-write`, avec `confirmTools` (section 5.6).
 
+Livrée, recette passée le 2026-12-22. Elle a trouvé le home entier en écriture sous le sandbox, corrigé avant la clôture.
+
 **Recette**
 
-- Un Gateway figé par `SIGSTOP` est relancé par le watchdog.
-- Un dépassement de `memory.max` sur la feuille `gateway` finit en OOM puis en relance, sans toucher aux Serveurs agrégés.
-- Le score de `systemd-analyze security umcp` est noté avant et après le sandboxing, et l'e2e reste vert sous sandbox.
-- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code, et un refus n'exécute rien. Une Session sans `elicitation` reçoit le refus du Gateway (`confirmation_required`).
+Passée sur des units transitoires `systemd --user` lancées sous les directives de l'unit livrée (`test:e2e:watchdog`, `test:e2e:oom`, `test:e2e:sandbox`), et sur le Gateway installé du poste.
+
+- Un Gateway figé par `SIGSTOP` est relancé par le watchdog. `test:e2e:watchdog` laisse battre le Gateway plusieurs périodes sans relance (`WatchdogSec=2s`), fige son MainPID, puis constate que systemd le relance et que le nouveau MainPID répond à `/health`.
+- Un dépassement de `memory.max` sur la feuille `gateway` finit en OOM puis en relance, sans toucher aux Serveurs agrégés. `test:e2e:oom` baisse le plafond à 192 Mio par `UMCP_GATEWAY_MEMORY_MAX`, fait tourner le serveur `echo`, puis pousse le Gateway au-delà avec six corps de 100 Mio. Le journal de l'unit montre l'OOM du MainPID, aucun sous-cgroup `srv-*` ne compte d'`oom_kill`, et le Gateway relancé retrouve son plafond. Sur le Gateway installé, `gateway/memory.max` vaut 1073741824. Le vrai plafond de 1 Gio n'a pas été atteint.
+- Le score de `systemd-analyze security umcp` est noté avant et après le sandboxing, et l'e2e reste vert sous sandbox. Mesuré hors ligne avec systemd 262 : 9.2 (UNSAFE) avant, 6.5 (MEDIUM) après le sandboxing, 6.4 avec `ProtectHome=read-only`. La section 14.2 donnait 6.3 pour la même unit, mesuré avec une version antérieure de systemd. `test:e2e:watchdog` et `test:e2e:oom` tournent sous ces directives et restent verts. Les cinq serveurs du poste (mongo, heroku, coolify, grafana, react-render-profile) démarrent sous le sandbox du Gateway installé et répondent à un appel en lecture. Ce Gateway tournait avec l'unit sandboxée et un drop-in qui ajoutait `ProtectHome=read-only`, en attendant `umcp install`.
+- La recette a trouvé que `ProtectSystem=strict` laisse `/home`, `/root` et `/run/user` à `ProtectHome=`, que l'unit écartait. Un serveur pouvait donc écrire partout dans le home, `~/.npm` et `~/.docker/config.json` compris, et les `ReadWritePaths=` du home ne restreignaient rien. `ProtectHome=read-only` ferme cette porte, et `test:e2e:sandbox` vérifie qu'une écriture échoue dans le home et sous `/run/user` et passe dans un `ReadWritePaths=`. Le home en lecture seule a ensuite bloqué heroku-mcp-server, dont le REPL écrit `~/.heroku_repl_history` et `~/.heroku_repl_state` : chaque appel d'un tool `heroku_*` attendait le délai de 60 s. L'unit liste désormais ces deux fichiers.
+- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code, et un refus n'exécute rien. Une Session sans `elicitation` reçoit le refus du Gateway (`confirmation_required`). Vérifié avec Claude Code 2.1.348, un Gateway de dev et un Mongo jetable : `drop-collection` affiche la confirmation, un refus ne supprime rien, une acceptation supprime la collection, et une Session sans `elicitation` reçoit `confirmation_required`. Pas rejoué pendant la recette. `delete` est sorti de `MDB_MCP_DISABLED_TOOLS` dans l'entrée `mongo-write` de `examples/config.jsonc`. La Config du poste n'a pas d'entrée `mongo-write`.
 
 ### 15.5 V1.3 : collecteur OTEL (candidat)
 
