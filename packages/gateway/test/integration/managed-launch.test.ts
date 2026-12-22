@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createFakePlatform } from '@umcp/platform';
 import type { ServerSpec } from '../../src/config/parse.ts';
 import { InstallError } from '../../src/launch/managed.ts';
-import { RUNTIMES } from '../../src/launch/runtimes.ts';
+import { RUNTIMES, runtimeTarget } from '../../src/launch/runtimes.ts';
 import { createLogger } from '../../src/log/logger.ts';
 import { createMasker } from '../../src/log/masker.ts';
 import { createAggregatedServer } from '../../src/servers/aggregated-server.ts';
@@ -105,7 +105,7 @@ describe('an npx entry through the Gateway', () => {
     // node once, then each package once, all by npm install --prefix.
     expect(
       harness.platform.downloads.map((download) => download.sha256),
-    ).toEqual([RUNTIMES.node.archives['linux-x64']?.sha256 ?? '']);
+    ).toEqual([RUNTIMES.node.archives[runtimeTarget() ?? '']?.sha256 ?? '']);
     expect(
       harness.platform.runs
         .filter((run) => run.args[0] === 'install')
@@ -470,7 +470,7 @@ describe('a uvx entry through the Gateway', () => {
     );
     expect(
       harness.platform.downloads.map((download) => download.sha256),
-    ).toEqual([RUNTIMES.uv.archives['linux-x64']?.sha256 ?? '']);
+    ).toEqual([RUNTIMES.uv.archives[runtimeTarget() ?? '']?.sha256 ?? '']);
     expect(
       harness.platform.runs
         .filter((run) => run.args[1] === 'install')

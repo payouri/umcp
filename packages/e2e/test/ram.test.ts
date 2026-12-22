@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -138,6 +138,23 @@ function expectAtRest(mib: number, when: string) {
   }
 }
 
+/**
+ * Writes the readings into the summary of the GitHub Actions job, so that a
+ * green run still shows them: this is how the ceiling is compared between
+ * architectures. Does nothing outside of Actions.
+ */
+async function summarize(readings: Readonly<Record<string, number>>) {
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary === undefined) return;
+  const rows = Object.entries(readings)
+    .map(([when, mib]) => `| ${when} | ${mib.toFixed(1)} |`)
+    .join('\n');
+  await appendFile(
+    summary,
+    `### MainPID PSS, ${process.platform}-${process.arch}\n\n| when | Mio |\n| --- | --- |\n${rows}\n`,
+  );
+}
+
 async function connectClient(): Promise<Client> {
   const client = new Client(
     { name: 'e2e-ram', version: '1.0.0' },
@@ -230,6 +247,7 @@ test.skipIf(process.platform !== 'linux')(
 
     await sleep(SETTLE_MS);
     const backAtRest = await mainPidMiB();
+    await summarize({ atStart, withOne, withFive, backAtRest });
     expectAtRest(backAtRest, 'back at rest after the series and stop-all');
   },
   2 * SETTLE_MS + 60_000,
