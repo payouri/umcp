@@ -1507,13 +1507,17 @@ S'y ajoutent l'e2e vert avec Claude Code et `docs/branchement.md` complète.
 
 **Contenu** : masque de tools côté Gateway ; champ `instructions` d'un Profil ; artefacts launchd et Docker (plist, Dockerfile, compose) ; doc du `.mcp.json` de projet et de la variable `${UMCP_PROFILE:-}`, sans code de plus.
 
+Livrée, recette passée le 2026-12-22, sauf l'installation de la plist sur un vrai Mac, que personne n'a pu faire.
+
 **Recette**
 
-- Un tool masqué dans un Profil disparaît de son `tools/list`, et un appel à ce tool est refusé.
-- Un `instructions` écrit par `PUT /api/profiles/:name` remplace le texte assemblé.
-- La plist s'installe et le Gateway tourne sur un runner macOS, isolé par groupe de process, avec l'e2e vert.
-- Après `compose up`, une Session Claude Code se connecte et appelle un tool.
-- La doc du `.mcp.json` et de la variable d'env est écrite.
+Passée sur un Gateway de dev (`umcp serve --port 7351`) servant le fixture `echo` de `packages/e2e`, et sur l'image du compose.
+
+- Un tool masqué dans un Profil disparaît de son `tools/list`, et un appel à ce tool est refusé. Avec `hide: ["echo_hang"]`, `echo_hang` manque au `tools/list` de `/mcp/recette` mais reste dans celui de `/mcp/all`. Son `tools/call` répond `Unknown tool: echo_hang`, comme pour un nom inconnu (section 7.1).
+- Un `instructions` écrit par `PUT /api/profiles/:name` remplace le texte assemblé. Avec un second serveur qui porte ses propres instructions, l'`initialize` du Profil renvoyait le bloc `## notes (tools préfixés notes_)`. Après le `PUT`, il renvoie le texte du Profil, et le texte assemblé revient quand un `PUT` retire `instructions` (section 7.4). Le changement suit le rechargement de la Config, environ 200 ms après le `PUT` (section 6.8). Un texte de 4 097 caractères est refusé en 422, un `If-Match` périmé en 412.
+- La plist s'installe et le Gateway tourne sur un runner macOS, isolé par groupe de process, avec l'e2e vert. Le job `e2e-macos` de la CI (`macos-latest`) passe : le binaire, l'isolation par groupe de process et `/health` sans `/proc`. launchd ne se teste pas en CI, et l'installation de la plist par `umcp install` n'a pas été essayée sur un Mac.
+- Après `compose up`, une Session Claude Code se connecte et appelle un tool. L'image ne lançait d'abord aucune entrée npm : il lui manquait `libatomic1`, dont le node géré a besoin, et `npm view` prenait l'avis de mise à jour de npm pour la version. Une fois les deux corrigés, en suivant `docs/docker.md` sur des volumes neufs, l'entrée `npx -y @modelcontextprotocol/server-everything` passe la Découverte (23 tools) et une Session (`claude -p`) appelle `everything_echo`. Les entrées uvx n'ont pas été essayées dans l'image.
+- La doc du `.mcp.json` et de la variable d'env est écrite (`docs/branchement.md`, section 3). Elle a été suivie seule avec de vraies Sessions (`claude -p`). Le `.mcp.json` de projet prend le pas sur l'entrée user `umcp` et ne montre que les tools du Profil. `${UMCP_PROFILE:-}` donne le Profil nommé, tous les serveurs quand la variable est vide, et le 404 qui liste les Profils quand elle est fausse. L'approbation de l'entrée à la première Session, qui ne se montre qu'en mode interactif, n'a pas été essayée.
 
 ### 15.4 V1.2 : durcissement
 
