@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { configure } from '@testing-library/dom';
 import {
   cleanup,
@@ -109,7 +109,7 @@ const secretRow = (name: string) => {
   return within(found);
 };
 
-test('the Secrets list shows name, dates, entries and state, and flags an orphan', async () => {
+test('the Secrets list shows name, dates, entries and state, and shows an unused one neutrally', async () => {
   await openOn('Secrets');
   await screen.findByRole('heading', { name: 'echo/KEY' });
 
@@ -120,10 +120,9 @@ test('the Secrets list shows name, dates, entries and state, and flags an orphan
   expect(used.getByText('Modifié')).toBeDefined();
 
   const orphan = secretRow('old/KEY');
-  expect(orphan.getByText('Orphelin')).toBeDefined();
-  expect(
-    orphan.getByText(/Aucune entrée ne référence ce Secret/),
-  ).toBeDefined();
+  expect(orphan.getByText('Inutilisé')).toBeDefined();
+  expect(orphan.getByText("Aucune entrée ne l'utilise encore.")).toBeDefined();
+  expect(orphan.queryByText(/Vous pouvez le supprimer/)).toBeNull();
   expect(document.body.textContent).not.toContain('echo-secret');
 });
 
@@ -243,7 +242,11 @@ test('removing the last entry that uses a Secret offers to delete it', async () 
   fireEvent.click(
     within(offer).getByRole('button', { name: 'Supprimer le Secret echo/KEY' }),
   );
-  await waitFor(() => expect(offers().length).toBe(0));
+  const dialog = await screen.findByRole('dialog');
+  // Nothing is deleted before the confirmation.
+  expect((await api().call(listSecretsRoute)).secrets.length).toBe(2);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+  await waitFor(() => expect(offer.isConnected).toBe(false));
   const { secrets } = await api().call(listSecretsRoute);
   expect(secrets.map(({ name }) => name)).toEqual(['old/KEY']);
 });
@@ -574,4 +577,151 @@ test('the global Problems banner shows on the Secrets screen, and a Secret Probl
   );
   expect(screen.getByRole('button', { name: '1 avertissement' })).toBeDefined();
   expect(document.querySelector('header')?.className).toContain('flex-wrap');
+});
+
+test('a value of 1 to 7 characters is warned about in both forms, and still saves', async () => {
+  const started = await openOn('Secrets');
+  await screen.findByRole('heading', { name: 'echo/KEY' });
+  const warning = () => screen.queryByText(/Valeur courte/);
+
+  const value = screen.getByLabelText('Valeur');
+  expect(warning()).toBeNull();
+  fireEvent.change(value, { target: { value: '1234567' } });
+  expect(warning()).not.toBeNull();
+  expect(value.getAttribute('aria-describedby')).toBe(warning()?.id ?? '');
+  expect(value.getAttribute('aria-invalid')).toBeNull();
+  fireEvent.change(value, { target: { value: '12345678' } });
+  expect(warning()).toBeNull();
+  fireEvent.change(value, { target: { value: '' } });
+  expect(warning()).toBeNull();
+
+  fireEvent.change(screen.getByLabelText('Nom du Secret'), {
+    target: { value: 'short/KEY' },
+  });
+  fireEvent.change(value, { target: { value: 'abc' } });
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  expect(save.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(save);
+  await screen.findByRole('heading', { name: 'short/KEY' });
+  expect(started.requests).toContain('PUT /api/secrets/short%2FKEY');
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Remplacer la valeur de old/KEY' }),
+  );
+  fireEvent.change(screen.getByLabelText('Nouvelle valeur de old/KEY'), {
+    target: { value: 'abc' },
+  });
+  expect(screen.queryAllByText(/Valeur courte/).length).toBe(1);
+  expect(
+    screen
+      .getByLabelText('Nouvelle valeur de old/KEY')
+      .getAttribute('aria-describedby'),
+  ).toBe('value-old/KEY-short');
+});
+
+test('the card of a Secret with a too short Problem warns, and no other card does', async () => {
+  const polls = fakePolls();
+  await openOn('Secrets');
+  await screen.findByRole('heading', { name: 'old/KEY' });
+  fireEvent.change(screen.getByLabelText('Nom du Secret'), {
+    target: { value: 'tiny/KEY' },
+  });
+  fireEvent.change(screen.getByLabelText('Valeur'), {
+    target: { value: 'abc' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  await screen.findByRole('heading', { name: 'tiny/KEY' });
+  polls.next();
+  const tiny = secretRow('tiny/KEY');
+  await tiny.findByText(/Ce Secret est très court/, {}, { timeout: 5000 });
+  expect(secretRow('old/KEY').queryByText(/très court/)).toBeNull();
+});
+
+test('creating a Secret opens no toast, scrolls its card into view and announces it', async () => {
+  const scrolled = spyOn(Element.prototype, 'scrollIntoView');
+  await openOn('Secrets');
+  await screen.findByRole('heading', { name: 'echo/KEY' });
+  fireEvent.change(screen.getByLabelText('Nom du Secret'), {
+    target: { value: 'fresh/TOKEN' },
+  });
+  fireEvent.change(screen.getByLabelText('Valeur'), {
+    target: { value: WRITTEN },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  const heading = await screen.findByRole('heading', { name: 'fresh/TOKEN' });
+  await waitFor(() =>
+    expect(
+      scrolled.mock.contexts.some(
+        (element) => element === heading.closest('li'),
+      ),
+    ).toBe(true),
+  );
+  expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+  scrolled.mockRestore();
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole('status')
+        .some(
+          (region) => region.textContent === 'Secret fresh/TOKEN enregistré.',
+        ),
+    ).toBe(true),
+  );
+  expect(
+    [...document.querySelectorAll('[data-sonner-toast]')].filter((toast) =>
+      toast.textContent?.includes('fresh/TOKEN'),
+    ).length,
+  ).toBe(0);
+});
+
+test('replacing a value puts the focus back on the card button', async () => {
+  await openOn('Secrets');
+  await screen.findByRole('heading', { name: 'old/KEY' });
+  const open = screen.getByRole('button', {
+    name: 'Remplacer la valeur de old/KEY',
+  });
+  fireEvent.click(open);
+  fireEvent.change(screen.getByLabelText('Nouvelle valeur de old/KEY'), {
+    target: { value: WRITTEN },
+  });
+  fireEvent.click(
+    within(
+      screen.getByRole('form', { name: 'Remplacement de old/KEY' }),
+    ).getByRole('button', { name: 'Enregistrer' }),
+  );
+  await waitFor(() => expect(document.activeElement).toBe(open));
+});
+
+test('cancelling the orphan offer confirmation keeps the Secret', async () => {
+  const polls = fakePolls();
+  const started = await openOn('Secrets');
+  await screen.findByRole('heading', { name: 'echo/KEY' });
+  for (const name of ['echo', 'twin']) {
+    const { headers } = await api().callWithHeaders(getServerRoute, {
+      params: { name },
+    });
+    const timers = started.platform.pendingTimers;
+    await api().call(deleteServerRoute, {
+      params: { name },
+      headers: { 'if-match': headers.get('etag') ?? '' },
+    });
+    await waitFor(() =>
+      expect(started.platform.pendingTimers).toBeGreaterThan(timers),
+    );
+    await started.platform.advance(200);
+    await started.gateway.settled();
+  }
+  polls.next();
+  const offer = (
+    await screen.findByText(/Plus aucune entrée n'utilise/)
+  ).closest('output');
+  if (offer === null) throw new Error('no offer');
+  fireEvent.click(
+    within(offer).getByRole('button', { name: 'Supprimer le Secret echo/KEY' }),
+  );
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(/La valeur sera perdue/)).toBeDefined();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+  await waitFor(() => expect(screen.queryAllByRole('dialog').length).toBe(0));
+  expect(started.requests).not.toContain('DELETE /api/secrets/echo%2FKEY');
 });

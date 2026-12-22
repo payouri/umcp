@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** Below this length a value is masked all the same, but it can no longer be trusted (spec section 10.5). */
+export const MIN_RELIABLE_SECRET_LENGTH = 8;
+
 /** One Secret in the Vault file: the name is the key, in clear. */
 export const VaultSecretSchema = z.object({
   /** Base64, 12 random bytes. */

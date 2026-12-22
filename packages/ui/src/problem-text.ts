@@ -16,13 +16,16 @@ export function carrierLabel({ carrier }: Problem): string {
   }
 }
 
+/** Also shown on the card of the Secret, which is why it is shared. */
+export const SECRET_TOO_SHORT_TEXT =
+  'ce Secret est très court : il est masqué, mais une valeur courte peut apparaître par hasard dans un journal, le masquage n’est donc pas fiable';
+
 /** The codes whose French text does not depend on the message. */
 const FIXED_TEXT: Partial<Record<ProblemCode, string>> = {
   launched_with_wrapper:
     'la commande est lancée telle quelle, avec son wrapper, car ses options ne sont pas reconnues',
   memory_max_ignored: 'memoryMax est ignoré en mode groupe de processus',
-  secret_too_short:
-    'ce Secret est très court : il est masqué, mais une valeur courte peut apparaître par hasard dans un journal, le masquage n’est donc pas fiable',
+  secret_too_short: SECRET_TOO_SHORT_TEXT,
   payloads_logged:
     'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads), masqués et coupés à 4 Kio',
 };

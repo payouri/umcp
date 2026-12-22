@@ -248,6 +248,7 @@ export {
 } from './problem.ts';
 export { SNAPSHOT_FORMAT, type Snapshot, SnapshotSchema } from './snapshot.ts';
 export {
+  MIN_RELIABLE_SECRET_LENGTH,
   type VaultFile,
   VaultFileSchema,
   VaultSecretSchema,

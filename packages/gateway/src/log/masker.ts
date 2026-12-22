@@ -13,9 +13,6 @@ export interface Masker {
   learn: (secrets: Iterable<MaskedSecret>) => void;
 }
 
-/** Below this length a value is masked all the same, but it can no longer be trusted (spec section 10.5). */
-export const MIN_RELIABLE_SECRET_LENGTH = 8;
-
 const placeholder = (name: string) => `«secret:${name}»`;
 
 const escapedInJson = (text: string) => JSON.stringify(text).slice(1, -1);

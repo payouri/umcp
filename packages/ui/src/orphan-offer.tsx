@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Client } from '@umcp/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { ResourceScope, useResource } from './action.tsx';
 import {
   SECRETS_KEY,
   secretsQueryOptions,
@@ -9,6 +8,7 @@ import {
 } from './admin-queries.ts';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { ConfirmDialog } from './confirm-dialog.tsx';
 import { secretResource } from './resource-keys.ts';
 import { stateQueryOptions } from './state-query.ts';
 
@@ -61,7 +61,7 @@ export function OrphanOffer({ client }: { client: Client }) {
   );
 }
 
-/** One offer is its own resource: the Secret it deletes, and what the offer shows of it. */
+/** One offer: keep the Secret, or delete it once a dialog confirmed it. */
 function OrphanItem({
   client,
   name,
@@ -72,11 +72,10 @@ function OrphanItem({
   onKeep: () => void;
 }) {
   const remove = useDeleteSecret(client);
-  const resource = useResource(secretResource(name));
-  const [failed, setFailed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   return (
-    <ResourceScope resource={resource}>
+    <>
       <Alert
         as="output"
         variant="warning"
@@ -93,26 +92,30 @@ function OrphanItem({
           </Button>
           <Button
             size="sm"
-            variant="destructive"
-            working={resource.working('delete')}
+            variant="outline"
             aria-label={`Supprimer le Secret ${name}`}
-            onClick={() => {
-              setFailed(false);
-              void resource.run(() => remove.mutateAsync(name), {
-                label: 'delete',
-                onError: () => setFailed(true),
-              });
-            }}
+            onClick={() => setConfirming(true)}
           >
             Supprimer
           </Button>
         </span>
-        {failed && (
-          <Alert variant="destructive" role="alert" className="basis-full">
-            Impossible de supprimer {name}.
-          </Alert>
-        )}
       </Alert>
-    </ResourceScope>
+      {confirming && (
+        <ConfirmDialog
+          resourceKey={secretResource(name)}
+          title={`Supprimer ${name} ?`}
+          description={
+            <p>
+              Aucune entrée ne référence ce Secret. La valeur sera perdue : elle
+              ne se relit pas.
+            </p>
+          }
+          confirmLabel="Supprimer"
+          failureText={`Impossible de supprimer ${name}.`}
+          task={() => remove.mutateAsync(name)}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </>
   );
 }

@@ -50,10 +50,12 @@ async function openSecrets(clock: FakeClock, hold: boolean) {
   return { gateway, gate };
 }
 
+/** How many status regions announce the write of this Secret. No toast does. */
 const toasts = (name = 'slow/TOKEN') =>
-  [...document.querySelectorAll('[data-sonner-toast]')].filter((toast) =>
-    toast.textContent?.includes(`Secret ${name} enregistré`),
-  ).length;
+  screen
+    .queryAllByRole('status')
+    .filter((region) => region.textContent === `Secret ${name} enregistré.`)
+    .length;
 const saveButton = () => screen.getByRole('button', { name: /Enregistrer/ });
 function fillAndSave(name = 'slow/TOKEN') {
   fireEvent.change(screen.getByLabelText('Nom du Secret'), {

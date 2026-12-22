@@ -1,8 +1,11 @@
-import type { Problem, ServerState } from '@umcp/contracts';
+import {
+  MIN_RELIABLE_SECRET_LENGTH,
+  type Problem,
+  type ServerState,
+} from '@umcp/contracts';
 import type { ConfigStatus } from './config/load.ts';
 import type { ParsedConfig } from './config/parse.ts';
 import { dockerOverrides, planLaunch } from './launch/plan.ts';
-import { MIN_RELIABLE_SECRET_LENGTH } from './log/masker.ts';
 import type { ToolIssue } from './mcp/relay.ts';
 import { plaintextSecrets } from './secrets/env.ts';
 import { secretVariablesInCommandLine } from './servers/launch.ts';

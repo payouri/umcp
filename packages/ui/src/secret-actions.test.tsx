@@ -125,10 +125,11 @@ const rowOf = (name: string) => {
   return within(found);
 };
 
+/** How many status regions announce this text. A write opens no toast. */
 const toasts = (text: string) =>
-  [...document.querySelectorAll('[data-sonner-toast]')].filter((toast) =>
-    toast.textContent?.includes(text),
-  ).length;
+  screen
+    .queryAllByRole('status')
+    .filter((region) => region.textContent?.includes(text)).length;
 
 const isRequest = (request: Request, method: string, path: string) =>
   request.method === method && request.url.endsWith(path);
@@ -176,7 +177,7 @@ test('an action on one Secret blocks that Secret only', async () => {
   ).toBeNull();
 });
 
-test('replacing a Secret value confirms with a toast', async () => {
+test('replacing a Secret value is announced in a status region and returns the focus', async () => {
   const started = await seed();
   await openSecrets(started.fetch);
 
@@ -349,7 +350,7 @@ test('replacing an orphan Secret shows the indicator on the form, not on its off
   );
 });
 
-test('a refused delete of an orphan Secret shows on its offer', async () => {
+test('a refused delete of an orphan Secret shows in the dialog of its offer', async () => {
   const polls = fakePolls();
   const started = await seed();
   const proxy = controlled(started.fetch);
@@ -364,10 +365,12 @@ test('a refused delete of an orphan Secret shows on its offer', async () => {
   fireEvent.click(
     within(offer).getByRole('button', { name: 'Supprimer le Secret echo/KEY' }),
   );
-  await within(offer).findByText('Impossible de supprimer echo/KEY.');
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+  await within(dialog).findByText('Impossible de supprimer echo/KEY.');
   expect(
     within(offer)
-      .getByRole('button', { name: 'Le garder' })
+      .getByRole('button', { name: 'Le garder', hidden: true })
       .getAttribute('aria-disabled'),
   ).toBeNull();
 });

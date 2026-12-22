@@ -1,5 +1,10 @@
 import { basename } from 'node:path';
-import type { Health, HealthServer, Problem } from '@umcp/contracts';
+import {
+  type Health,
+  type HealthServer,
+  MIN_RELIABLE_SECRET_LENGTH,
+  type Problem,
+} from '@umcp/contracts';
 import type { Platform } from '@umcp/platform';
 import { createBackupAdmin } from './backup/backup.ts';
 import { diffConfigs } from './config/diff.ts';
@@ -25,7 +30,7 @@ import { createManagedRuntimes } from './launch/managed.ts';
 import { dockerSocketPreflight } from './launch/preflight.ts';
 import { createUpdateChecker, followers } from './launch/versions.ts';
 import { createLogger, type LogFormat, type Logger } from './log/logger.ts';
-import { createMasker, MIN_RELIABLE_SECRET_LENGTH } from './log/masker.ts';
+import { createMasker } from './log/masker.ts';
 import {
   assembleInstructions,
   profileProblems,

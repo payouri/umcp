@@ -6,8 +6,7 @@ import {
   type SecretInfo,
   type SecretState,
 } from '@umcp/contracts';
-import { type FormEvent, useState } from 'react';
-import { toast } from 'sonner';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   type Resource,
   ResourceScope,
@@ -28,24 +27,32 @@ import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
 import { formatDate } from './format.ts';
+import { SECRET_TOO_SHORT_TEXT } from './problem-text.ts';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
 import { secretRowId } from './secret-row-id.ts';
 import { Shell } from './shell.tsx';
+import { stateQueryOptions } from './state-query.ts';
 import { ValueField } from './value-field.tsx';
 
 const SECRET_STATE_LABELS: Record<SecretState, string> = {
   ok: 'OK',
   empty: 'Vide',
-  orphan: 'Orphelin',
+  orphan: 'Inutilisé',
 };
 
 const SECRET_STATE_VARIANTS = {
   ok: 'success',
   empty: 'warning',
-  orphan: 'warning',
+  orphan: 'idle',
 } as const satisfies Record<SecretState, string>;
 
-function NewSecretForm({ client }: { client: Client }) {
+function NewSecretForm({
+  client,
+  onSaved,
+}: {
+  client: Client;
+  onSaved: (name: string | undefined) => void;
+}) {
   const write = useWriteSecret(client);
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
@@ -60,9 +67,12 @@ function NewSecretForm({ client }: { client: Client }) {
     if (!validName) return;
     void resource.run(() => write.mutateAsync({ name, value }), {
       label: 'create',
-      onStart: () => setFailed(undefined),
+      onStart: () => {
+        setFailed(undefined);
+        onSaved(undefined);
+      },
       onSuccess: () => {
-        toast.success(`Secret ${name} enregistré.`);
+        onSaved(name);
         setName('');
         setValue('');
       },
@@ -135,11 +145,13 @@ function ReplaceForm({
   client,
   name,
   resource,
+  onSaved,
   onDone,
 }: {
   client: Client;
   name: string;
   resource: Resource<SecretLabel>;
+  onSaved: (name: string | undefined) => void;
   onDone: () => void;
 }) {
   const write = useWriteSecret(client);
@@ -151,8 +163,9 @@ function ReplaceForm({
     setFailed(false);
     void resource.run(() => write.mutateAsync({ name, value }), {
       label: 'replace',
+      onStart: () => onSaved(undefined),
       onSuccess: () => {
-        toast.success(`Secret ${name} enregistré.`);
+        onSaved(name);
         setValue('');
         onDone();
       },
@@ -195,17 +208,31 @@ function ReplaceForm({
 function SecretRow({
   client,
   secret,
+  tooShort,
+  created,
+  onSaved,
   onDelete,
 }: {
   client: Client;
   secret: SecretInfo;
+  /** The state carries a Problem for this Secret: its value is short. */
+  tooShort: boolean;
+  /** Just created from the form: the card scrolls into view. */
+  created: boolean;
+  onSaved: (name: string | undefined) => void;
   onDelete: (secret: SecretInfo) => void;
 }) {
   const [replacing, setReplacing] = useState(false);
   const resource = useResource(secretResource(secret.name));
+  const row = useRef<HTMLLIElement>(null);
+  const replaceButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (created) row.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [created]);
   return (
     <ResourceScope resource={resource}>
       <li
+        ref={row}
         id={secretRowId(secret.name)}
         tabIndex={-1}
         className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-(color:--ring)"
@@ -219,6 +246,7 @@ function SecretRow({
           </Badge>
           <div className="ml-auto flex gap-2">
             <Button
+              ref={replaceButton}
               variant="outline"
               size="sm"
               aria-label={`Remplacer la valeur de ${secret.name}`}
@@ -257,8 +285,14 @@ function SecretRow({
           </div>
         </dl>
         {secret.state === 'orphan' && (
+          <p className="text-sm text-(color:--muted-foreground)">
+            Aucune entrée ne l'utilise encore.
+          </p>
+        )}
+        {tooShort && (
           <p className="text-sm text-(color:--warning-foreground)">
-            Aucune entrée ne référence ce Secret. Vous pouvez le supprimer.
+            {SECRET_TOO_SHORT_TEXT.charAt(0).toUpperCase()}
+            {SECRET_TOO_SHORT_TEXT.slice(1)}.
           </p>
         )}
         {replacing && (
@@ -266,7 +300,11 @@ function SecretRow({
             client={client}
             name={secret.name}
             resource={resource}
-            onDone={() => setReplacing(false)}
+            onSaved={onSaved}
+            onDone={() => {
+              setReplacing(false);
+              replaceButton.current?.focus();
+            }}
           />
         )}
       </li>
@@ -322,6 +360,18 @@ export function SecretsPage({
   const secrets = useQuery(secretsQueryOptions(client));
   const load = useInitialLoad(secrets.isPending);
   const [deleting, setDeleting] = useState<SecretInfo>();
+  const [saved, setSaved] = useState<string>();
+  const [created, setCreated] = useState<string>();
+  const problems = useQuery(stateQueryOptions(client)).data?.problems ?? [];
+  const tooShort = new Set(
+    problems.flatMap(({ code, carrier }) =>
+      code === 'secret_too_short' &&
+      carrier.kind === 'secret' &&
+      carrier.name !== undefined
+        ? [carrier.name]
+        : [],
+    ),
+  );
   const vaultClosed =
     secrets.error instanceof ApiError && secrets.error.status === 503;
 
@@ -338,7 +388,16 @@ export function SecretsPage({
         <p className="text-sm text-(color:--muted-foreground)">
           Une valeur s'écrit et ne se relit jamais, pas même en aperçu.
         </p>
-        <NewSecretForm client={client} />
+        <NewSecretForm
+          client={client}
+          onSaved={(name) => {
+            setSaved(name);
+            setCreated(name);
+          }}
+        />
+        <output className="sr-only">
+          {saved === undefined ? '' : `Secret ${saved} enregistré.`}
+        </output>
         {load.spinner && (
           <div className="flex justify-center py-8">
             <Spinner className="size-6" />
@@ -362,6 +421,9 @@ export function SecretsPage({
               key={secret.name}
               client={client}
               secret={secret}
+              tooShort={tooShort.has(secret.name)}
+              created={created === secret.name}
+              onSaved={setSaved}
               onDelete={setDeleting}
             />
           ))}
