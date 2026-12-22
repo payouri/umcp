@@ -1,6 +1,8 @@
 # universal-mcp
 
-Gateway MCP local. Un seul process, `umcp`, lance les serveurs MCP partageables et les expose en HTTP sur `127.0.0.1:7337` à toutes les Sessions Claude Code, pour qu'une Session de plus ne relance aucun process MCP.
+Gateway MCP local. Un seul process, `umcp`, lance les serveurs MCP partageables et les expose en HTTP sur `127.0.0.1:7337` à toutes les Sessions Claude Code.
+
+Sans lui, chaque Session Claude Code relance ses propres copies de ces serveurs, et la RAM de chaque copie s'ajoute à celle des autres. Avec lui, chaque serveur tourne une seule fois, et une Session de plus ne lance aucun process MCP.
 
 Le vocabulaire (Gateway, Session, Serveur agrégé, Profil, Jeton, Coffre, Config) est défini dans [CONTEXT.md](CONTEXT.md). L'architecture est dans [docs/spec.md](docs/spec.md).
 
@@ -16,6 +18,17 @@ sudo ln -sf "$HOME/.bun/bin/bun" /usr/local/bin/bunx
 bun --version   # 1.5.0
 bun install
 ```
+
+## Installer et brancher Claude Code
+
+Depuis la racine du repo, compilez le binaire et installez-le comme service :
+
+```sh
+bun run build
+dist/umcp install
+```
+
+`install` copie le binaire dans `~/.local/bin/umcp`, écrit l'unit `systemd --user` (le LaunchAgent sur macOS), crée le Jeton `claude-code` et ajoute l'entrée `umcp` à Claude Code. Les étapes, les drapeaux, le choix d'un Profil par projet et la désinstallation sont dans [docs/branchement.md](docs/branchement.md).
 
 ## Lancer en dev
 
@@ -152,3 +165,7 @@ bun run test:e2e           # reconstruit dist/umcp avant de tourner
 | `packages/e2e`       | Les tests du binaire compilé                                                                |
 
 Les décisions d'architecture sont dans [docs/adr/](docs/adr/).
+
+## Licence
+
+MIT, voir [LICENSE](LICENSE). Les dépendances directes sont sous MIT, Apache-2.0, BSD-3-Clause, ISC ou Unlicense, toutes compatibles avec cette licence.
