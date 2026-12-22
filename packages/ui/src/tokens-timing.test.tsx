@@ -19,6 +19,7 @@ import {
   TOKEN_NAME,
 } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
+import { chooseOption } from '../test/select.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -268,7 +269,7 @@ test('a write to one global setting blocks the three of them until it is done, a
   await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
   expect(toggle.getAttribute('aria-disabled')).toBeNull();
 
-  fireEvent.change(level, { target: { value: 'debug' } });
+  await chooseOption(level, 'debug');
   await screen.findByText('Niveau de journal enregistré.');
 });
 
@@ -288,7 +289,7 @@ test('changing the log level shows the indicator on the list alone, not on the O
   });
   const level = await screen.findByLabelText('Niveau de journal');
 
-  fireEvent.change(level, { target: { value: 'warn' } });
+  await chooseOption(level, 'warn');
   await waitFor(() =>
     expect(gateway?.requests).toContain('PATCH /api/settings'),
   );

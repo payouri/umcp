@@ -18,3 +18,15 @@ Object.assign(globalThis, streams);
 // no `window` yet it never arms a poll. It loads after happy-dom.
 const { installQueryTimers } = await import('./polls.ts');
 installQueryTimers();
+
+// Radix's Select leans on three DOM methods happy-dom does not implement.
+for (const [name, polyfill] of [
+  ['hasPointerCapture', () => false],
+  ['setPointerCapture', () => {}],
+  ['releasePointerCapture', () => {}],
+  ['scrollIntoView', () => {}],
+] as const) {
+  if (!(name in Element.prototype)) {
+    Object.defineProperty(Element.prototype, name, { value: polyfill });
+  }
+}

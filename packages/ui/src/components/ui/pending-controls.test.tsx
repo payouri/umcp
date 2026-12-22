@@ -1,8 +1,16 @@
 import { afterEach, expect, mock, test } from 'bun:test';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { chooseOption } from '../../../test/select.ts';
 import { ResourceScope } from '../../action.tsx';
 import { Checkbox } from './checkbox.tsx';
-import { Select } from './select.tsx';
+import { Select, SelectItem } from './select.tsx';
 import { Switch } from './switch.tsx';
 
 afterEach(cleanup);
@@ -29,9 +37,14 @@ function Controls({
         checked={false}
         onChange={onChange}
       />
-      <Select aria-label="sel" working={working} value="a" onChange={onChange}>
-        <option value="a">a</option>
-        <option value="b">b</option>
+      <Select
+        aria-label="sel"
+        working={working}
+        value="a"
+        onValueChange={onChange}
+      >
+        <SelectItem value="a">a</SelectItem>
+        <SelectItem value="b">b</SelectItem>
       </Select>
     </ResourceScope>
   );
@@ -43,17 +56,17 @@ const controls = () => [
   screen.getByRole('combobox', { name: 'sel' }),
 ];
 
-test('idle controls change and show nothing', () => {
+test('idle controls change and show nothing', async () => {
   const onChange = mock(() => {});
   render(<Controls scope={idle} onChange={onChange} working />);
   fireEvent.click(controls()[0] as HTMLElement);
   fireEvent.click(controls()[1] as HTMLElement);
-  fireEvent.change(controls()[2] as HTMLElement, { target: { value: 'b' } });
+  await chooseOption(controls()[2] as HTMLElement, 'b');
   expect(onChange).toHaveBeenCalledTimes(3);
   expect(screen.queryByRole('status')).toBeNull();
 });
 
-test('blocked controls ignore changes and look unchanged', () => {
+test('blocked controls ignore changes and look unchanged', async () => {
   const onChange = mock(() => {});
   render(<Controls scope={blocked} onChange={onChange} working />);
   for (const control of controls()) {
@@ -62,12 +75,19 @@ test('blocked controls ignore changes and look unchanged', () => {
   }
   fireEvent.click(controls()[0] as HTMLElement);
   fireEvent.click(controls()[1] as HTMLElement);
-  fireEvent.change(controls()[2] as HTMLElement, { target: { value: 'b' } });
+  fireEvent.pointerDown(controls()[2] as HTMLElement, {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  for (const key of ['ArrowDown', 'Enter', ' ']) {
+    expect(fireEvent.keyDown(controls()[2] as HTMLElement, { key })).toBe(
+      false,
+    );
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole('listbox')).toBeNull();
   expect(onChange).not.toHaveBeenCalled();
-  expect(fireEvent.mouseDown(controls()[2] as HTMLElement)).toBe(false);
-  expect(
-    fireEvent.keyDown(controls()[2] as HTMLElement, { key: 'ArrowDown' }),
-  ).toBe(false);
   expect(fireEvent.keyDown(controls()[2] as HTMLElement, { key: 'Tab' })).toBe(
     true,
   );
@@ -110,5 +130,55 @@ test('the list keeps one wrapper whether or not the bar shows', () => {
   const before = wrapper()?.className;
   rerender(<Controls scope={pending} onChange={() => {}} working />);
   expect(wrapper()?.className).toBe(before);
-  expect(container.querySelectorAll('select')).toHaveLength(1);
+  expect(container.querySelectorAll('select')).toHaveLength(0);
+  expect(screen.getAllByRole('combobox')).toHaveLength(1);
+});
+
+test('the list opens on the keyboard and closes on Escape, and a disabled option is not chosen', async () => {
+  const onChange = mock(() => {});
+  render(
+    <Select aria-label="k" value="a" onValueChange={onChange}>
+      <SelectItem value="a">a</SelectItem>
+      <SelectItem value="b" disabled>
+        b
+      </SelectItem>
+    </Select>,
+  );
+  const trigger = screen.getByRole('combobox', { name: 'k' });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  const list = await screen.findByRole('listbox');
+  expect(within(list).getAllByRole('option')).toHaveLength(2);
+  fireEvent.click(within(list).getByRole('option', { name: 'b' }));
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.keyDown(list, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+});
+
+test('with no value the trigger shows the placeholder', () => {
+  render(
+    <Select aria-label="p" placeholder="Aucun">
+      <SelectItem value="a">a</SelectItem>
+    </Select>,
+  );
+  expect(screen.getByRole('combobox', { name: 'p' }).textContent).toContain(
+    'Aucun',
+  );
+});
+
+test('a list open when the resource blocks stays shut once it unblocks', async () => {
+  const onChange = mock(() => {});
+  const { rerender } = render(
+    <Controls scope={idle} onChange={onChange} working={false} />,
+  );
+  fireEvent.pointerDown(controls()[2] as HTMLElement, {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  await screen.findByRole('listbox');
+  rerender(<Controls scope={blocked} onChange={onChange} working={false} />);
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  rerender(<Controls scope={idle} onChange={onChange} working={false} />);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole('listbox')).toBeNull();
 });

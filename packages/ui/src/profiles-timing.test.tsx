@@ -14,6 +14,7 @@ import { urlOf } from '../test/fetch-input.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
 import { fakePolls, realQueryTimers } from '../test/polls.ts';
+import { chooseOption } from '../test/select.ts';
 import { App } from './app.tsx';
 
 configure({ asyncUtilTimeout: 5000 });
@@ -83,13 +84,13 @@ const newName = () => screen.getByLabelText('Nouveau Profil');
 const createButton = () =>
   screen.getByRole('button', { name: 'Créer le Profil' });
 const defaultSelect = () =>
-  document.getElementById('default-profile') as HTMLSelectElement;
+  document.getElementById('default-profile') as HTMLElement;
 
 test('an action on a Profile blocks the whole section, and shows its indicator after the delay', async () => {
   const clock = createFakeClock();
   const { gate } = await openProfiles(clock);
   await screen.findByRole('switch', { name: 'Profil par défaut actif' });
-  await waitFor(() => expect(defaultSelect().value).toBe('workspace'));
+  await waitFor(() => expect(defaultSelect().textContent).toBe('workspace'));
   holds.matches = isPut('/api/default-profile');
 
   fireEvent.click(profileSwitch());
@@ -171,11 +172,11 @@ test('the default Profile stays blocked on its old value until the state shows t
     workspace: ['echo'],
     coolify: [],
   });
-  await waitFor(() => expect(defaultSelect().value).toBe('workspace'));
-  const settle = async (path: string, written: () => void) => {
+  await waitFor(() => expect(defaultSelect().textContent).toBe('workspace'));
+  const settle = async (path: string, written: () => unknown) => {
     const before = started.requests.filter((r) => r === path).length;
     const timers = started.platform.pendingTimers;
-    written();
+    await written();
     await waitFor(() =>
       expect(started.requests.filter((r) => r === path).length).toBe(
         before + 1,
@@ -194,13 +195,13 @@ test('the default Profile stays blocked on its old value until the state shows t
   };
 
   await settle('PUT /api/default-profile', () =>
-    fireEvent.change(defaultSelect(), { target: { value: 'coolify' } }),
+    chooseOption(defaultSelect(), 'coolify'),
   );
-  expect(defaultSelect().value).toBe('workspace');
+  expect(defaultSelect().textContent).toBe('workspace');
   expect(defaultSelect().getAttribute('aria-disabled')).toBe('true');
   expect(profileSwitch().getAttribute('aria-disabled')).toBe('true');
   await reload();
-  await waitFor(() => expect(defaultSelect().value).toBe('coolify'));
+  await waitFor(() => expect(defaultSelect().textContent).toBe('coolify'));
   expect(defaultSelect().hasAttribute('aria-disabled')).toBe(false);
 
   await settle('PUT /api/default-profile', () =>
@@ -213,7 +214,7 @@ test('the default Profile stays blocked on its old value until the state shows t
     expect(profileSwitch().getAttribute('aria-checked')).toBe('false'),
   );
   expect(profileSwitch().hasAttribute('aria-disabled')).toBe(false);
-  expect(defaultSelect().value).toBe('coolify');
+  expect(defaultSelect().textContent).toBe('coolify');
 });
 
 test('a default Profile the Config does not reload within 10 s shows an error in the section', async () => {
@@ -222,10 +223,10 @@ test('a default Profile the Config does not reload within 10 s shows an error in
     workspace: ['echo'],
     coolify: [],
   });
-  await waitFor(() => expect(defaultSelect().value).toBe('workspace'));
+  await waitFor(() => expect(defaultSelect().textContent).toBe('workspace'));
   const timers = started.platform.pendingTimers;
 
-  fireEvent.change(defaultSelect(), { target: { value: 'coolify' } });
+  await chooseOption(defaultSelect(), 'coolify');
   await waitFor(() =>
     expect(started.requests).toContain('PUT /api/default-profile'),
   );
@@ -243,7 +244,7 @@ test('a default Profile the Config does not reload within 10 s shows an error in
 test('a refused action shows its error in the section until it is closed', async () => {
   const clock = createFakeClock({ delay: 0, minDuration: 0 });
   await openProfiles(clock);
-  await waitFor(() => expect(defaultSelect().value).toBe('workspace'));
+  await waitFor(() => expect(defaultSelect().textContent).toBe('workspace'));
   refuses.matches = isPut('/api/default-profile');
 
   fireEvent.click(profileSwitch());
@@ -263,7 +264,7 @@ test('a refused action shows its error in the section until it is closed', async
 test('a submit while a create finishes does not call the new name taken', async () => {
   const clock = createFakeClock();
   await openProfiles(clock);
-  await waitFor(() => expect(defaultSelect().value).toBe('workspace'));
+  await waitFor(() => expect(defaultSelect().textContent).toBe('workspace'));
   fireEvent.change(newName(), { target: { value: 'coolify' } });
   const create = createButton();
   fireEvent.click(create);

@@ -7,7 +7,7 @@ import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
-import { Select } from './components/ui/select.tsx';
+import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { errorProps } from './field-state.ts';
@@ -21,8 +21,6 @@ import {
 } from './profiles-model.ts';
 import { profilesQueryOptions } from './profiles-state.ts';
 import { ToolCountLine } from './tool-count-line.tsx';
-
-const PLACEHOLDER = '';
 
 /** A Profile on the dashboard: a summary, and the way to its page. */
 function ProfileCard({
@@ -137,26 +135,22 @@ export function ProfilesSection({
                   <Label htmlFor="default-profile">Profil par défaut</Label>
                   <Select
                     id="default-profile"
-                    value={current?.name ?? PLACEHOLDER}
+                    value={current?.name}
+                    placeholder="Aucun"
                     working={resource.working('default-profile')}
-                    onChange={(event) =>
+                    onValueChange={(name) =>
                       perform('default-profile', {
                         kind: 'default',
-                        name: event.currentTarget.value,
+                        name,
                         enabled: current?.enabled ?? true,
                       })
                     }
                   >
-                    {current === undefined && (
-                      <option value={PLACEHOLDER} disabled>
-                        Aucun
-                      </option>
-                    )}
                     {defaultProfileOptions(names, current?.name).map(
                       (option) => (
-                        <option key={option} value={option}>
+                        <SelectItem key={option} value={option}>
                           {option}
-                        </option>
+                        </SelectItem>
                       ),
                     )}
                   </Select>

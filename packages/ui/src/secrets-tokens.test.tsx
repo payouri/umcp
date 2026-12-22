@@ -25,6 +25,7 @@ import {
   TOKEN_NAME,
 } from '../test/gateway.ts';
 import { fakePolls, realQueryTimers } from '../test/polls.ts';
+import { chooseOption } from '../test/select.ts';
 import { App } from './app.tsx';
 
 /** The offers to delete an orphan Secret: the live region of the Problems is a status too. */
@@ -404,8 +405,8 @@ test('the global settings write idleTimeout and logLevel', async () => {
   await waitFor(() => expect((input as HTMLInputElement).value).toBe('never'));
 
   const level = await screen.findByLabelText('Niveau de journal');
-  fireEvent.change(level, { target: { value: 'debug' } });
-  await waitFor(() => expect((level as HTMLSelectElement).value).toBe('debug'));
+  await chooseOption(level, 'debug');
+  await waitFor(() => expect(level.textContent).toBe('debug'));
   expect(
     started.requests.filter((r) => r === 'PATCH /api/settings').length,
   ).toBe(2);

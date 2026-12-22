@@ -12,7 +12,7 @@ import {
   type TokenInfo,
 } from '@umcp/contracts';
 import { Copy } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
 import {
@@ -29,7 +29,7 @@ import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
-import { Select } from './components/ui/select.tsx';
+import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
@@ -398,8 +398,8 @@ function GlobalSettingsForm({
     });
   };
 
-  const changeLevel = (event: ChangeEvent<HTMLSelectElement>) => {
-    const level = LogLevelSchema.safeParse(event.target.value);
+  const changeLevel = (value: string) => {
+    const level = LogLevelSchema.safeParse(value);
     if (!level.success) return;
     void resource.run(() => set.mutateAsync({ logLevel: level.data }), {
       label: 'log-level',
@@ -463,12 +463,12 @@ function GlobalSettingsForm({
             id="log-level"
             working={resource.working('log-level')}
             value={settings.logLevel ?? LOG_LEVEL_DEFAULT}
-            onChange={changeLevel}
+            onValueChange={changeLevel}
           >
             {LogLevelSchema.options.map((level) => (
-              <option key={level} value={level}>
+              <SelectItem key={level} value={level}>
                 {level}
-              </option>
+              </SelectItem>
             ))}
           </Select>
         </div>

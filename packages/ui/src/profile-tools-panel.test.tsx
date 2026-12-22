@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react';
 import { type StateServer, StateServerSchema } from '@umcp/contracts';
 import { useState } from 'react';
+import { chooseOption } from '../test/select.ts';
 import { ProfileToolsPanel } from './profile-tools-panel.tsx';
 import { type ExposureLists, memberTools } from './profiles-model.ts';
 
@@ -160,23 +161,29 @@ test('in Sélection the switches, the bulk actions and the group boxes write the
   ]);
 });
 
-test('in Sélection the filter speaks of the Sélection, and Modifiés compares with the saved one', () => {
+test('in Sélection the filter speaks of the Sélection, and Modifiés compares with the saved one', async () => {
   render(
     <Harness
       only={{ coolify: ['coolify_tool_0', 'coolify_tool_2'] }}
       savedOnly={{ coolify: ['coolify_tool_0', 'coolify_tool_1'] }}
     />,
   );
-  const filter = screen.getByLabelText<HTMLSelectElement>('Filtre');
-  expect([...filter.options].map(({ text }) => text)).toEqual([
-    'Tous',
-    'Retenus',
-    'Hors Sélection',
-    'Modifiés',
-  ]);
-  fireEvent.change(filter, { target: { value: 'visible' } });
+  const filter = screen.getByLabelText('Filtre');
+  fireEvent.pointerDown(filter, {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  const list = await screen.findByRole('listbox');
+  expect(
+    within(list)
+      .getAllByRole('option')
+      .map((o) => o.textContent),
+  ).toEqual(['Tous', 'Retenus', 'Hors Sélection', 'Modifiés']);
+  fireEvent.keyDown(list, { key: 'Escape' });
+  await chooseOption(filter, 'Retenus');
   expect(screen.getByRole('status').textContent).toBe('2 résultats');
-  fireEvent.change(filter, { target: { value: 'changed' } });
+  await chooseOption(filter, 'Modifiés');
   // tool_2 newly kept, tool_1 left out; tool_0 is as saved.
   expect(screen.getByRole('status').textContent).toBe('2 résultats');
 });
@@ -295,16 +302,14 @@ test('a bulk action touches only the filtered results, even on other servers', (
   );
 });
 
-test('the Modifiés filter keeps what the draft changes against the saved Profile', () => {
+test('the Modifiés filter keeps what the draft changes against the saved Profile', async () => {
   render(
     <Harness
       initial={['coolify_tool_1', 'coolify_tool_2']}
       saved={['coolify_tool_2', 'coolify_tool_3']}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Filtre'), {
-    target: { value: 'changed' },
-  });
+  await chooseOption(screen.getByLabelText('Filtre'), 'Modifiés');
   // tool_1 newly hidden, tool_3 shown again; tool_2 is as saved.
   expect(screen.getByRole('status').textContent).toBe('2 résultats');
 });
@@ -366,11 +371,19 @@ test('a hide line of a server in Sélection is listed apart and can leave the ma
   expect(screen.queryByText('Masqués sans switch')).toBeNull();
 });
 
-test('a select above the list stands in for the column of servers', () => {
+test('a select above the list stands in for the column of servers', async () => {
   render(<Harness />);
-  const select = screen.getByLabelText<HTMLSelectElement>('Serveur');
-  expect(select.options.length).toBe(4);
-  fireEvent.change(select, { target: { value: 'grafana' } });
+  const select = screen.getByLabelText('Serveur');
+  fireEvent.pointerDown(select, {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  expect(
+    within(await screen.findByRole('listbox')).getAllByRole('option'),
+  ).toHaveLength(4);
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  await chooseOption(select, /grafana/);
   expect(screen.getByRole('switch', { name: /grafana_query/ })).toBeDefined();
 });
 

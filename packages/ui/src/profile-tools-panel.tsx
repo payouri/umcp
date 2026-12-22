@@ -14,7 +14,7 @@ import { Checkbox } from './components/ui/checkbox.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Radio } from './components/ui/radio.tsx';
-import { Select } from './components/ui/select.tsx';
+import { Select, SelectItem } from './components/ui/select.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { filterTools, type ToolFilter } from './profile-tools.ts';
 import {
@@ -455,17 +455,17 @@ export function ProfileToolsPanel({
           <Select
             id={serverId}
             value={current.server}
-            onChange={(event) => setChosen(event.currentTarget.value)}
+            onValueChange={setChosen}
           >
             {tools.map(({ server, tools: list }) => (
-              <option key={server} value={server}>
+              <SelectItem key={server} value={server}>
                 {server} (
                 {[
                   countText(server, list, exposure),
                   ...serverNotes(server, servers, exposure),
                 ].join(', ')}
                 )
-              </option>
+              </SelectItem>
             ))}
           </Select>
         </div>
@@ -552,14 +552,12 @@ export function ProfileToolsPanel({
                   <Select
                     id={filterId}
                     value={filter}
-                    onChange={(event) =>
-                      setFilter(event.currentTarget.value as ToolFilter)
-                    }
+                    onValueChange={(next) => setFilter(next as ToolFilter)}
                   >
                     {filters(mode).map(({ value, label }) => (
-                      <option key={value} value={value}>
+                      <SelectItem key={value} value={value}>
                         {label}
-                      </option>
+                      </SelectItem>
                     ))}
                   </Select>
                 </div>

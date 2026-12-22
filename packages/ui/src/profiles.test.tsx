@@ -171,9 +171,8 @@ test('the default Profile is chosen and its switch turns it off in the Config', 
     profiles: { workspace: ['echo'] },
     defaultProfile: { name: 'workspace', enabled: true },
   });
-  const selector =
-    await screen.findByLabelText<HTMLSelectElement>('Profil par défaut');
-  await waitFor(() => expect(selector.value).toBe('workspace'));
+  const selector = await screen.findByLabelText('Profil par défaut');
+  await waitFor(() => expect(selector.textContent).toBe('workspace'));
 
   fireEvent.click(
     screen.getByRole('switch', { name: 'Profil par défaut actif' }),
