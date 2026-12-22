@@ -119,12 +119,11 @@ describe('registry', () => {
 });
 
 describe('tools', () => {
-  test('lists the three read-only tools with both schemas', async () => {
+  test('lists the two read-only tools with both schemas', async () => {
     await withModule(async ({ client }) => {
       const { tools } = await client.listTools();
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         'fs_list_directory',
-        'fs_list_transfers',
         'fs_search',
       ]);
       for (const tool of tools) {
@@ -234,27 +233,6 @@ describe('tools', () => {
       });
     });
   });
-
-  test('fs_list_transfers passes the filter', async () => {
-    handler = (_, response) =>
-      json(response, 200, {
-        transfers: [{ id: 1, name: 't', progress: 0.5, other: 1 }],
-        total: 1,
-        state: 'configured',
-      });
-    await withModule(async ({ client }) => {
-      const result = await client.callTool({
-        name: 'fs_list_transfers',
-        arguments: { filter: 'active' },
-      });
-      expect(seen[0]?.url).toBe('/api/transfer?filter=active');
-      expect(result.structuredContent).toEqual({
-        transfers: [{ id: 1, name: 't', progress: 0.5 }],
-        total: 1,
-        state: 'configured',
-      });
-    });
-  });
 });
 
 describe('failures', () => {
@@ -279,8 +257,8 @@ describe('failures', () => {
     handler = (_, response) => json(response, 404, { message: 'gone' });
     await withModule(async ({ client, alerts }) => {
       const result = await client.callTool({
-        name: 'fs_list_transfers',
-        arguments: {},
+        name: 'fs_list_directory',
+        arguments: { path: '/' },
       });
       await settle();
       expect(result.isError).toBe(true);
@@ -293,8 +271,8 @@ describe('failures', () => {
     handler = (_, response) => json(response, 401, { code: 'nope' });
     await withModule(async ({ client, alerts }) => {
       const result = await client.callTool({
-        name: 'fs_list_transfers',
-        arguments: {},
+        name: 'fs_list_directory',
+        arguments: { path: '/' },
       });
       await settle();
       expect(result.isError).toBe(true);
@@ -312,8 +290,8 @@ describe('failures', () => {
     handler = (_, response) => json(response, 503, {});
     await withModule(async ({ client, alerts }) => {
       const result = await client.callTool({
-        name: 'fs_list_transfers',
-        arguments: {},
+        name: 'fs_list_directory',
+        arguments: { path: '/' },
       });
       await settle();
       expect(result.isError).toBe(true);
@@ -337,8 +315,8 @@ describe('failures', () => {
     });
     try {
       const result = await module.client.callTool({
-        name: 'fs_list_transfers',
-        arguments: {},
+        name: 'fs_list_directory',
+        arguments: { path: '/' },
       });
       await settle();
       expect(result.isError).toBe(true);

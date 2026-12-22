@@ -179,7 +179,7 @@ packages/
     src/registry.ts       Modules connus (nom → définition), lu par le Gateway pour config_missing
     src/http/             helper commun : auth, timeout, extraction du code métier, classement des erreurs
     src/fs/module.ts      préfixe fs_, variables FS_BASE_URL / FS_API_KEY, auth x-api-key
-    src/fs/tools/         un fichier par tool : list-directory.ts, search.ts, list-transfers.ts
+    src/fs/tools/         un fichier par tool : list-directory.ts, search.ts
     src/fs/schemas.ts     schémas de réponse écrits à la main, limités aux champs lus
     src/fs/openapi/       si l'API publie un OpenAPI : snapshot.json et schemas.gen.ts, commités
     scripts/gen-schemas.ts   régénère schemas.gen.ts depuis le snapshot
@@ -1221,16 +1221,15 @@ Pour `auth_rejected`, `unreachable`, `upstream_error` et `contract_mismatch`, le
 
 ### 12.4 Module fs (pilote)
 
-- **API** : une API HTTP de fichiers en lecture seule, exposée derrière un proxy. `FS_BASE_URL` vise `https://<hôte>/api` (nginx retire le préfixe `/api`, donc les routes restent `/fs/:driveId/…` et `/transfer`).
-- **Auth Machine Access** : header `x-api-key` ← `FS_API_KEY`, la clé `API_KEY` du serveur. Statique, sans expiration. Conséquence assumée : le Module voit le Drive `local`, les Linked Drives du `User` de la clé API (pas ceux du compte de l'opérateur), et le client de téléchargement global.
+- **API** : une API HTTP de fichiers en lecture seule, exposée derrière un proxy. `FS_BASE_URL` vise `https://<hôte>/api` (nginx retire le préfixe `/api`, donc les routes restent `/fs/:driveId/…`).
+- **Auth Machine Access** : header `x-api-key` ← `FS_API_KEY`, la clé `API_KEY` du serveur. Statique, sans expiration. Conséquence assumée : le Module voit le Drive `local`, et les Linked Drives du `User` de la clé API (pas ceux du compte de l'opérateur).
 - **Lecture seule** : tous les tools portent `readOnlyHint: true`.
-- **Code métier** : le champ `code` du body d'un 4xx ; s'il manque (cas de `getTransfers`), `http_<statut>`.
+- **Code métier** : le champ `code` du body d'un 4xx ; s'il manque, `http_<statut>`.
 
 | Tool | Route | Ce qu'il valide |
 | --- | --- | --- |
 | `fs_list_directory` `{ driveId = "local", path }` | `GET /fs/:driveId/list-directory/<path>` | L'encodage d'un `path` qui contient des `/` |
 | `fs_search` `{ driveId = "local", search, fromPath?, limit?, includeDirectories? }` | `search-fs`, entrée dans le body | Une route sans chemin, le cas d'usage agent le plus réaliste |
-| `fs_list_transfers` `{ filter = "all" }` | `GET /transfer` | Une deuxième famille de ressources sous le même préfixe, et la recopie d'un code métier |
 
 - `driveId` est facultatif (`local` par défaut), pour que les tools restent valables quand une auth verra les Linked Drives.
 - Exemple de sortie : `fs_list_directory` renvoie `files` (nom, chemin, type, taille, date de modification), `total` et `page`, et laisse tomber `unreadableCount`, `totalPages` et les métadonnées du front. *Laissé à l'implémentation* : la liste exacte des champs de chaque tool, tranchée en écrivant le Module.

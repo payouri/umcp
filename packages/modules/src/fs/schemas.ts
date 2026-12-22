@@ -26,20 +26,6 @@ export const searchResponse = z.object({
   truncated: z.boolean(),
 });
 
-export const listTransfersResponse = z.object({
-  transfers: z.array(
-    z.object({
-      id: z.number().optional(),
-      name: z.string().optional(),
-      status: z.number().optional(),
-      progress: z.number().optional(),
-      size: z.number().optional(),
-    }),
-  ),
-  total: z.number(),
-  state: z.string(),
-});
-
 /** The business code of a 4xx body: `code`, when the API sends one. */
 export function extractCode(body: unknown): string | undefined {
   if (typeof body === 'object' && body !== null && 'code' in body) {
