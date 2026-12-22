@@ -98,6 +98,11 @@ interface Setup {
   npmInstall?: (options: RunOptions) => RunResult;
   tar?: () => RunResult;
   latest?: Record<string, string>;
+  /**
+   * npm has a newer version of itself to announce, as with a fresh cache: it
+   * prints the notice after its answer unless told `--no-update-notifier`.
+   */
+  updateNotice?: boolean;
   download?: () => void;
   defaultVersions?: Record<string, string>;
   /** `recordDefault` rejects: the Config cannot be written. */
@@ -153,9 +158,13 @@ function setup(options: Setup = {}) {
         }
         if (run.args[0] === 'view') {
           const version = options.latest?.[run.args[1] as string];
-          return version === undefined
-            ? { code: 1, output: 'npm ERR! 404' }
-            : { code: 0, output: `${version}\n` };
+          if (version === undefined) return { code: 1, output: 'npm ERR! 404' };
+          const notice =
+            options.updateNotice === true &&
+            !run.args.includes('--no-update-notifier')
+              ? 'npm notice\nnpm notice New major version of npm available! 11.20.0 -> 12.2.3\nnpm notice\n'
+              : '';
+          return { code: 0, output: `${version}\n${notice}` };
         }
         const failure = options.npmInstall?.(run);
         if (failure !== undefined && failure.code !== 0) return failure;
@@ -470,6 +479,15 @@ describe('prepare', () => {
     expect(installs(platform).map(prefixOf)).toEqual([
       join(root, 'packages', 'pkg@3.4.5'),
     ]);
+  });
+
+  test('resolves latest when npm would announce a newer version of itself', async () => {
+    const { managed, recorded } = setup({
+      latest: { pkg: '3.4.5' },
+      updateNotice: true,
+    });
+    await managed.prepare('npx', ['-y', 'pkg']);
+    expect(recorded).toEqual([['npm', 'pkg', '3.4.5']]);
   });
 
   test('asks the registry once for two entries that start together', async () => {

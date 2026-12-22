@@ -334,7 +334,9 @@ export function createManagedRuntimes(
   async function viewLatest(name: string, nodeDir: string): Promise<string> {
     const result = await platform.run({
       command: join(nodeDir, 'bin', 'npm'),
-      args: ['view', name, 'version'],
+      // A fresh npm cache prints its update notice after the answer, which
+      // would be read as the last line.
+      args: ['view', name, 'version', '--no-update-notifier'],
       env: runEnv(nodeDir),
     });
     const version = lines(result.output).at(-1)?.trim() ?? '';

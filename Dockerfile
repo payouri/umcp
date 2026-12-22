@@ -6,8 +6,9 @@ RUN bun install --frozen-lockfile && bun run build
 FROM docker:29.10.1-cli AS docker-cli
 
 FROM debian:bookworm-slim
+# The node the Gateway downloads for npm entries links against libatomic.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/dist/umcp /usr/local/bin/umcp
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
