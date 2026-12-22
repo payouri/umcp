@@ -409,7 +409,7 @@ Les passages marqués *Précision du spec* ne viennent d'aucun ticket : ils tire
   - *Précision du spec* : la liste se tient à la main, et un tool oublié passe sans confirmation. Elle marche quelle que soit la version du serveur, ce que ne ferait pas une capability `elicitation` déclarée d'office à tout serveur `2026-07-28`. Elle se change à chaud, sans relancer le serveur (section 6.8).
 - Test d'intégration (`server-protocol.test.ts`, serveur de test `relay-server.ts`) : un client qui déclare l'elicitation reçoit la confirmation et sa réponse atteint le serveur ; un client qui ne la déclare pas ne la voit jamais. Pour un tool de `confirmTools`, un client sans elicitation reçoit le refus du Gateway et le serveur ne voit pas l'appel ; le même client appelle les autres tools sans changement ; un serveur `2025-11-25` refuse même à un client qui déclare l'elicitation.
 - Test (e2e avec Claude Code) : un `drop-collection` sur `mongo-write`, via le Gateway, déclenche la confirmation dans Claude Code.
-- **Condition de réactivation de `delete`.** Le test vert ne suffit pas. La confirmation n'existe que si la Session déclare `elicitation` dans le `_meta` de sa requête et que le serveur négocie `2026-07-28`. Dans tous les autres cas, le Gateway n'envoie aucune capability client (son `Client` déclare `capabilities: {}`), et `mongodb-mcp-server` prend cette absence pour un accord : la collection part sans confirmation. Une seule Session suffit, sur le Gateway partagé : un script Agent SDK, un client HTTP `2025-11-25`, ou un client qui omet la capability. On ne retire donc `delete` des `MDB_MCP_DISABLED_TOOLS` de `mongo-write` que si les deux conditions tiennent : `mongo-write` négocie `2026-07-28`, et toutes les Sessions des Profils qui l'exposent déclarent l'elicitation. Le Gateway ne vérifie ni l'une ni l'autre. Sinon, `delete` reste coupé, jusqu'à ce que le Gateway refuse lui-même, pour une Session sans `elicitation`, les tools qui demandent une confirmation. Ce refus existe désormais : `delete` peut revenir sur `mongo-write` dès que son entrée liste dans `confirmTools` les quatre tools ci-dessus.
+- **Condition de réactivation de `delete`.** Le test vert ne suffit pas. La confirmation n'existe que si la Session déclare `elicitation` dans le `_meta` de sa requête et que le serveur négocie `2026-07-28`. Dans tous les autres cas, le Gateway n'envoie aucune capability client (son `Client` déclare `capabilities: {}`), et `mongodb-mcp-server` prend cette absence pour un accord : la collection part sans confirmation. Une seule Session suffit, sur le Gateway partagé : un script Agent SDK, un client HTTP `2025-11-25`, ou un client qui omet la capability. On ne retire donc `delete` des `MDB_MCP_DISABLED_TOOLS` de `mongo-write` que si les deux conditions tiennent : `mongo-write` négocie `2026-07-28`, et toutes les Sessions des Profils qui l'exposent déclarent l'elicitation. Le Gateway ne vérifie ni l'une ni l'autre. Sinon, `delete` reste coupé, jusqu'à ce que le Gateway refuse lui-même, pour une Session sans `elicitation`, les tools qui demandent une confirmation. Ce refus existe désormais, et `delete` revient sur `mongo-write` : son entrée liste dans `confirmTools` les quatre tools ci-dessus (section 6.10), et la 3.4.0 négocie `2026-07-28` en stdio. La recette V1.2 (section 15.4) le vérifie avec Claude Code.
 
 ## 6. La Config (livrable 4)
 
@@ -573,16 +573,18 @@ C'est la Config d'exemple de la V1. Elle couvre deux serveurs tiers et le Serveu
     },
 
     // Écriture seulement. Aucune connexion ouverte en écriture au départ.
-    // delete reste coupé tant que le relais d'elicitation n'est pas testé (V1.2).
+    // Les tools qui suppriment demandent une confirmation : le Gateway les refuse
+    // à une Session qui ne déclare pas l'elicitation (confirmTools).
     "mongo-write": {
       "disabled": true,
       "command": "npx",
       "args": ["-y", "mongodb-mcp-server"],
       "env": {
         "MDB_MCP_READ_ONLY": "false",
-        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs,atlas-local-create-deployment",
+        "MDB_MCP_DISABLED_TOOLS": "connect,read,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs,atlas-local-create-deployment,atlas-local-delete-deployment",
         "MDB_MCP_CONNECTION_STRINGS": {}
-      }
+      },
+      "confirmTools": ["drop-database", "drop-collection", "drop-index", "delete-many"]
     },
 
     // Le CLI heroku >= 11 est épinglé dans l'entrée (le 10.17 du poste n'a pas `repl`).
@@ -643,8 +645,9 @@ C'est la Config d'exemple de la V1. Elle couvre deux serveurs tiers et le Serveu
 
 Notes sur l'exemple :
 
-- **`mongo` et `mongo-write`** sont deux Serveurs agrégés du même paquet, qui partagent sa Version par défaut. `mongo` porte les quatre connexions en lecture seule et coupe `connect` (et donc `disconnect`) par l'option native du serveur. `mongo-write` n'expose que les tools d'écriture (`create`, `update`) et `list-connections`, pour que la Session voie quelles connexions acceptent l'écriture. **Ouvrir une connexion en écriture**, c'est ajouter sa ligne `${secret:mongo/<nom>}` dans `mongo-write` et réactiver l'entrée ; la refermer, c'est la retirer. Aucun Profil ne filtre par cluster.
-- **`MDB_MCP_DISABLED_TOOLS` de `mongo-write`** : il n'existe pas de catégorie « metadata sauf `list-connections` », d'où la liste nommée. Vérifiée au V0 contre la 3.2.2 : `atlas-local-create-deployment` passait au travers, d'où son nom en fin de liste.
+- **`mongo` et `mongo-write`** sont deux Serveurs agrégés du même paquet, qui partagent sa Version par défaut. `mongo` porte les quatre connexions en lecture seule et coupe `connect` (et donc `disconnect`) par l'option native du serveur. `mongo-write` n'expose que les tools d'écriture (`create`, `update`, `delete`) et `list-connections`, pour que la Session voie quelles connexions acceptent l'écriture. **Ouvrir une connexion en écriture**, c'est ajouter sa ligne `${secret:mongo/<nom>}` dans `mongo-write` et réactiver l'entrée ; la refermer, c'est la retirer. Aucun Profil ne filtre par cluster.
+- **`MDB_MCP_DISABLED_TOOLS` de `mongo-write`** : il n'existe pas de catégorie « metadata sauf `list-connections` », d'où la liste nommée. Vérifiée au V0 contre la 3.2.2 : `atlas-local-create-deployment` passait au travers, d'où son nom en fin de liste. Avec `delete` réactivé, `atlas-local-delete-deployment` revient aussi, et la 3.4.0 ne le fait pas confirmer : il est coupé par son nom.
+- **`confirmTools` de `mongo-write`** : les quatre tools `delete` que la 3.4.0 fait confirmer par défaut (`MDB_MCP_CONFIRMATION_REQUIRED_TOOLS`). Le Gateway les refuse à une Session sans `elicitation` (section 5.6). `aggregate` avec `$out` ou `$merge` demande aussi une confirmation, mais `mongo-write` coupe la catégorie `read`, donc ce tool n'y est pas exposé. Un tool que la 3.4.0 ajouterait à sa liste par défaut est à recopier ici à la main.
 - **`coolify`** : `"command": "node"` prend le node géré par le Gateway (section 8.1). `${HOME}` est expansé depuis l'env transmis (section 8.6).
 - **`grafana`** : `mcp/grafana` ne publie pas de label de version, d'où l'épingle par digest (révision `76ed7db`, image du 2026-07-08). docker reçoit `GRAFANA_URL` et `GRAFANA_API_KEY` par `-e VAR` sans valeur, depuis l'env que le Gateway lui donne.
 - **`fetch`** suit la Version par défaut de `mcp/fetch:latest`. Le digest noté est celui du tag au 2026-11-29 : une Config sans cette ligne le ferait résoudre par le Gateway au premier lancement, puis écrire (section 8.2). Aucun Secret, aucun Profil : on l'atteint par `/mcp`.
@@ -1514,14 +1517,14 @@ S'y ajoutent l'e2e vert avec Claude Code et `docs/branchement.md` complète.
 
 ### 15.4 V1.2 : durcissement
 
-**Contenu** : watchdog systemd ; filet `memory.max` de 1 Gio que le Gateway écrit sur sa propre feuille `gateway` (un `MemoryMax=` dans l'unit couvrirait aussi les Serveurs agrégés, et `MemoryHigh=` ralentirait une fuite sans l'arrêter) ; sandboxing de l'unit ; relais de l'elicitation `2026-07-28` et son test (section 5.6), puis réactivation de `delete` sur `mongo-write` si sa condition tient (section 5.6). Jusque-là, `delete` reste coupé.
+**Contenu** : watchdog systemd ; filet `memory.max` de 1 Gio que le Gateway écrit sur sa propre feuille `gateway` (un `MemoryMax=` dans l'unit couvrirait aussi les Serveurs agrégés, et `MemoryHigh=` ralentirait une fuite sans l'arrêter) ; sandboxing de l'unit ; relais de l'elicitation `2026-07-28` et son test (section 5.6), puis réactivation de `delete` sur `mongo-write`, avec `confirmTools` (section 5.6).
 
 **Recette**
 
 - Un Gateway figé par `SIGSTOP` est relancé par le watchdog.
 - Un dépassement de `memory.max` sur la feuille `gateway` finit en OOM puis en relance, sans toucher aux Serveurs agrégés.
 - Le score de `systemd-analyze security umcp` est noté avant et après le sandboxing, et l'e2e reste vert sous sandbox.
-- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code. `delete` n'est réactivé que si la condition de la section 5.6 tient.
+- Un `delete` sur `mongo-write` demande une confirmation dans Claude Code, et un refus n'exécute rien. Une Session sans `elicitation` reçoit le refus du Gateway (`confirmation_required`).
 
 ### 15.5 V1.3 : collecteur OTEL (candidat)
 

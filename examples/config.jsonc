@@ -51,16 +51,18 @@
     },
 
     // Écriture seulement. Aucune connexion ouverte en écriture au départ.
-    // delete reste coupé tant que le relais d'elicitation n'est pas testé (V1.2).
+    // Les tools qui suppriment demandent une confirmation : le Gateway les refuse
+    // à une Session qui ne déclare pas l'elicitation (confirmTools).
     "mongo-write": {
       "disabled": true,
       "command": "npx",
       "args": ["-y", "mongodb-mcp-server"],
       "env": {
         "MDB_MCP_READ_ONLY": "false",
-        "MDB_MCP_DISABLED_TOOLS": "connect,read,delete,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs,atlas-local-create-deployment",
+        "MDB_MCP_DISABLED_TOOLS": "connect,read,list-databases,list-collections,collection-indexes,collection-schema,collection-storage-size,db-stats,explain,mongodb-logs,atlas-local-create-deployment,atlas-local-delete-deployment",
         "MDB_MCP_CONNECTION_STRINGS": {}
-      }
+      },
+      "confirmTools": ["drop-database", "drop-collection", "drop-index", "delete-many"]
     },
 
     // Le CLI heroku >= 11 est épinglé dans l'entrée (le 10.17 du poste n'a pas `repl`).
