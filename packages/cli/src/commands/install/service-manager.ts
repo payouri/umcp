@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { access, mkdir, rm } from 'node:fs/promises';
+import { access, mkdir, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Platform } from '@umcp/platform';
 import { DEFAULT_PORT } from '../serve.ts';
@@ -34,6 +34,13 @@ const exists = (path: string): Promise<boolean> =>
   );
 
 /**
+ * The `ReadWritePaths=` of the unit that are files, relative to the home. The
+ * heroku REPL writes them in place at the root of the home. Every
+ * other path of the unit is a folder.
+ */
+export const WRITABLE_FILES = ['.heroku_repl_history', '.heroku_repl_state'];
+
+/**
  * The `ReadWritePaths=` of the unit, under `home`. systemd skips one that is
  * missing at start, and the sandbox keeps its parent read-only (spec 14.2).
  */
@@ -50,8 +57,16 @@ function systemdService(platform: Platform, paths: Paths): ServiceManager {
   return {
     readsEnvironmentD: true,
     async write() {
-      for (const dir of writablePaths(unit, paths.home)) {
-        await mkdir(dir, { recursive: true, mode: 0o700 });
+      const files = new Set(
+        WRITABLE_FILES.map((file) => join(paths.home, file)),
+      );
+      for (const path of writablePaths(unit, paths.home)) {
+        if (files.has(path)) {
+          // Appending to nothing creates the file and keeps one already there.
+          await (await open(path, 'a', 0o600)).close();
+        } else {
+          await mkdir(path, { recursive: true, mode: 0o700 });
+        }
       }
       await writeFileAtomic(paths.unit, unit, 0o644);
     },

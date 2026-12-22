@@ -11,7 +11,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createFakePlatform } from '@umcp/platform';
 import { installPaths } from './paths.ts';
-import { serviceManager, writablePaths } from './service-manager.ts';
+import {
+  serviceManager,
+  WRITABLE_FILES,
+  writablePaths,
+} from './service-manager.ts';
 import unit from './umcp.service' with { type: 'text' };
 
 describe('serviceManager', () => {
@@ -46,12 +50,36 @@ describe('serviceManager', () => {
   test('creates every writable path of the unit before it starts', async () => {
     const platform = createFakePlatform({}, { os: 'linux' });
     await serviceManager(platform, installPaths(home)).write();
-    const dirs = writablePaths(unit, home);
-    expect(dirs).toContain(join(home, '.local', 'state', 'universal-mcp'));
-    expect(dirs).toContain(join(home, '.mongodb', 'mongodb-mcp'));
-    for (const dir of dirs) {
-      expect((await stat(dir)).isDirectory()).toBe(true);
+    const paths = writablePaths(unit, home);
+    expect(paths).toContain(join(home, '.local', 'state', 'universal-mcp'));
+    expect(paths).toContain(join(home, '.mongodb', 'mongodb-mcp'));
+    for (const path of paths) {
+      const isFile = WRITABLE_FILES.some((file) => path === join(home, file));
+      expect((await stat(path)).isFile()).toBe(isFile);
+      expect((await stat(path)).isDirectory()).toBe(!isFile);
     }
+  });
+
+  // The heroku REPL writes these at the root of the home, in place.
+  test('lists the writable files in the unit and keeps what they hold', async () => {
+    const paths = writablePaths(unit, home);
+    expect(WRITABLE_FILES).toEqual([
+      '.heroku_repl_history',
+      '.heroku_repl_state',
+    ]);
+    for (const file of WRITABLE_FILES) {
+      expect(paths).toContain(join(home, file));
+    }
+    await writeFile(join(home, '.heroku_repl_state'), '{"app":"x"}');
+    const platform = createFakePlatform({}, { os: 'linux' });
+    await serviceManager(platform, installPaths(home)).write();
+    expect(await readFile(join(home, '.heroku_repl_state'), 'utf8')).toBe(
+      '{"app":"x"}',
+    );
+    expect(await readFile(join(home, '.heroku_repl_history'), 'utf8')).toBe('');
+    expect((await stat(join(home, '.heroku_repl_history'))).mode & 0o777).toBe(
+      0o600,
+    );
   });
 
   test('drives only launchd on macOS', async () => {

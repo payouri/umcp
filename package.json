@@ -55,6 +55,7 @@
     "test:e2e": "bun run build && bun run --filter @umcp/e2e test",
     "test:e2e:oom": "bun run build && bun run --filter @umcp/e2e test:oom",
     "test:e2e:watchdog": "bun run build && bun run --filter @umcp/e2e test:watchdog",
+    "test:e2e:sandbox": "bun run build && bun run --filter @umcp/e2e test:sandbox",
     "test:e2e:ram": "bun run build && bun run --filter @umcp/e2e test:ram",
     "test:e2e:cgroup": "bun run build && sudo systemd-run --pipe --wait --collect --uid=$(id -u) --gid=$(id -g) --setenv=PATH=\"$PATH\" --setenv=HOME=\"$HOME\" --working-directory=$PWD -p Delegate=yes -p DelegateSubgroup=gateway \"$(command -v bun)\" run --filter @umcp/e2e test:cgroup",
     "build": "bun run --filter @umcp/cli build",

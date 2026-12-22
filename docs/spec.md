@@ -236,6 +236,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
   - `test:e2e:cgroup` est à part, parce qu'il passe par `sudo systemd-run -p Delegate=yes` ;
   - `test:e2e:ram` est à part : il lit le PSS du MainPID, et le PSS partage les pages communes entre les process qui les mappent. D'autres binaires `umcp` lancés à côté feraient baisser la mesure, donc son job tourne seul ;
   - `test:e2e:oom` est à part aussi : il demande au manager `systemd --user` une unit transitoire avec `Restart=on-failure`, baisse le plafond de la feuille `gateway` par `UMCP_GATEWAY_MEMORY_MAX`, pousse le Gateway au-delà, et constate l'OOM, la relance et l'absence d'OOM dans les sous-cgroups des serveurs (section 9.11) ;
+  - `test:e2e:sandbox` est à part aussi : il lance un shell sous les directives de l'unit livrée, par une unit transitoire `systemd --user`, et constate qu'une écriture passe dans un `ReadWritePaths=` et échoue dans le home et sous `/run/user` (section 14.2) ;
   - `test:e2e:watchdog` est à part pour la même raison : il demande une unit transitoire `systemd --user` avec `WatchdogSec`, fige le Gateway par `SIGSTOP` et attend la relance par `SIGABRT` (section 14.2) ;
   - `test` lance le smoke test de `src`, rien de ce qui touche au manager `systemd` de l'utilisateur.
 - En CI, chaque couche est un job.
@@ -1292,14 +1293,16 @@ TimeoutStopSec=20s
 #     /proc/<pid>/smaps_rollup unreadable, and the RAM measure (spec 9.1) with it.
 #   ProtectControlGroups=: it makes /sys/fs/cgroup read-only, and the Gateway
 #     creates one sub-cgroup per server there (Delegate=).
-#   ProtectHome=: servers read their CLIs' config and credentials in the home.
 #   ProcSubset=pid: node and uv read /proc/meminfo and /proc/cpuinfo.
 #   MemoryDenyWriteExecute=: Bun and node JIT need writable executable memory.
 #   RestrictNamespaces=: docker and browser-based servers create namespaces.
 # No new privileges through setuid binaries or file capabilities.
 NoNewPrivileges=yes
-# The whole file system is read-only, except the ReadWritePaths= below.
+# The whole file system is read-only, except the ReadWritePaths= below. strict leaves
+# /home, /root and /run/user to ProtectHome=: read-only keeps them readable, so servers
+# still read their CLIs' config and credentials in the home, and refuses their writes.
 ProtectSystem=strict
+ProtectHome=read-only
 # Private /tmp and /var/tmp, and a minimal /dev: no hardware for a child.
 PrivateTmp=yes
 PrivateDevices=yes
@@ -1325,7 +1328,8 @@ StateDirectory=universal-mcp
 # it starts the unit: a path missing at start is skipped ("-"), and its read-only
 # parent would keep anyone from creating it later.
 #   Config, Vault, state, managed runtimes and packages with their npm and uv caches
-#   heroku CLI (cache, config), docker CLI contexts, mongodb-mcp-server (logs, exports)
+#   heroku CLI (cache, config, REPL history and state, two files at the root of the
+#   home), docker CLI contexts, mongodb-mcp-server (logs, exports)
 # Nothing the user's own shell executes from is listed (~/.npm, ~/.cache/uv,
 # ~/.local/share/uv, ~/.local/share/heroku, ~/.docker/cli-plugins, ~/.docker/config.json):
 # a server writing there would run its code outside the sandbox at the next command.
@@ -1334,6 +1338,8 @@ ReadWritePaths=-%h/.local/share/universal-mcp
 ReadWritePaths=-%h/.local/state/universal-mcp
 ReadWritePaths=-%h/.cache/heroku
 ReadWritePaths=-%h/.config/heroku
+ReadWritePaths=-%h/.heroku_repl_history
+ReadWritePaths=-%h/.heroku_repl_state
 ReadWritePaths=-%h/.docker/contexts
 ReadWritePaths=-%h/.mongodb/mongodb-mcp
 
@@ -1345,9 +1351,9 @@ WantedBy=default.target
 - **Le Gateway envoie `WATCHDOG=1` toutes les `WatchdogSec/2`**, soit 15 s, depuis un timer de la boucle principale (`Platform.setTimer`), dès le début de `start`. Une boucle bloquée n'arme plus rien et n'envoie plus rien : systemd relance après 30 s. Le Gateway n'envoie qu'avec `$WATCHDOG_USEC` et `$NOTIFY_SOCKET` définis, et `$WATCHDOG_PID` égal à son pid quand il l'est. Hors systemd (dev, CI, groupe de process, launchd, Docker), `watchdog.intervalMs` est indéfini : aucun timer, aucun envoi, aucune erreur. Un envoi qui échoue est un battement manqué, jamais une exception.
 - **Mise à jour** : `umcp install` réécrit l'unit et relance le service s'il tourne (14.4), ce qui apporte le watchdog aux installations existantes.
 - **`TimeoutStopSec=20s`** : 10 s de vidage, ~4 s pour la séquence d'arrêt menée en parallèle, et une marge.
-- **Sandboxing** : `systemd-analyze --user security umcp` passe de 9.2 (UNSAFE) à 6.3 (MEDIUM) sur l'unit seule, mesuré hors ligne. Le sandboxing s'applique aussi aux enfants, donc aux Serveurs agrégés. Seules les directives qu'un service `--user` applique sans CAP_SYS_ADMIN sont retenues : le manager d'utilisateur monte les espaces de noms dans un espace de noms utilisateur. Chacune est justifiée en commentaire dans l'unit.
-- **Hors de l'unit, volontairement** : `CapabilityBoundingSet=` et `AmbientCapabilities=` (retirer une capability rend `/proc/<pid>/smaps_rollup` illisible, donc la mesure de RAM de la section 9.1), `ProtectControlGroups=` (le Gateway crée un sous-cgroup par serveur), `ProtectHome=` (les serveurs lisent dans le home la configuration et les identifiants de leurs CLI), `ProcSubset=pid`, `MemoryDenyWriteExecute=` et `RestrictNamespaces=`.
-- **Dossiers en écriture** : `ProtectSystem=strict` rend tout le reste en lecture seule. Restent écrits : `~/.config/universal-mcp` (Config), `~/.local/share/universal-mcp` (Coffre, runtimes et paquets gérés, Python géré, caches npm et uv des installations, section 8.4), `~/.local/state/universal-mcp` (Snapshots), `~/.cache/heroku`, `~/.config/heroku`, `~/.docker/contexts` et `~/.mongodb/mongodb-mcp` (journaux et exports de mongodb-mcp-server). `StateDirectory=` ne suffit pas pour l'état : avant systemd 254, un manager d'utilisateur le place sous `$XDG_CONFIG_HOME`, d'où sa ligne `ReadWritePaths=`. `umcp install` crée chacun de ces dossiers avant de démarrer l'unit : systemd ignore une ligne `-` dont le chemin manque, et son parent en lecture seule empêche ensuite de le créer. Un dossier supprimé après coup revient au prochain `umcp install`. Les chemins par défaut sont écrits en dur : une Config qui déplace les `XDG_*` demande d'ajuster l'unit. Un serveur qui écrit ailleurs dans le home échoue en lecture seule : on ajoute un `ReadWritePaths=`.
+- **Sandboxing** : `systemd-analyze --user security umcp` passe de 9.2 (UNSAFE) à 6.4 (MEDIUM) sur l'unit seule, mesuré hors ligne avec systemd 262. Le sandboxing s'applique aussi aux enfants, donc aux Serveurs agrégés. Seules les directives qu'un service `--user` applique sans CAP_SYS_ADMIN sont retenues : le manager d'utilisateur monte les espaces de noms dans un espace de noms utilisateur. Chacune est justifiée en commentaire dans l'unit.
+- **Hors de l'unit, volontairement** : `CapabilityBoundingSet=` et `AmbientCapabilities=` (retirer une capability rend `/proc/<pid>/smaps_rollup` illisible, donc la mesure de RAM de la section 9.1), `ProtectControlGroups=` (le Gateway crée un sous-cgroup par serveur), `ProcSubset=pid`, `MemoryDenyWriteExecute=` et `RestrictNamespaces=`.
+- **Dossiers en écriture** : `ProtectSystem=strict` rend le système en lecture seule, mais laisse `/home`, `/root` et `/run/user` à `ProtectHome=`. Sans `ProtectHome=read-only`, tout le home restait en écriture pour les serveurs. En lecture seule, le home se lit encore : les serveurs y trouvent la configuration et les identifiants de leurs CLI. Restent écrits : `~/.config/universal-mcp` (Config), `~/.local/share/universal-mcp` (Coffre, runtimes et paquets gérés, Python géré, caches npm et uv des installations, section 8.4), `~/.local/state/universal-mcp` (Snapshots), `~/.cache/heroku`, `~/.config/heroku`, `~/.heroku_repl_history` et `~/.heroku_repl_state` (deux fichiers que le REPL de heroku-mcp-server écrit sur place, à la racine du home : sans eux, chaque appel d'un tool `heroku_*` reste sans réponse), `~/.docker/contexts` et `~/.mongodb/mongodb-mcp` (journaux et exports de mongodb-mcp-server). `StateDirectory=` ne suffit pas pour l'état : avant systemd 254, un manager d'utilisateur le place sous `$XDG_CONFIG_HOME`, d'où sa ligne `ReadWritePaths=`. `umcp install` crée chacun de ces dossiers, et les deux fichiers vides s'ils manquent, avant de démarrer l'unit : systemd ignore une ligne `-` dont le chemin manque, et son parent en lecture seule empêche ensuite de le créer. Un dossier supprimé après coup revient au prochain `umcp install`. Les chemins par défaut sont écrits en dur : une Config qui déplace les `XDG_*` demande d'ajuster l'unit. Un serveur qui écrit ailleurs dans le home échoue en lecture seule : on ajoute un `ReadWritePaths=`.
 - **Dossiers d'où le shell exécute** : `~/.npm`, `~/.cache/uv`, `~/.local/share/uv`, `~/.local/share/heroku`, `~/.docker/cli-plugins` et `~/.docker/config.json` restent en lecture seule. Un serveur qui y écrirait ferait tourner son code hors du sandbox à la prochaine commande `npx`, `uvx`, `heroku` ou `docker` tapée par l'utilisateur. Une entrée lancée avec son wrapper (section 8.1) a donc besoin d'un `ReadWritePaths=` ajouté à la main (`~/.npm/_npx` pour npx, `~/.cache/uv` pour uvx), qui rouvre cette porte.
 - **Fuites connues** : le sandbox protège le système de fichiers, pas plus. Un serveur qui atteint le socket docker lance un conteneur qui monte le home en écriture. Un contexte réécrit dans `~/.docker/contexts` change le démon que vise le `docker` de l'utilisateur.
 - **`PrivateTmp=yes`** : le `/tmp` du Gateway est privé. Un serveur docker qui monte un chemin de `/tmp` (`-v /tmp/x:/x`) le résout côté dockerd, donc sur le `/tmp` de l'hôte.

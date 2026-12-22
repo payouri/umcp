@@ -6,6 +6,7 @@
     "test": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts --pass-with-no-tests ./src",
     "test:oom": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts ./test/memory-net.test.ts",
     "test:watchdog": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts ./test/watchdog.test.ts",
+    "test:sandbox": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts ./test/sandbox.test.ts",
     "test:cgroup": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts ./test/cgroup.test.ts",
     "test:ram": "sh ../../tools/test-home.sh bun test --preload ../../tools/check-bun-version.ts --preload ../../tools/check-test-home.ts ./test/ram.test.ts"
   },

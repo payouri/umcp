@@ -22,14 +22,16 @@ TimeoutStopSec=20s
 #     /proc/<pid>/smaps_rollup unreadable, and the RAM measure (spec 9.1) with it.
 #   ProtectControlGroups=: it makes /sys/fs/cgroup read-only, and the Gateway
 #     creates one sub-cgroup per server there (Delegate=).
-#   ProtectHome=: servers read their CLIs' config and credentials in the home.
 #   ProcSubset=pid: node and uv read /proc/meminfo and /proc/cpuinfo.
 #   MemoryDenyWriteExecute=: Bun and node JIT need writable executable memory.
 #   RestrictNamespaces=: docker and browser-based servers create namespaces.
 # No new privileges through setuid binaries or file capabilities.
 NoNewPrivileges=yes
-# The whole file system is read-only, except the ReadWritePaths= below.
+# The whole file system is read-only, except the ReadWritePaths= below. strict leaves
+# /home, /root and /run/user to ProtectHome=: read-only keeps them readable, so servers
+# still read their CLIs' config and credentials in the home, and refuses their writes.
 ProtectSystem=strict
+ProtectHome=read-only
 # Private /tmp and /var/tmp, and a minimal /dev: no hardware for a child.
 PrivateTmp=yes
 PrivateDevices=yes
@@ -55,7 +57,8 @@ StateDirectory=universal-mcp
 # it starts the unit: a path missing at start is skipped ("-"), and its read-only
 # parent would keep anyone from creating it later.
 #   Config, Vault, state, managed runtimes and packages with their npm and uv caches
-#   heroku CLI (cache, config), docker CLI contexts, mongodb-mcp-server (logs, exports)
+#   heroku CLI (cache, config, REPL history and state, two files at the root of the
+#   home), docker CLI contexts, mongodb-mcp-server (logs, exports)
 # Nothing the user's own shell executes from is listed (~/.npm, ~/.cache/uv,
 # ~/.local/share/uv, ~/.local/share/heroku, ~/.docker/cli-plugins, ~/.docker/config.json):
 # a server writing there would run its code outside the sandbox at the next command.
@@ -64,6 +67,8 @@ ReadWritePaths=-%h/.local/share/universal-mcp
 ReadWritePaths=-%h/.local/state/universal-mcp
 ReadWritePaths=-%h/.cache/heroku
 ReadWritePaths=-%h/.config/heroku
+ReadWritePaths=-%h/.heroku_repl_history
+ReadWritePaths=-%h/.heroku_repl_state
 ReadWritePaths=-%h/.docker/contexts
 ReadWritePaths=-%h/.mongodb/mongodb-mcp
 

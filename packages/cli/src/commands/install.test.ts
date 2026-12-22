@@ -54,6 +54,8 @@ describe('the embedded unit', () => {
       .filter((line) => line !== '' && !line.startsWith('#'));
     expect(directives).toContain('NoNewPrivileges=yes');
     expect(directives).toContain('ProtectSystem=strict');
+    // strict leaves the home to ProtectHome=: without it the whole home is writable.
+    expect(directives).toContain('ProtectHome=read-only');
     // Older user managers map StateDirectory= to $XDG_CONFIG_HOME: the state dir needs its own line.
     expect(directives).toContain(
       'ReadWritePaths=-%h/.local/state/universal-mcp',
@@ -80,7 +82,6 @@ describe('the embedded unit', () => {
       'CapabilityBoundingSet=',
       'AmbientCapabilities=',
       'ProtectControlGroups=',
-      'ProtectHome=',
       'MemoryDenyWriteExecute=',
     ]) {
       expect(directives.some((line) => line.startsWith(forbidden))).toBe(false);
