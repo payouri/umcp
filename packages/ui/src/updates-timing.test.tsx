@@ -105,8 +105,15 @@ const checkButton = () =>
   screen.getByRole('button', { name: /Vérifier les mises à jour$/ });
 const acceptButton = (name: string) =>
   screen.getByRole('button', { name: new RegExp(`^Mettre à jour ${name} `) });
-/** Fires the watcher's debounce: the Gateway reloads the Config the UI wrote. */
-async function reload(started: TestGateway) {
+/**
+ * Fires the watcher's debounce: the Gateway reloads the Config the UI wrote.
+ * `timers` is `pendingTimers` read before the write: the POST is counted when
+ * it arrives, and until the write lands there is no debounce to fire.
+ */
+async function reload(started: TestGateway, timers: number) {
+  await waitFor(() =>
+    expect(started.platform.pendingTimers).toBeGreaterThan(timers),
+  );
   await started.platform.advance(200);
   await started.gateway.settled();
 }
@@ -175,9 +182,10 @@ test('an accept blocks its own row only, and the second accept does not unblock 
     expect(acceptButton('two').getAttribute('aria-disabled')).toBe('true'),
   );
 
+  let timers = started.platform.pendingTimers;
   gate.release('/two');
   await waitFor(() => expect(posts()).toBe(before + 1));
-  await reload(started);
+  await reload(started, timers);
   polls.next();
   await waitFor(() => expect(gone('two')).toBe(true));
   expect(acceptButton('one').getAttribute('aria-disabled')).toBe('true');
@@ -185,9 +193,10 @@ test('an accept blocks its own row only, and the second accept does not unblock 
   expect(posts()).toBe(before + 1);
 
   holds.matches = () => false;
+  timers = started.platform.pendingTimers;
   gate.release();
   await waitFor(() => expect(posts()).toBe(before + 2));
-  await reload(started);
+  await reload(started, timers);
   polls.next();
   await waitFor(() => expect(gone('one')).toBe(true));
   expect(posts()).toBe(before + 2);
@@ -210,7 +219,7 @@ test('an accepted row stays blocked until the reloaded Config stops offering it'
   fireEvent.click(acceptButton('one'));
   expect(posts()).toBe(before + 1);
 
-  await reload(started);
+  await reload(started, timers);
   polls.next();
   await waitFor(() => expect(gone('one')).toBe(true));
   expect(acceptButton('two').hasAttribute('aria-disabled')).toBe(false);
