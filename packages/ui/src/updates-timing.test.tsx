@@ -21,7 +21,7 @@ import {
   TOKEN,
 } from '../test/gateway.ts';
 import { holdingFetch, spinners } from '../test/hold.ts';
-import { fakePolls, realQueryTimers } from '../test/polls.ts';
+import { fakePolls, type Polls, realQueryTimers } from '../test/polls.ts';
 import type { Clock } from './action.tsx';
 import { App } from './app.tsx';
 
@@ -125,6 +125,16 @@ async function reload(started: TestGateway, timers: number) {
 const gone = (name: string) =>
   document.querySelector(`button[aria-label^="Mettre à jour ${name} "]`) ===
   null;
+/**
+ * Polls until the row has left. One poll is not enough: the read that follows
+ * an accept may still be in flight with the old Config, and a poll that falls
+ * during a read joins it.
+ */
+const pollUntilGone = (polls: Polls, name: string) =>
+  waitFor(() => {
+    polls.next();
+    expect(gone(name)).toBe(true);
+  });
 const posts = () =>
   gateway?.requests.filter((r) => r.startsWith('POST')).length ?? 0;
 const isCheck = (request: Request) =>
@@ -186,8 +196,7 @@ test('an accept blocks its own row only, and the second accept does not unblock 
   gate.release('/two');
   await waitFor(() => expect(posts()).toBe(before + 1));
   await reload(started, timers);
-  polls.next();
-  await waitFor(() => expect(gone('two')).toBe(true));
+  await pollUntilGone(polls, 'two');
   expect(acceptButton('one').getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(acceptButton('one'));
   expect(posts()).toBe(before + 1);
@@ -197,8 +206,7 @@ test('an accept blocks its own row only, and the second accept does not unblock 
   gate.release();
   await waitFor(() => expect(posts()).toBe(before + 2));
   await reload(started, timers);
-  polls.next();
-  await waitFor(() => expect(gone('one')).toBe(true));
+  await pollUntilGone(polls, 'one');
   expect(posts()).toBe(before + 2);
 });
 
@@ -220,8 +228,7 @@ test('an accepted row stays blocked until the reloaded Config stops offering it'
   expect(posts()).toBe(before + 1);
 
   await reload(started, timers);
-  polls.next();
-  await waitFor(() => expect(gone('one')).toBe(true));
+  await pollUntilGone(polls, 'one');
   expect(acceptButton('two').hasAttribute('aria-disabled')).toBe(false);
 });
 
