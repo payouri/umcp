@@ -14,7 +14,7 @@ import { SESSION_REVISION, TOKEN } from './harness.ts';
 import { seedVault } from './vault-seed.ts';
 
 // The Gateway in the container of compose.yaml: the image is built from the
-// sources, the key comes from the mounted secret, and the port is reached on
+// sources through compose.build.yaml, the key comes from the mounted secret, and the port is reached on
 // the loopback of the host. Skipped where no docker daemon answers.
 const root = resolve(import.meta.dir, '../../..');
 const available =
@@ -31,11 +31,20 @@ let seenApiKey: string | undefined;
 let env: Record<string, string>;
 
 const compose = (...args: string[]) =>
-  spawnSync('docker', ['compose', '-p', project, ...args], {
-    cwd: root,
-    env,
-    encoding: 'utf8',
-  });
+  spawnSync(
+    'docker',
+    [
+      'compose',
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.build.yaml',
+      '-p',
+      project,
+      ...args,
+    ],
+    { cwd: root, env, encoding: 'utf8' },
+  );
 
 async function waitForGateway(deadline: number) {
   for (;;) {
@@ -101,6 +110,7 @@ beforeAll(async () => {
 
   env = {
     ...(process.env as Record<string, string>),
+    UMCP_IMAGE: 'umcp:e2e',
     UMCP_PORT: `${port}`,
     UMCP_CONFIG_DIR: dir,
     UMCP_DATA_DIR: dir,

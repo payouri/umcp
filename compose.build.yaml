@@ -1,0 +1,6 @@
+# Builds the image from the sources, under the name UMCP_IMAGE gives it
+# (docs/docker.md):
+#   UMCP_IMAGE=umcp:local docker compose -f compose.yaml -f compose.build.yaml build
+services:
+  umcp:
+    build: .

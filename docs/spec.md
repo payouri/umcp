@@ -1476,7 +1476,7 @@ Pas de plist ni de Dockerfile dans ce spec, seulement les écarts à la V1 :
   - Réalisé : `tools/build.ts` produit aussi `dist/umcp-darwin-arm64`. `umcp install` écrit `~/Library/LaunchAgents/dev.universal-mcp.umcp.plist` et la charge par `launchctl bootstrap` ; `umcp uninstall` la décharge et la retire (`--purge` supprime aussi l'item du Keychain). La plist pose `UMCP_KEY_SOURCE=keychain` : le service lit la clé dans l'item `universal-mcp/universal-mcp-key` par `Platform.masterKey`, et `install` la crée par `Platform.keychainMasterKey`. Sans `/proc`, `/health` omet `memory.gateway_pss_mib`. `--at-boot` et `--token-to environment.d` n'existent pas sur macOS.
 - **Docker** : la clé vient d'un secret monté ; node et uv se téléchargent dans le conteneur ; les entrées lancées par `docker` exigent le socket docker monté, faute de quoi elles sont inutilisables.
 
-Le `Dockerfile` et le `compose.yaml` sont à la racine, et [docker.md](docker.md) les décrit. Quatre choix :
+Le `Dockerfile` et le `compose.yaml` sont à la racine, et [docker.md](docker.md) les décrit. Le compose tire l'image publiée (section 15.9) ; `compose.build.yaml` la construit depuis les sources. Quatre choix :
 
 - **Clé maître** : `UMCP_MASTER_KEY_FILE` désigne le fichier du secret monté. Le fournisseur le lit sans jamais le créer.
 - **Premier Jeton** : `umcp install` ne tourne pas dans le conteneur. `umcp token <nom>` crée un Jeton hors ligne dans le Coffre, avec la clé que lit le Gateway, et l'affiche une fois. Le compose le lance par `docker compose run --rm umcp token claude-code`, avant le premier `up`.
