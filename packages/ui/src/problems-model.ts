@@ -1,5 +1,5 @@
 import type { Problem, ProblemCode, ServerState } from '@umcp/contracts';
-import { STATE_LABELS } from './labels.ts';
+import type { Texts } from './i18n/fr/index.ts';
 import { carrierLabel, problemText } from './problem-text.ts';
 
 /** The state of a server by its name, when the state lists it. */
@@ -37,6 +37,7 @@ export function stateShown(
 
 /** One message for the new Problems of a reading, for the live region. Empty when there is none. */
 export function announcement(
+  t: Texts,
   added: readonly Problem[],
   stateOf: StateOf,
 ): string {
@@ -45,13 +46,9 @@ export function announcement(
     const state = stateShown(problem, stateOf);
     const detail =
       state === undefined
-        ? problemText(problem)
-        : STATE_LABELS[state].toLowerCase();
-    return `${carrierLabel(problem)}, ${detail}`;
+        ? problemText(t, problem)
+        : t.states.server[state].toLowerCase();
+    return `${carrierLabel(t, problem)}, ${detail}`;
   });
-  const lead =
-    added.length === 1
-      ? 'Nouveau problème'
-      : `${added.length} nouveaux problèmes`;
-  return `${lead} : ${lines.join(' ; ')}`;
+  return t.problems.announcement(lines);
 }

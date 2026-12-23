@@ -5,7 +5,8 @@ import { ResourceScope } from './action.tsx';
 import { STATE_COLORS } from './components/ui/badge.tsx';
 import { crashRowReason } from './crash-text.ts';
 import { ago } from './format.ts';
-import { STATE_LABELS, STATE_VARIANTS } from './labels.ts';
+import { useTexts } from './i18n/context.tsx';
+import { STATE_VARIANTS } from './labels.ts';
 import { cn } from './lib/utils.ts';
 import { problemText } from './problem-text.ts';
 import {
@@ -25,6 +26,7 @@ export function StateLabel({
   state: ServerState;
   className?: string;
 }) {
+  const t = useTexts();
   return (
     <span
       className={cn(
@@ -34,7 +36,7 @@ export function StateLabel({
         className,
       )}
     >
-      {STATE_LABELS[state]}
+      {t.states.server[state]}
     </span>
   );
 }
@@ -59,12 +61,15 @@ function Stat({
 }
 
 function ProblemDot({ problems }: { problems: readonly Problem[] }) {
+  const t = useTexts();
   if (problems.length === 0) return null;
   const hasError = problems.some(({ severity }) => severity === 'error');
-  const label = `${problems.length} ${problems.length > 1 ? 'problèmes' : 'problème'}`;
   return (
-    <span title={problems.map(problemText).join('\n')} className="shrink-0">
-      <span className="sr-only">{label}</span>
+    <span
+      title={problems.map((problem) => problemText(t, problem)).join('\n')}
+      className="shrink-0"
+    >
+      <span className="sr-only">{t.problems.count(problems.length)}</span>
       <CircleAlert
         aria-hidden
         className={cn(
@@ -91,10 +96,11 @@ export function ServerRow({
   /** Runs an action on this server and settles once the screen is up to date. */
   perform: (action: ServerAction) => Promise<void>;
 }) {
+  const t = useTexts();
   const control = useServerControl(name, perform);
 
   const attention = server.state === 'failed';
-  const reason = crashRowReason(server, now);
+  const reason = crashRowReason(t, server, now);
 
   return (
     <li
@@ -128,25 +134,30 @@ export function ServerRow({
           <dl className="grid grid-cols-4 gap-3 md:shrink-0 md:grid-cols-[minmax(4rem,auto)_minmax(3rem,auto)_minmax(6.5rem,auto)_minmax(3rem,auto)]">
             <Stat
               label={
-                server.memory_includes_page_cache ? 'RAM conteneur' : 'RAM'
+                server.memory_includes_page_cache
+                  ? t.servers.containerRam
+                  : t.servers.ram
               }
               hint={
                 server.memory_includes_page_cache
-                  ? 'Lue dans la cgroup du conteneur (memory.current) : elle compte le cache de pages, donc elle dépasse le PSS des autres serveurs.'
+                  ? t.servers.containerRamHint
                   : undefined
               }
               value={
                 server.memory_mib === undefined
                   ? '—'
-                  : `${server.memory_mib} Mio`
+                  : t.servers.mib(server.memory_mib)
               }
             />
-            <Stat label="Tools" value={String(server.tools ?? 0)} />
+            <Stat label={t.servers.tools} value={String(server.tools ?? 0)} />
             <Stat
-              label="Appels en cours"
+              label={t.servers.calls}
               value={String(server.in_flight ?? 0)}
             />
-            <Stat label="Crashs" value={String(server.crashes ?? 0)} />
+            <Stat
+              label={t.servers.crashes}
+              value={String(server.crashes ?? 0)}
+            />
           </dl>
           <ProcessButtons name={name} server={server} control={control} />
         </div>
@@ -154,14 +165,14 @@ export function ServerRow({
       {reason !== undefined ? (
         <p
           title={reason}
-          className="truncate text-xs text-(color:--muted-foreground)"
+          className="text-xs break-words text-(color:--muted-foreground) md:truncate"
         >
           {reason}
         </p>
       ) : (
         server.last_error_at !== undefined && (
           <p className="text-xs text-(color:--muted-foreground)">
-            dernière erreur {ago(server.last_error_at, now)}
+            {t.servers.lastError(ago(t, server.last_error_at, now))}
           </p>
         )
       )}

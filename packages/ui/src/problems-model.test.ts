@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test';
 import type { Problem, ServerState } from '@umcp/contracts';
+import { bindFrench } from '../test/french.ts';
 import {
-  announcement,
+  announcement as announcementIn,
   newProblems,
   problemKey,
   stateShown,
 } from './problems-model.ts';
+
+const announcement = bindFrench(announcementIn);
 
 const failed: Problem = {
   code: 'entry_failed',

@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { ago, duration } from './format.ts';
+import { bindFrench } from '../test/french.ts';
+import { ago as agoIn, duration } from './format.ts';
+
+const ago = bindFrench(agoIn);
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const before = (ms: number) => new Date(NOW - ms).toISOString();

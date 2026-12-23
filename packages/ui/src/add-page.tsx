@@ -29,8 +29,11 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
+import { NAME_TAKEN, NAME_TAKEN_IN_LIST } from './fault-reasons.ts';
+import { describePaste } from './fault-text.ts';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
+import { useTexts } from './i18n/context.tsx';
 import { PageTitle } from './page-title.tsx';
 import { addImportResource, addReadResource } from './resource-keys.ts';
 import { secretStates } from './server-page.tsx';
@@ -51,7 +54,13 @@ interface Item {
   /** The import was asked before the operator chose to replace or to rename. */
   choiceMissing?: boolean;
   status: 'idle' | 'done' | 'failed';
-  message?: string;
+  /** The cause, not its text: a message on screen follows the language. */
+  message?:
+    | 'readFailed'
+    | 'changedSinceChoice'
+    | 'refused'
+    | 'conflict'
+    | 'writeFailed';
 }
 
 const itemOf = (entry: PastedEntry, key: number): Item => ({
@@ -77,14 +86,9 @@ const withNameFault = (faults: readonly Fault[], message: string): Fault[] => [
   ...faults.filter(({ path }) => path !== 'name'),
 ];
 
-const countOf = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
-
 // The box under the cursor goes away once read, and comes back on demand: the
 // focus follows what replaces it instead of falling back to the page.
 const focusOnMount = (element: HTMLElement | null) => element?.focus();
-
-const READ_FAILED = "Impossible de lire l'entrée à remplacer.";
 
 // Reading an entry to replace and the import block each other: an import must
 // not start on an ETag still being read. The import alone blocks the fields.
@@ -103,6 +107,7 @@ export function AddPage({
   onLogout: () => void;
   onRefused: () => void;
 }) {
+  const t = useTexts();
   const queryClient = useQueryClient();
   const state = useQuery(stateQueryOptions(client));
   const secrets = useQuery(secretsQueryOptions(client));
@@ -216,7 +221,7 @@ export function AddPage({
             change(item.key, (current) => ({
               ...current,
               status: 'failed',
-              message: READ_FAILED,
+              message: 'readFailed',
             }));
             return;
           }
@@ -234,7 +239,7 @@ export function AddPage({
           change(item.key, (current) => ({
             ...current,
             status: 'failed',
-            message: READ_FAILED,
+            message: 'readFailed',
           }));
         },
       },
@@ -248,10 +253,7 @@ export function AddPage({
     if (duplicates(item)) {
       return {
         status: 'failed',
-        faults: withNameFault(
-          planned.faults,
-          'Une autre entrée de la liste porte ce nom : changez-le.',
-        ),
+        faults: withNameFault(planned.faults, NAME_TAKEN_IN_LIST),
         message: undefined,
       };
     }
@@ -266,10 +268,7 @@ export function AddPage({
     if (replacing && item.collision === 'rename') {
       return {
         status: 'failed',
-        faults: withNameFault(
-          planned.faults,
-          'Ce nom existe déjà : changez-le.',
-        ),
+        faults: withNameFault(planned.faults, NAME_TAKEN),
         message: undefined,
       };
     }
@@ -279,7 +278,7 @@ export function AddPage({
     if (replacing && item.etag === undefined) {
       return {
         status: 'failed',
-        message: READ_FAILED,
+        message: 'readFailed',
       };
     }
     try {
@@ -297,8 +296,7 @@ export function AddPage({
         return {
           status: 'failed',
           faults: [],
-          message:
-            "L'entrée a changé dans le fichier depuis votre choix : rechoisissez « remplacer » pour la relire.",
+          message: 'changedSinceChoice',
           collision: undefined,
         };
       }
@@ -306,13 +304,14 @@ export function AddPage({
         return {
           status: 'failed',
           faults: refusal.faults,
-          message:
-            refusal.faults.length === 0
-              ? "Le Gateway a refusé l'entrée."
-              : undefined,
+          message: refusal.faults.length === 0 ? 'refused' : undefined,
         };
       }
-      return { status: 'failed', faults: [], message: refusal.message };
+      return {
+        status: 'failed',
+        faults: [],
+        message: refusal.cause,
+      };
     }
   };
 
@@ -351,29 +350,25 @@ export function AddPage({
         <section aria-labelledby="add-title" className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">
             <BackLink />
-            <PageTitle
-              id="add-title"
-              title="Ajouter des serveurs"
-              field={paste}
-            />
+            <PageTitle id="add-title" title={t.entry.addTitle} field={paste} />
           </div>
           <div aria-busy={load.busy} className="flex flex-col gap-6">
             {pasting || lastRead === undefined ? (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="paste">Bloc mcpServers</Label>
+                <Label htmlFor="paste">{t.entry.block}</Label>
                 <Textarea
                   ref={lastRead === undefined ? paste : focusOnMount}
                   id="paste"
                   {...errorProps('paste-error', error !== undefined)}
                   rows={8}
                   spellCheck={false}
-                  placeholder={
-                    '{ "mcpServers": { "nom": { "command": "npx", "args": [] } } }'
-                  }
+                  placeholder={t.entry.placeholder}
                   value={text}
                   onChange={(e) => read(e.target.value)}
                 />
-                <FieldError id="paste-error">{error}</FieldError>
+                <FieldError id="paste-error">
+                  {error === undefined ? undefined : describePaste(t, error)}
+                </FieldError>
               </div>
             ) : (
               <p
@@ -381,8 +376,10 @@ export function AddPage({
                 tabIndex={-1}
                 className="text-sm outline-none"
               >
-                {countOf(lastRead.length, 'entrée lue', 'entrées lues')} :{' '}
-                <span className="mono-inline">{lastRead.join(', ')}</span>
+                {t.entry.readList(
+                  t.entry.read(lastRead.length),
+                  <span className="mono-inline">{lastRead.join(', ')}</span>,
+                )}
               </p>
             )}
 
@@ -394,7 +391,7 @@ export function AddPage({
                   size="sm"
                   onClick={() => setPasting(true)}
                 >
-                  Coller un autre bloc
+                  {t.entry.pasteAnother}
                 </Button>
               )}
               <Button
@@ -404,7 +401,7 @@ export function AddPage({
                 onClick={addBlank}
               >
                 <Plus aria-hidden />
-                Remplir un formulaire
+                {t.entry.fillForm}
               </Button>
             </div>
 
@@ -418,7 +415,7 @@ export function AddPage({
               {(load.busy ? [] : items).map((item) => (
                 <li
                   key={item.key}
-                  aria-label={`Entrée ${item.editor.name || 'sans nom'}`}
+                  aria-label={t.entry.card(item.editor.name || t.entry.unnamed)}
                   className="flex flex-col gap-4 rounded-(--radius-card) border p-4"
                 >
                   {item.status !== 'done' && (
@@ -431,31 +428,31 @@ export function AddPage({
                         onClick={() => remove(item.key)}
                       >
                         <X aria-hidden />
-                        Retirer
+                        {t.entry.remove}
                         <span className="sr-only"> {item.editor.name}</span>
                       </Button>
                     </div>
                   )}
                   {item.warnings.map((warning) => (
                     <Alert key={warning} variant="warning">
-                      {warning}
+                      {describePaste(t, warning)}
                     </Alert>
                   ))}
                   {item.status === 'done' && (
                     <Alert as="output" variant="success">
-                      Importée : {item.editor.name}
+                      {t.entry.imported(item.editor.name)}
                     </Alert>
                   )}
                   {item.message !== undefined && (
                     <Alert variant="destructive" role="alert">
-                      {item.message}
+                      {t.entry[item.message]}
                     </Alert>
                   )}
                   {item.status !== 'done' && duplicates(item) && (
                     <Alert variant="warning">
-                      Une autre entrée de la liste porte déjà le nom «{' '}
-                      <span className="mono-inline">{item.editor.name}</span> ».
-                      Renommez celle-ci pour l'importer.
+                      {t.entry.duplicate(
+                        <span className="mono-inline">{item.editor.name}</span>,
+                      )}
                     </Alert>
                   )}
                   {item.status !== 'done' && collides(item) && (
@@ -463,11 +460,11 @@ export function AddPage({
                     <ResourceScope resource={importing}>
                       <fieldset className="flex flex-col gap-2 text-sm">
                         <legend className="font-medium">
-                          Une entrée «{' '}
-                          <span className="mono-inline">
-                            {item.editor.name}
-                          </span>{' '}
-                          » existe déjà
+                          {t.entry.exists(
+                            <span className="mono-inline">
+                              {item.editor.name}
+                            </span>,
+                          )}
                         </legend>
                         <label
                           htmlFor={`collision-${item.key}-replace`}
@@ -483,7 +480,7 @@ export function AddPage({
                             checked={item.collision === 'replace'}
                             onChange={() => choose(item, 'replace')}
                           />
-                          Remplacer l'entrée existante
+                          {t.entry.replace}
                         </label>
                         <label
                           htmlFor={`collision-${item.key}-rename`}
@@ -499,7 +496,7 @@ export function AddPage({
                             checked={item.collision === 'rename'}
                             onChange={() => choose(item, 'rename')}
                           />
-                          Renommer l'entrée collée
+                          {t.entry.rename}
                           {item.collision === 'rename' && (
                             <Button
                               type="button"
@@ -516,13 +513,13 @@ export function AddPage({
                                 }))
                               }
                             >
-                              Proposer un nom
+                              {t.entry.suggestName}
                             </Button>
                           )}
                         </label>
                         <FieldError id={`collision-${item.key}-error`}>
                           {item.choiceMissing === true
-                            ? 'Choisissez de remplacer ou de renommer.'
+                            ? t.entry.choose
                             : undefined}
                         </FieldError>
                       </fieldset>
@@ -556,13 +553,7 @@ export function AddPage({
             {!load.busy && pending.length > 0 && (
               <ResourceScope resource={importing}>
                 <StickyBar className="items-center justify-between gap-3">
-                  <p className="text-sm">
-                    {countOf(
-                      pending.length,
-                      'entrée à importer',
-                      'entrées à importer',
-                    )}
-                  </p>
+                  <p className="text-sm">{t.entry.toImport(pending.length)}</p>
                   <Button
                     type="button"
                     working={
@@ -570,7 +561,7 @@ export function AddPage({
                     }
                     onClick={importAll}
                   >
-                    Importer
+                    {t.entry.import}
                   </Button>
                 </StickyBar>
               </ResourceScope>

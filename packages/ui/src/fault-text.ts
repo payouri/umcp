@@ -1,3 +1,11 @@
+import {
+  JSON_NOT_OBJECT,
+  JSON_WITH_ENV,
+  NAME_TAKEN,
+  NAME_TAKEN_IN_LIST,
+} from './fault-reasons.ts';
+import type { Texts } from './i18n/fr/index.ts';
+
 /**
  * The sentence of a validation fault, from its field and its message. The
  * message comes from a schema of `contracts`, in the French of the form or in
@@ -5,68 +13,66 @@
  * of the two schema languages reaches the screen.
  */
 
-import { MIN_GATEWAY_MEMORY_MAX } from '@umcp/contracts';
+type Rule = readonly [RegExp, (t: Texts, match: RegExpExecArray) => string];
 
-export const NAME_FAULT =
-  'Lettres minuscules, chiffres et tirets, 32 caractères au plus.';
-export const VERSION_FAULT = 'Une version exacte, sans intervalle ni tag.';
-export const GATEWAY_MEMORY_FAULT = `Il faut un nombre suivi de M ou G, ${MIN_GATEWAY_MEMORY_MAX} au moins.`;
+const DURATION_FIELDS: ReadonlySet<string> = new Set([
+  'startupTimeout',
+  'callTimeout',
+]);
 
-const DURATION = 'Une durée comme 30s, 5m ou 1h.';
-const DURATION_OR_NEVER =
-  'Une durée comme 30s, 5m ou 1h, ou never pour ne jamais arrêter le serveur.';
-const UNKNOWN = 'Valeur invalide.';
-
-const DURATION_FIELDS: Readonly<Record<string, string>> = {
-  startupTimeout: DURATION,
-  callTimeout: DURATION,
-  idleTimeout: DURATION_OR_NEVER,
-};
-
-type Rule = readonly [RegExp, (match: RegExpExecArray) => string];
-
-/** The reasons the Gateway and `contracts` write by hand, in English. */
+/** The reasons the Gateway, `contracts` and the editor write by hand. */
 const WRITTEN: readonly Rule[] = [
-  [/^must be at least 1ms/, () => 'Une durée entre 1ms et 596h.'],
-  [/^must be a number with an optional/, () => 'Une taille comme 512M ou 1G.'],
-  [/^write a number followed by M or G/, () => GATEWAY_MEMORY_FAULT],
-  [/^must be an http or https URL$/, () => 'Une URL en http ou https.'],
+  [/^must be at least 1ms/, (t) => t.faults.durationBounds],
+  [/^must be a number with an optional/, (t) => t.faults.size],
+  [/^write a number followed by M or G/, (t) => t.faults.gatewayMemory],
+  [/^must be an http or https URL$/, (t) => t.faults.httpUrl],
   [
     /^must hold no line break and no character outside Latin-1$/,
-    () => 'Un en-tête n’accepte ni saut de ligne ni caractère hors Latin-1.',
+    (t) => t.faults.headerValue,
   ],
-  [/^must be an exact version/, () => VERSION_FAULT],
-  [/^the (Profile )?name must match /, () => NAME_FAULT],
+  [/^must be an exact version/, (t) => t.faults.version],
+  [/^the (Profile )?name must match /, (t) => t.faults.name],
   [
     /^a secret reference is not allowed in command or args$/,
-    () =>
-      'Un Secret ne peut pas aller dans la commande ni les arguments : passez-le par une variable d’environnement.',
+    (t) => t.faults.secretInCommand,
   ],
   [
     /^a secret reference must be the whole value/,
-    () =>
-      'La référence doit occuper toute la valeur et nommer un Secret valide.',
+    (t) => t.faults.wholeReference,
   ],
   [
     /^environment reference not supported/,
-    () =>
-      'Les références à l’environnement ne sont pas prises en charge : utilisez `${secret:…}`.',
+    (t) => t.faults.environmentReference,
   ],
   [
     /^docker run (-[dt]) breaks the stdio relay/,
-    ([, option = '']) =>
-      `L’option docker run ${option} coupe le relais stdio : le serveur MCP parle sur l’entrée et la sortie du conteneur. Retirez ${option}.`,
+    (t, [, option = '']) => t.faults.dockerRelay(option),
   ],
   [
     /^(.*): only an exact version or latest is supported \("(.*)" is a range or a tag\)\. Write (.*)$/,
-    ([, written = '', version = '', fix = '']) =>
-      `${written} : seule une version exacte ou latest est prise en charge, et « ${version} » est un intervalle ou un tag. Écrivez ${fix}.`,
+    (t, [, written = '', version = '', fix = '']) =>
+      t.faults.rangeOrTag(written, version, fix),
   ],
   [
     /^(.*): only an exact version or latest is supported\. Write (.*)$/,
-    ([, written = '', fix = '']) =>
-      `${written} : seule une version exacte ou latest est prise en charge. Écrivez ${fix}.`,
+    (t, [, written = '', fix = '']) => t.faults.inexactVersion(written, fix),
   ],
+  // The French `planEntry` writes in `contracts`.
+  [/^lettres minuscules, chiffres et « - »/, (t) => t.faults.name],
+  [/^un nom de variable est vide$/, (t) => t.faults.emptyVariableName],
+  [/^variable en double$/, (t) => t.faults.duplicateVariable],
+  [
+    /^« (.*) » n'est pas un nom de Secret valide$/,
+    (t, [, name = '']) => t.faults.secretName(name),
+  ],
+  [/^valeur à remplir pour le Coffre$/, (t) => t.faults.fillForVault],
+  [/^valeur à remplir, ou ligne à supprimer$/, (t) => t.faults.fillOrDelete],
+  [/^saisissez la valeur en clair$/, (t) => t.faults.typeInClear],
+  // The reasons of the editor and of the Add page.
+  [new RegExp(`^${JSON_NOT_OBJECT}$`), (t) => t.faults.jsonNotObject],
+  [new RegExp(`^${JSON_WITH_ENV}$`), (t) => t.faults.jsonWithEnv],
+  [new RegExp(`^${NAME_TAKEN_IN_LIST}$`), (t) => t.faults.nameTakenInList],
+  [new RegExp(`^${NAME_TAKEN}$`), (t) => t.faults.nameTaken],
 ];
 
 /** How zod opens its own messages, in English and in French. */
@@ -76,13 +82,13 @@ const SCHEMA_MESSAGE =
 const EXPECTED =
   /^(?:Invalid input: expected (\w+)|Entrée invalide : (.+?) attendu)/;
 
-const EXPECTED_TYPE: Readonly<Record<string, string>> = {
-  string: 'Un texte est attendu.',
-  'chaîne de caractères': 'Un texte est attendu.',
-  array: 'Une liste est attendue.',
-  tableau: 'Une liste est attendue.',
-  boolean: 'Oui ou non est attendu : true ou false.',
-  booléen: 'Oui ou non est attendu : true ou false.',
+const EXPECTED_TYPE: Readonly<Record<string, 'text' | 'list' | 'yesNo'>> = {
+  string: 'text',
+  'chaîne de caractères': 'text',
+  array: 'list',
+  tableau: 'list',
+  boolean: 'yesNo',
+  booléen: 'yesNo',
 };
 
 const PATTERN =
@@ -90,28 +96,33 @@ const PATTERN =
 const UNION = /^(Invalid input|Entrée invalide)$/;
 const MISSING_COMMAND =
   /^(Too small|Trop petit)|received undefined$|indéfini reçu$/;
-/** The name rule as `planEntry` words it. */
-const PLANNED_NAME = /^lettres minuscules, chiffres/;
 
-export function describeFault(field: string, message: string): string {
+export function describeFault(
+  t: Texts,
+  field: string,
+  message: string,
+): string {
   for (const [pattern, text] of WRITTEN) {
     const match = pattern.exec(message);
-    if (match !== null) return text(match);
+    if (match !== null) return text(t, match);
   }
-  if (field === 'name' && PLANNED_NAME.test(message)) return NAME_FAULT;
-  // A reason already in French, or a refusal nobody listed: quoted as is.
+  // A refusal nobody listed: quoted as is.
   if (!SCHEMA_MESSAGE.test(message)) return message;
   if (field === 'command' && MISSING_COMMAND.test(message)) {
-    return 'La commande est obligatoire.';
+    return t.faults.commandRequired;
   }
   if (PATTERN.test(message)) {
-    if (field === 'name') return NAME_FAULT;
-    return DURATION_FIELDS[field] ?? UNKNOWN;
+    if (field === 'name') return t.faults.name;
+    if (field === 'idleTimeout') return t.faults.durationOrNever;
+    return DURATION_FIELDS.has(field) ? t.faults.duration : t.faults.invalid;
   }
   // `idleTimeout` is a union: whatever is wrong with it, zod says only that.
-  if (field === 'idleTimeout' && UNION.test(message)) return DURATION_OR_NEVER;
+  if (field === 'idleTimeout' && UNION.test(message)) {
+    return t.faults.durationOrNever;
+  }
   const [, english, french] = EXPECTED.exec(message) ?? [];
-  return EXPECTED_TYPE[english ?? french ?? ''] ?? UNKNOWN;
+  const expected = EXPECTED_TYPE[english ?? french ?? ''];
+  return expected === undefined ? t.faults.invalid : t.faults[expected];
 }
 
 /** The start of `path: message`, as `formatIssues` of the Gateway writes it. */
@@ -119,15 +130,52 @@ const ISSUE =
   /^((?:type|command|args|env|disabled|startupTimeout|callTimeout|idleTimeout|memoryMax|confirmTools|name|enabled|endpoint|headers)(?:\..*?)?): ([\s\S]*)$/;
 
 /** The reasons a Problem cites, `; ` between them, each with its field. */
-export function describeIssues(reasons: string): string[] {
+export function describeIssues(t: Texts, reasons: string): string[] {
   return reasons.split('; ').map((reason) => {
     const [, path, message] = ISSUE.exec(reason) ?? [];
     if (path !== undefined && message !== undefined) {
-      return `${path} : ${describeFault(path, message)}`;
+      return t.faults.at(path, describeFault(t, path, message));
     }
     if (reason.startsWith('the name must match ')) {
-      return `name : ${NAME_FAULT}`;
+      return t.faults.at('name', t.faults.name);
     }
-    return describeFault('', reason);
+    return describeFault(t, '', reason);
   });
+}
+
+/** The errors and warnings `parsePaste` and `splitEntry` write, in French. */
+const PASTE: readonly Rule[] = [
+  [
+    /^JSON illisible : ([\s\S]*)$/,
+    (t, [, cause = '']) => t.faults.paste.unreadable(cause),
+  ],
+  [/^Le collage doit être un objet JSON\.$/, (t) => t.faults.paste.notObject],
+  [/^Aucune entrée dans le collage\.$/, (t) => t.faults.paste.empty],
+  [
+    /^L'entrée « (.*) » n'est pas un objet\.$/,
+    (t, [, name = '']) => t.faults.paste.entryNotObject(name),
+  ],
+  [
+    /^Entrée « (.*?) » : ([\s\S]*)$/,
+    (t, [, name = '', cause = '']) =>
+      t.faults.paste.inEntry(name, describePaste(t, cause)),
+  ],
+  [/^seuls les serveurs lancés/, (t) => t.faults.paste.stdioOnly],
+  [/^`env` n'est pas un objet/, (t) => t.faults.paste.envShape],
+  [
+    /^Le nom « (.*) » ne suit pas la règle des noms : « (.*) » est proposé\.$/,
+    (t, [, written = '', name = '']) => t.faults.paste.renamed(written, name),
+  ],
+  [
+    /^args\.(\d+) contient une variable/,
+    (t, [, index = '']) => t.faults.paste.argsVariable(index),
+  ],
+];
+
+export function describePaste(t: Texts, message: string): string {
+  for (const [pattern, text] of PASTE) {
+    const match = pattern.exec(message);
+    if (match !== null) return text(t, match);
+  }
+  return message;
 }

@@ -5,6 +5,7 @@ import { useInitialLoad } from './action.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { serverResource } from './resource-keys.ts';
 import {
   dropServerFromState,
@@ -49,6 +50,7 @@ export function RemoveServer({
   onClose: () => void;
   onRemoved: () => void;
 }) {
+  const t = useTexts();
   const profiles = useQuery(profilesQueryOptions(client));
   const load = useInitialLoad(profiles.isPending);
   const remove = useRemoveServer(client);
@@ -61,7 +63,7 @@ export function RemoveServer({
   return (
     <ConfirmDialog
       resourceKey={serverResource(name)}
-      title={<>Retirer {mono(name)} de la Config ?</>}
+      title={t.servers.removal.title(mono(name))}
       description={
         <div aria-busy={load.busy} className="flex flex-col gap-2">
           {load.spinner && (
@@ -71,36 +73,29 @@ export function RemoveServer({
           )}
           {!load.busy && profiles.isError && (
             <Alert variant="destructive" role="alert">
-              Impossible de lire les Profils : retrait refusé.
+              {t.servers.removal.profilesUnread}
             </Alert>
           )}
           {!load.busy &&
             profiles.data !== undefined &&
             (touched.length === 0 ? (
-              <p>Aucun Profil ne liste ce serveur.</p>
+              <p>{t.servers.removal.noProfile}</p>
             ) : (
-              <p>
-                {touched.length > 1 ? 'Profils touchés' : 'Profil touché'} :{' '}
-                {list(touched)}. Le serveur en sera retiré.
-              </p>
+              <p>{t.servers.removal.touched(touched.length, list(touched))}</p>
             ))}
           {!load.busy && emptied.length > 0 && (
             <p className="font-medium text-(color:--card-foreground)">
-              {emptied.length > 1 ? (
-                <>Les Profils {list(emptied)} deviendront vides.</>
-              ) : (
-                <>Le Profil {list(emptied)} deviendra vide.</>
-              )}
+              {t.servers.removal.emptied(emptied.length, list(emptied))}
             </p>
           )}
         </div>
       }
-      confirmLabel="Confirmer le retrait"
+      confirmLabel={t.servers.removal.confirm}
       held={load.busy || profiles.data === undefined}
       failureText={(error) =>
         error instanceof ApiError && error.status === 412
-          ? `L'entrée ${name} a changé depuis que la page l'a lue. Réessayez.`
-          : `Impossible de retirer ${name}.`
+          ? t.servers.removal.stale(name)
+          : t.servers.removal.failed(name)
       }
       task={() => remove.mutateAsync(name)}
       // Navigate first: the cache edit then drops the row from a page that is

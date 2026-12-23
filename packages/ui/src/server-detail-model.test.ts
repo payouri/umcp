@@ -1,17 +1,22 @@
 import { expect, test } from 'bun:test';
 import type { Problem, ServerState, StateServer } from '@umcp/contracts';
+import { bindFrench } from '../test/french.ts';
 import { initialState, setField, setLine } from './editor-state.ts';
 import {
-  detailSections,
+  detailSections as detailSectionsIn,
   discoveryCause,
   entryEdited,
   entryOpensOnLoad,
-  headerCause,
+  headerCause as headerCauseIn,
   nextEntryOpen,
   type ReasonPart,
   reasonText,
-  serverReason as reasonParts,
+  serverReason as serverReasonIn,
 } from './server-detail-model.ts';
+
+const detailSections = bindFrench(detailSectionsIn);
+const headerCause = bindFrench(headerCauseIn);
+const reasonParts = bindFrench(serverReasonIn);
 
 const serverReason = (...args: Parameters<typeof reasonParts>) =>
   reasonParts(...args)

@@ -1,13 +1,14 @@
 import { Link, useLocation } from 'wouter';
+import { useTexts } from './i18n/context.tsx';
 import { useGuardedLink } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 
 const ITEMS = [
-  { href: '/', label: 'Serveurs', prefixes: ['/servers', '/profiles', '/add'] },
-  { href: '/secrets', label: 'Secrets', prefixes: [] },
-  { href: '/tokens', label: 'Jetons', prefixes: [] },
-  { href: '/backup', label: 'Sauvegarde', prefixes: [] },
-  { href: '/settings', label: 'Réglages', prefixes: [] },
+  { href: '/', label: 'servers', prefixes: ['/servers', '/profiles', '/add'] },
+  { href: '/secrets', label: 'secrets', prefixes: [] },
+  { href: '/tokens', label: 'tokens', prefixes: [] },
+  { href: '/backup', label: 'backup', prefixes: [] },
+  { href: '/settings', label: 'settings', prefixes: [] },
 ] as const;
 
 const within = (location: string, base: string) =>
@@ -32,7 +33,7 @@ function NavLink({
       onClick={leave}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'focus-ring relative md:-mb-px flex h-11 items-center rounded-(--radius) px-3 text-sm font-medium text-(color:--muted-foreground) outline-none transition-colors duration-150 hover:bg-(color:--accent) hover:text-(color:--foreground)',
+        'focus-ring relative md:-mb-px flex h-11 items-center rounded-(--radius) px-2 sm:px-3 text-sm font-medium text-(color:--muted-foreground) outline-none transition-colors duration-150 hover:bg-(color:--accent) hover:text-(color:--foreground)',
         active &&
           "text-(color:--foreground) after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-(color:--primary) after:shadow-[0_0_calc(8px*var(--halo))_var(--primary)] after:content-['']",
       )}
@@ -43,13 +44,14 @@ function NavLink({
 }
 
 export function Nav() {
+  const t = useTexts();
   return (
     <nav
-      aria-label="Écrans"
+      aria-label={t.nav.screens}
       className="order-last -mx-1 flex w-full gap-1 overflow-x-auto md:order-none md:mx-0 md:w-auto md:overflow-visible"
     >
       {ITEMS.map((item) => (
-        <NavLink key={item.href} {...item} />
+        <NavLink key={item.href} {...item} label={t.nav[item.label]} />
       ))}
     </nav>
   );

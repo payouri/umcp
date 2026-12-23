@@ -32,13 +32,8 @@ import {
 } from './editor-state.ts';
 import { describeFault } from './fault-text.ts';
 import { errorProps, type FieldState } from './field-state.ts';
-
-const OPTION_LABELS = {
-  startupTimeout: 'Délai de démarrage',
-  callTimeout: "Délai d'appel",
-  idleTimeout: "Délai d'inactivité",
-  memoryMax: 'Mémoire maximale',
-} as const;
+import { useTexts } from './i18n/context.tsx';
+import type { Texts } from './i18n/fr/index.ts';
 
 type EntryOption = ReturnType<typeof entryOptions>[number];
 
@@ -47,36 +42,34 @@ type EntryOption = ReturnType<typeof entryOptions>[number];
  * `idleTimeout` takes the global setting, so that one is shown when set.
  */
 export function optionHint(
+  t: Texts,
   option: EntryOption,
   globalIdleTimeout: string | undefined,
 ): { hint: string; placeholder: string } {
   if (option.key === 'idleTimeout' && globalIdleTimeout !== undefined) {
     return {
-      hint: `Par défaut : ${globalIdleTimeout} (réglage global)`,
+      hint: t.entry.globalDefault(globalIdleTimeout),
       placeholder: globalIdleTimeout,
     };
   }
   return option.default === undefined
-    ? { hint: 'Sans limite par défaut.', placeholder: '' }
-    : { hint: `Par défaut : ${option.default}`, placeholder: option.default };
+    ? { hint: t.entry.noLimit, placeholder: '' }
+    : {
+        hint: t.entry.byDefault(option.default),
+        placeholder: option.default,
+      };
 }
-
-const SECRET_STATE_LABELS: Record<SecretState | 'absent', string> = {
-  ok: 'OK',
-  orphan: 'OK',
-  empty: 'Vide',
-  absent: 'Absent',
-};
 
 const under = (faults: readonly Fault[], path: string) =>
   faults.filter((f) => f.path === path || f.path.startsWith(`${path}.`));
 
 function FaultList({ faults }: { faults: readonly Fault[] }) {
+  const t = useTexts();
   return (
     <ul>
       {faults.map((fault) => (
         <li key={`${fault.path}|${fault.message}`}>
-          {describeFault(fault.path, fault.message)}
+          {describeFault(t, fault.path, fault.message)}
         </li>
       ))}
     </ul>
@@ -160,6 +153,7 @@ function EnvTable({
   onMove?: (lineId: number) => void;
   moving: (lineId: number) => boolean;
 }) {
+  const t = useTexts();
   const [revealed, setRevealed] = useState<ReadonlySet<number>>(new Set());
   const toggle = (id: number) =>
     setRevealed((current) => {
@@ -172,7 +166,7 @@ function EnvTable({
     <div className="flex flex-col gap-3">
       {state.env.length === 0 && (
         <p className="text-sm text-(color:--muted-foreground)">
-          Aucune variable d'environnement.
+          {t.entry.noVariable}
         </p>
       )}
       <ul className="flex flex-col gap-3">
@@ -213,8 +207,8 @@ function EnvTable({
                   <Input
                     {...field(nameAtFault)}
                     className="mono-inline"
-                    aria-label="Nom de la variable"
-                    placeholder="NOM"
+                    aria-label={t.entry.variableName}
+                    placeholder={t.entry.variablePlaceholder}
                     value={line.variable}
                     onChange={(e) =>
                       onChange(
@@ -231,15 +225,15 @@ function EnvTable({
                   <Input
                     {...valueField}
                     className="mono-inline"
-                    aria-label={`Valeur de ${label}`}
+                    aria-label={t.entry.valueOf(label)}
                     type={masked ? 'password' : 'text'}
                     autoComplete="off"
                     placeholder={
                       line.reference !== undefined
                         ? undefined
                         : line.fill
-                          ? 'À remplir'
-                          : 'Valeur'
+                          ? t.entry.toFill
+                          : t.entry.value
                     }
                     value={line.value}
                     onChange={(e) =>
@@ -253,7 +247,11 @@ function EnvTable({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      aria-label={`${revealed.has(line.id) ? 'Masquer' : 'Révéler'} la valeur de ${label}`}
+                      aria-label={
+                        revealed.has(line.id)
+                          ? t.entry.hide(label)
+                          : t.entry.reveal(label)
+                      }
                       aria-pressed={revealed.has(line.id)}
                       onClick={() => toggle(line.id)}
                     >
@@ -271,11 +269,11 @@ function EnvTable({
                   id={storedId}
                   className="text-xs break-words text-(color:--muted-foreground)"
                 >
-                  Chiffrée dans le Coffre (
-                  <span className="mono-inline break-all">
-                    {line.reference}
-                  </span>
-                  ). Laisser vide pour la garder.
+                  {t.entry.stored(
+                    <span className="mono-inline break-all">
+                      {line.reference}
+                    </span>,
+                  )}
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -288,7 +286,7 @@ function EnvTable({
                   }
                   label={
                     <>
-                      Secret
+                      {t.entry.secret}
                       <span className="sr-only"> {label}</span>
                     </>
                   }
@@ -301,13 +299,13 @@ function EnvTable({
                         : 'warning'
                     }
                   >
-                    {SECRET_STATE_LABELS[secretState]}
+                    {t.entry.secretState[secretState]}
                   </Badge>
                 )}
-                {line.fill && <Badge variant="warning">À remplir</Badge>}
+                {line.fill && <Badge variant="warning">{t.entry.toFill}</Badge>}
                 {isLikelySecret(line) && (
                   <>
-                    <Badge variant="warning">Secret probable en clair</Badge>
+                    <Badge variant="warning">{t.entry.likelySecret}</Badge>
                     {onMove !== undefined && (
                       <Button
                         type="button"
@@ -316,7 +314,7 @@ function EnvTable({
                         working={moving(line.id)}
                         onClick={() => onMove(line.id)}
                       >
-                        Déplacer dans le Coffre
+                        {t.entry.move}
                       </Button>
                     )}
                   </>
@@ -326,7 +324,7 @@ function EnvTable({
                   variant="ghost"
                   size="sm"
                   className="ml-auto"
-                  aria-label={`Supprimer ${label}`}
+                  aria-label={t.entry.deleteLine(label)}
                   onClick={() => onChange(removeLine(state, line.id))}
                 >
                   <Trash2 aria-hidden />
@@ -345,7 +343,7 @@ function EnvTable({
         onClick={() => onChange({ ...state, env: [...state.env, emptyLine()] })}
       >
         <Plus aria-hidden />
-        Ajouter une variable
+        {t.entry.addVariable}
       </Button>
     </div>
   );
@@ -380,6 +378,7 @@ function AdvancedSettings({
   faults: readonly Fault[];
   globalIdleTimeout?: string;
 }) {
+  const t = useTexts();
   const options = entryOptions();
   const hasValue = options.some((o) => stringField(state.draft, o.key) !== '');
   const hasFault = options.some((o) => under(faults, o.key).length > 0);
@@ -400,15 +399,19 @@ function AdvancedSettings({
           aria-hidden
           className="size-4 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
         />
-        Réglages avancés
+        {t.entry.advanced}
       </summary>
       <div className="mt-5 flex flex-col gap-5">
         {options.map((option) => {
-          const { hint, placeholder } = optionHint(option, globalIdleTimeout);
+          const { hint, placeholder } = optionHint(
+            t,
+            option,
+            globalIdleTimeout,
+          );
           return (
             <Field
               key={option.key}
-              label={OPTION_LABELS[option.key]}
+              label={t.entry.option[option.key]}
               hint={hint}
               faults={under(faults, option.key)}
             >
@@ -454,6 +457,7 @@ export function EntryEditor({
   /** `settings.idleTimeout`, when the Config sets it. */
   globalIdleTimeout?: string;
 }) {
+  const t = useTexts();
   const json = state.mode === 'json';
   const disabledId = useId();
   const disabledHelpId = useId();
@@ -469,7 +473,7 @@ export function EntryEditor({
 
   return (
     <div className="flex flex-col gap-5">
-      <Field label="Nom" faults={under(faults, 'name')}>
+      <Field label={t.entry.name} faults={under(faults, 'name')}>
         {(id, field) => (
           <Input
             id={id}
@@ -483,19 +487,19 @@ export function EntryEditor({
       </Field>
 
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-medium">Entrée</h2>
+        <h2 className="font-medium">{t.entry.heading}</h2>
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => onChange(json ? showForm(state) : showJson(state))}
         >
-          {json ? 'Afficher le formulaire' : 'Afficher le JSON brut'}
+          {json ? t.entry.showForm : t.entry.showJson}
         </Button>
       </div>
 
       {json ? (
-        <Field label="JSON de l'entrée, sans env" faults={[]}>
+        <Field label={t.entry.json} faults={[]}>
           {(id) => (
             <>
               <Textarea
@@ -506,13 +510,17 @@ export function EntryEditor({
                 value={state.jsonText}
                 onChange={(e) => onChange(editJson(state, e.target.value))}
               />
-              <FieldError id={`${id}-error`}>{state.jsonError}</FieldError>
+              <FieldError id={`${id}-error`}>
+                {state.jsonError === undefined
+                  ? undefined
+                  : describeFault(t, '', state.jsonError)}
+              </FieldError>
             </>
           )}
         </Field>
       ) : (
         <>
-          <Field label="Commande" faults={under(faults, 'command')}>
+          <Field label={t.entry.command} faults={under(faults, 'command')}>
             {(id, field) => (
               <Input
                 id={id}
@@ -526,8 +534,8 @@ export function EntryEditor({
             )}
           </Field>
           <Field
-            label="Arguments"
-            hint="Un argument par ligne."
+            label={t.entry.args}
+            hint={t.entry.argsHint}
             faults={under(faults, 'args')}
           >
             {(id, field) => (
@@ -552,20 +560,19 @@ export function EntryEditor({
               <Switch
                 id={disabledId}
                 checked={state.draft.disabled !== true}
-                aria-label="Activée"
+                aria-label={t.entry.enabled}
                 aria-describedby={disabledHelpId}
                 onCheckedChange={(checked) =>
                   onChange(setDisabled(state, !checked))
                 }
               />
-              <Label htmlFor={disabledId}>Activée</Label>
+              <Label htmlFor={disabledId}>{t.entry.enabled}</Label>
             </div>
             <p
               id={disabledHelpId}
               className="text-xs text-(color:--muted-foreground)"
             >
-              Éteint, le Gateway ne lance pas ce serveur et n'expose aucun de
-              ses tools.
+              {t.entry.disabledHint}
             </p>
           </div>
         </>
@@ -573,7 +580,7 @@ export function EntryEditor({
       <StrayFaults faults={stray} />
 
       <div className="flex flex-col gap-3">
-        <h2 className="font-medium">Variables d'environnement</h2>
+        <h2 className="font-medium">{t.entry.variables}</h2>
         <EnvTable
           state={state}
           onChange={onChange}

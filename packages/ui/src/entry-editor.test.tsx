@@ -14,9 +14,10 @@ import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
 import { openEntry } from '../test/entry.ts';
 import { urlOf } from '../test/fetch-input.ts';
+import { bindFrench } from '../test/french.ts';
 import { startGateway, type TestGateway, TOKEN } from '../test/gateway.ts';
 import { App } from './app.tsx';
-import { optionHint } from './entry-editor.tsx';
+import { optionHint as optionHintIn } from './entry-editor.tsx';
 
 let gateway: TestGateway | undefined;
 beforeEach(() => {
@@ -393,6 +394,8 @@ test('an env that is not an object is left to the file', async () => {
   await open('/servers/odd', { odd: { command: 'x', env: 'nope' } });
   expect((await screen.findByRole('alert')).textContent).toContain('à la main');
 });
+
+const optionHint = bindFrench(optionHintIn);
 
 const option = (key: string) => {
   const found = entryOptions().find((item) => item.key === key);

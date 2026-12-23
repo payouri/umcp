@@ -4,10 +4,11 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { Client, Problem, State } from '@umcp/contracts';
+import type { Client, Problem, ServerState, State } from '@umcp/contracts';
 import { useCallback, useSyncExternalStore } from 'react';
 import { Alert } from './components/ui/alert.tsx';
 import { STATE_COLORS } from './components/ui/badge.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { useGuardedNavigate } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 import { ProblemsBanner } from './problems-banner.tsx';
@@ -136,6 +137,7 @@ export function NoProblems({
   state: { data: State | undefined };
   unreachable: boolean;
 }) {
+  const t = useTexts();
   if (unreachable || state.data?.problems.length !== 0) return null;
   return (
     <span
@@ -144,15 +146,23 @@ export function NoProblems({
         STATE_COLORS.success.led,
       )}
     >
-      Aucun problème
+      {t.problems.none}
     </span>
   );
 }
 
+/** What a reading added. Kept as data: the sentence follows the language. */
+type News = {
+  added: readonly Problem[];
+  states: ReadonlyMap<string, ServerState>;
+};
+
+const NOTHING_NEW: News = { added: [], states: new Map() };
+
 type Announcer = {
   /** The Problems of the last reading, by key. Unset until the first one. */
   keys: ReadonlySet<string> | undefined;
-  message: string;
+  news: News;
   listeners: Set<() => void>;
   following: boolean;
 };
@@ -173,7 +183,7 @@ function announcerOf(queryClient: QueryClient): Announcer {
         known === undefined
           ? undefined
           : new Set(known.problems.map(problemKey)),
-      message: '',
+      news: NOTHING_NEW,
       listeners: new Set(),
       following: false,
     };
@@ -183,7 +193,7 @@ function announcerOf(queryClient: QueryClient): Announcer {
 }
 
 /**
- * Compares each reading of `/api/state` with the previous one. The message is
+ * Compares each reading of `/api/state` with the previous one. The news is
  * emptied when nothing is new, so a Problem that comes back is said again.
  * Subscribed once per client and never dropped, so no reading is missed.
  */
@@ -203,9 +213,19 @@ function followReadings(queryClient: QueryClient) {
     if (data === undefined) return;
     const added = newProblems(announcer.keys, data.problems);
     announcer.keys = new Set(data.problems.map(problemKey));
-    const message = announcement(added, (name) => data.servers[name]?.state);
-    if (message === announcer.message) return;
-    announcer.message = message;
+    if (added.length === 0 && announcer.news === NOTHING_NEW) return;
+    announcer.news =
+      added.length === 0
+        ? NOTHING_NEW
+        : {
+            added,
+            states: new Map(
+              Object.entries(data.servers).map(([name, server]) => [
+                name,
+                server.state,
+              ]),
+            ),
+          };
     for (const listener of announcer.listeners) listener();
   });
 }
@@ -227,11 +247,16 @@ function ProblemsAnnouncer() {
     },
     [queryClient],
   );
-  const message = useSyncExternalStore(
+  const news = useSyncExternalStore(
     subscribe,
-    () => announcers.get(queryClient)?.message ?? '',
+    () => announcers.get(queryClient)?.news ?? NOTHING_NEW,
   );
-  return <output className="sr-only">{message}</output>;
+  const t = useTexts();
+  return (
+    <output className="sr-only">
+      {announcement(t, news.added, (name) => news.states.get(name))}
+    </output>
+  );
 }
 
 /** The global banner of every authenticated screen: the Problems (spec section 11.1), or « Gateway injoignable » in their place. */
@@ -245,6 +270,7 @@ export function GlobalBanner({
   unreachable: boolean;
 }) {
   const navigate = useGuardedNavigate();
+  const t = useTexts();
   const data = state.data;
   const announcer = <ProblemsAnnouncer />;
   if (unreachable) {
@@ -252,7 +278,7 @@ export function GlobalBanner({
       <>
         {announcer}
         <Alert variant="destructive" role="alert">
-          Gateway injoignable. Nouvel essai dans quelques secondes.
+          {t.problems.unreachable}
         </Alert>
       </>
     );

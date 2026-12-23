@@ -75,9 +75,6 @@ export class ConfigNotReloaded extends Error {
   }
 }
 
-export const CONFIG_NOT_RELOADED_TEXT =
-  "L'écriture est faite, mais la Config ne s'est pas rechargée à temps.";
-
 /** What `/api/state` must show before a write counts as done. */
 export type StateCheck = (state: State | undefined) => boolean;
 

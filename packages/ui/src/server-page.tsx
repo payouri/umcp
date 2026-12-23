@@ -35,8 +35,9 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
-import { describeIssues } from './fault-text.ts';
+import { describeIssues, describePaste } from './fault-text.ts';
 import { useErrorFocus } from './focus.ts';
+import { useTexts } from './i18n/context.tsx';
 import { useLeaveGuard } from './leave-guard.tsx';
 import { problemText } from './problem-text.ts';
 import {
@@ -74,11 +75,13 @@ function Editing({
   invalid: boolean;
   problems: string[];
   warnings: string[];
-  notice: string | undefined;
-  onNotice: (text: string | undefined) => void;
+  /** The entry changed in the file since it was read. */
+  notice: boolean;
+  onNotice: (changed: boolean) => void;
   resource: Resource<ServerLabel>;
   globalIdleTimeout: string | undefined;
 }) {
+  const t = useTexts();
   const queryClient = useQueryClient();
   const secrets = useQuery(secretsQueryOptions(client));
   const states = useMemo(
@@ -100,7 +103,7 @@ function Editing({
   const [state, setState] = useState(loaded);
   useLeaveGuard(
     loaded !== undefined && state !== undefined && entryEdited(loaded, state),
-    'Les modifications de l’entrée ne sont pas enregistrées : elles seront perdues.',
+    t.entry.unsaved,
   );
   const [faults, setFaults] = useState<Fault[]>(() =>
     'error' in split || !invalid
@@ -114,7 +117,10 @@ function Editing({
           }),
         ).faults,
   );
-  const [message, setMessage] = useState<string>();
+  // The cause, not its text: a message on screen follows the language.
+  const [message, setMessage] = useState<
+    'refused' | 'conflict' | 'writeFailed' | 'moveFailed'
+  >();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   // The queries are read again inside the action: the indicator waits for the
@@ -152,29 +158,23 @@ function Editing({
   const submit = (current: EditorState) => {
     void resource.run(() => write.mutateAsync(current), {
       label: 'save',
-      onStart: () => onNotice(undefined),
+      onStart: () => onNotice(false),
       onSuccess: (found) => {
         setFaults(found);
         setMessage(undefined);
-        if (found.length === 0) toast.success('Entrée enregistrée.');
+        if (found.length === 0) toast.success(t.entry.saved);
         else focusError();
       },
       onError: (error) => {
         const refusal: Refusal = refusalOf(error);
         if (refusal.kind === 'changed') {
-          onNotice(
-            "L'entrée a changé dans le fichier depuis votre lecture : elle est rechargée, vos modifications sont perdues.",
-          );
+          onNotice(true);
         } else if (refusal.kind === 'invalid') {
           setFaults(refusal.faults);
           if (refusal.faults.length > 0) focusError();
-          setMessage(
-            refusal.faults.length === 0
-              ? "Le Gateway a refusé l'entrée."
-              : undefined,
-          );
+          setMessage(refusal.faults.length === 0 ? 'refused' : undefined);
         } else {
-          setMessage(refusal.message);
+          setMessage(refusal.cause);
         }
       },
     });
@@ -183,16 +183,13 @@ function Editing({
   const move = (lineId: number) =>
     void resource.run(() => importPlaintext.mutateAsync(), {
       label: moveLabel(lineId),
-      onError: () =>
-        setMessage(
-          "Le Gateway n'a pas pu déplacer les valeurs dans le Coffre.",
-        ),
+      onError: () => setMessage('moveFailed'),
     });
 
   if (state === undefined || 'error' in split) {
     return (
       <Alert variant="destructive" role="alert">
-        {'error' in split ? split.error : ''}
+        {'error' in split ? describePaste(t, split.error) : ''}
       </Alert>
     );
   }
@@ -207,19 +204,19 @@ function Editing({
           submit(state);
         }}
       >
-        {notice !== undefined && (
+        {notice && (
           <Alert as="output" variant="warning">
-            {notice}
+            {t.entry.changedSinceRead}
           </Alert>
         )}
         {message !== undefined && (
           <Alert variant="destructive" role="alert">
-            {message}
+            {t.entry[message]}
           </Alert>
         )}
         {invalid && (
           <Alert variant="destructive">
-            <p className="font-medium">Cette entrée est invalide :</p>
+            <p className="font-medium">{t.entry.isInvalid}</p>
             <ul>
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>
@@ -229,7 +226,7 @@ function Editing({
         )}
         {warnings.length > 0 && (
           <Alert variant="warning">
-            <p className="font-medium">Avertissements :</p>
+            <p className="font-medium">{t.entry.warnings}</p>
             <ul>
               {warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
@@ -249,7 +246,7 @@ function Editing({
         />
         <div className="flex items-center gap-3">
           <Button type="submit" working={resource.working('save')}>
-            Enregistrer
+            {t.entry.save}
           </Button>
         </div>
       </form>
@@ -265,12 +262,13 @@ export function ServerEntry({
   client: Client;
   name: string;
 }) {
+  const t = useTexts();
   const entry = useQuery(entryQueryOptions(client, name));
   const state = useQuery(stateQueryOptions(client));
   const settings = useQuery(settingsQueryOptions(client));
   const load = useInitialLoad(entry.isPending || settings.isPending);
   const resource = useResource(serverResource(name));
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState(false);
   const invalid = state.data?.servers[name]?.state === 'invalid';
   const ofEntry = (state.data?.problems ?? []).filter(
     ({ carrier }) => carrier.kind === 'entry' && carrier.name === name,
@@ -281,8 +279,8 @@ export function ServerEntry({
       .filter((p) => p.severity === severity)
       .flatMap((p) =>
         p.code === 'entry_invalid'
-          ? describeIssues(p.message)
-          : [problemText(p)],
+          ? describeIssues(t, p.message)
+          : [problemText(t, p)],
       );
 
   return (
@@ -294,7 +292,7 @@ export function ServerEntry({
       )}
       {!load.busy && entry.isError && (
         <Alert variant="destructive" role="alert">
-          Impossible de lire l'entrée {name}.
+          {t.entry.unreadable(name)}
         </Alert>
       )}
       {!load.busy && entry.data !== undefined && state.data !== undefined && (

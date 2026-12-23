@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import type { ServerState, StateServer } from '@umcp/contracts';
-import { crashRowReason } from './crash-text.ts';
+import { bindFrench } from '../test/french.ts';
+import { crashRowReason as crashRowReasonIn } from './crash-text.ts';
+
+const crashRowReason = bindFrench(crashRowReasonIn);
 
 const now = Date.parse('2026-12-21T10:02:00.000Z');
 

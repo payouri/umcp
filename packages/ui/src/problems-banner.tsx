@@ -3,14 +3,12 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { Alert } from './components/ui/alert.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { useGuardedLink } from './leave-guard.tsx';
 import { cn } from './lib/utils.ts';
 import { carrierLabel, problemText } from './problem-text.ts';
 import { problemKey, type StateOf, stateShown } from './problems-model.ts';
 import { StateLabel } from './server-list.tsx';
-
-const plural = (count: number, one: string, many: string) =>
-  `${count} ${count > 1 ? many : one}`;
 
 /**
  * The global banner: the errors, listed, then the warnings behind their count.
@@ -64,17 +62,12 @@ function UnseenErrors({
 }: {
   unseen: ReadonlyArray<{ name: string; count: number }>;
 }) {
+  const t = useTexts();
   if (unseen.length === 0) return null;
   const total = unseen.reduce((sum, { count }) => sum + count, 0);
   return (
     <Alert variant="warning" className="flex flex-wrap items-center gap-x-3">
-      <span className="font-medium">
-        {plural(
-          total,
-          'erreur d’exécution non vue',
-          'erreurs d’exécution non vues',
-        )}
-      </span>
+      <span className="font-medium">{t.problems.unseen(total)}</span>
       <ul className="flex flex-wrap gap-x-3">
         {unseen.map(({ name, count }) => (
           <li key={name}>
@@ -97,16 +90,17 @@ function ProblemItem({
   canOpen: (problem: Problem) => boolean;
   onOpen: (problem: Problem) => void;
 }) {
+  const t = useTexts();
   const state = stateShown(problem, stateOf);
   const text = (
     <>
-      <span className="font-medium">{carrierLabel(problem)}</span>{' '}
+      <span className="font-medium">{carrierLabel(t, problem)}</span>{' '}
       {state !== undefined && (
         <>
           <StateLabel state={state} className="mx-1" />{' '}
         </>
       )}
-      {problemText(problem)}
+      {problemText(t, problem)}
     </>
   );
   return (
@@ -137,6 +131,7 @@ function ProblemsList({
   canOpen: (problem: Problem) => boolean;
   onOpen: (problem: Problem) => void;
 }) {
+  const t = useTexts();
   const [open, setOpen] = useState(false);
   const errors = problems.filter(({ severity }) => severity === 'error');
   const warnings = problems.filter(({ severity }) => severity !== 'error');
@@ -158,7 +153,7 @@ function ProblemsList({
       {errors.length > 0 && (
         <>
           <p id="problems-errors-title" className="py-3 pr-4 pl-10 font-medium">
-            {plural(errors.length, 'erreur', 'erreurs')}
+            {t.problems.errors(errors.length)}
           </p>
           <ul
             id="problems-errors"
@@ -182,7 +177,7 @@ function ProblemsList({
                 'rounded-t-none border-t border-(color:--border) py-2 text-sm',
             )}
           >
-            {plural(warnings.length, 'avertissement', 'avertissements')}
+            {t.problems.warnings(warnings.length)}
             <ChevronDown
               className={cn(
                 'ml-auto size-4 transition-transform',

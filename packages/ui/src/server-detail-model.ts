@@ -1,6 +1,7 @@
 import type { Problem, ServerState, StateServer } from '@umcp/contracts';
 import { CRASH_LIMIT } from './crash-text.ts';
 import type { EditorState } from './editor-state.ts';
+import type { Texts } from './i18n/fr/index.ts';
 import { describeCause } from './runtime-error-text.ts';
 
 /** A piece of the reason: plain text, or a technical name the header sets in mono. */
@@ -10,76 +11,71 @@ type ProbeOutcome = NonNullable<
   NonNullable<StateServer['last_crash']>['after_probe']
 >['outcome'];
 
-const PROBE_MET: Record<ProbeOutcome, string> = {
-  silence: 'n’a pas répondu à ',
-  exit: 's’est arrêté sur ',
-};
-
 /** A start that failed twice: the probe got no answer, then `initialize` failed. */
-function probeFailure(outcome: ProbeOutcome, cause: string): ReasonPart[] {
-  return [
-    PROBE_MET[outcome],
+const probeFailure = (
+  t: Texts,
+  outcome: ProbeOutcome,
+  cause: string,
+): ReasonPart[] =>
+  t.runtime.afterProbe[outcome]<ReasonPart>(
     { mono: 'server/discover' },
-    ', puis a échoué sur ',
     { mono: 'initialize' },
-    ` : ${cause}`,
-  ];
-}
+    cause,
+  );
 
 const PROBE_MESSAGE =
   /(did not answer|exited on) server\/discover, then failed on initialize: ([\s\S]*)$/;
 
 /** The same, read back from a message of the Gateway, which may quote it after a lead. */
-export function probeFailureIn(message: string): ReasonPart[] | undefined {
+export function probeFailureIn(
+  t: Texts,
+  message: string,
+): ReasonPart[] | undefined {
   const match = PROBE_MESSAGE.exec(message);
   if (match === null) return undefined;
   const [, met, cause = ''] = match;
-  return probeFailure(met === 'exited on' ? 'exit' : 'silence', cause);
+  return probeFailure(t, met === 'exited on' ? 'exit' : 'silence', cause);
 }
 
 export const reasonText = (parts: readonly ReasonPart[]) =>
   parts.map((part) => (typeof part === 'string' ? part : part.mono)).join('');
 
-function missingReason(missing: readonly string[]): ReasonPart[] {
-  const lead =
-    missing.length > 1 ? 'Secrets absents ou vides' : 'Secret absent ou vide';
+function missingReason(t: Texts, missing: readonly string[]): ReasonPart[] {
   const names = missing.flatMap((name, index): ReasonPart[] =>
     index === 0 ? [{ mono: name }] : [', ', { mono: name }],
   );
-  return [
-    ...(names.length === 0 ? [lead] : [`${lead} : `, ...names]),
-    '. Le serveur n’a jamais été lancé.',
-  ];
+  return missing.length === 0
+    ? [t.servers.reason.missingUnnamed]
+    : t.servers.reason.missing(missing.length, names);
 }
 
-const REASONS: Record<ServerState, (server: StateServer) => ReasonPart[]> = {
-  failed: ({ crashes }) => [
-    `${crashes ?? CRASH_LIMIT} crashs de suite : le Gateway ne le relance plus et les appels échouent tout de suite. Relancer le remet en route.`,
+const REASONS: Record<
+  ServerState,
+  (t: Texts, server: StateServer) => ReasonPart[]
+> = {
+  failed: (t, { crashes }) => [t.servers.reason.failed(crashes ?? CRASH_LIMIT)],
+  crashed: (t, { crashes }) => [
+    t.servers.reason.crashed(crashes ?? 1, CRASH_LIMIT),
   ],
-  crashed: ({ crashes }) => [
-    `Arrêté sans qu’on le demande : le Gateway le relance après un délai (crash ${crashes ?? 1} sur ${CRASH_LIMIT}).`,
-  ],
-  config_missing: ({ missing }) => missingReason(missing ?? []),
-  invalid: () => ['L’entrée est invalide : corrigez-la ci-dessous.'],
-  disabled: () => ['Désactivé : il ne fournit aucun tool.'],
-  sleeping: () => ['Endormi : il démarre au prochain appel.'],
-  running: () => ['Actif.'],
-  starting: () => ['Démarrage en cours.'],
-  stopping: () => ['Arrêt en cours.'],
+  config_missing: (t, { missing }) => missingReason(t, missing ?? []),
+  invalid: (t) => [t.servers.reason.invalid],
+  disabled: (t) => [t.servers.reason.disabled],
+  sleeping: (t) => [t.servers.reason.sleeping],
+  running: (t) => [t.servers.reason.running],
+  starting: (t) => [t.servers.reason.starting],
+  stopping: (t) => [t.servers.reason.stopping],
 };
 
 /** Why the server is in its state, in one sentence, for the header of its page. */
 export function serverReason(
+  t: Texts,
   server: StateServer,
   discoveryFailed: Problem | undefined,
 ): ReasonPart[] {
-  const reason = REASONS[server.state](server);
+  const reason = REASONS[server.state](t, server);
   return discoveryFailed === undefined
     ? reason
-    : [
-        ...reason,
-        ' La Découverte, qui lance le serveur pour lire ses tools, a échoué : aucun tool exposé.',
-      ];
+    : [...reason, ` ${t.servers.reason.discoveryFailed}`];
 }
 
 /**
@@ -97,16 +93,17 @@ export function discoveryCause(problem: Problem): string | undefined {
  * `crashed` and `failed`, or else what made a Discovery fail.
  */
 export function headerCause(
+  t: Texts,
   { state, last_crash: crash }: StateServer,
   discoveryFailed: Problem | undefined,
 ): ReasonPart[] | undefined {
   const twice =
     state === 'crashed' || state === 'failed' ? crash?.after_probe : undefined;
-  if (twice !== undefined) return probeFailure(twice.outcome, twice.cause);
+  if (twice !== undefined) return probeFailure(t, twice.outcome, twice.cause);
   if (discoveryFailed === undefined) return undefined;
   const cause = discoveryCause(discoveryFailed);
   if (cause === undefined) return undefined;
-  return probeFailureIn(cause) ?? [describeCause(cause)];
+  return probeFailureIn(t, cause) ?? [describeCause(t, cause)];
 }
 
 export type DetailSection = 'errors' | 'crash' | 'calls' | 'snapshot';
@@ -122,28 +119,31 @@ const CRASH_IN_HEADER: ReadonlySet<ServerState> = new Set([
  * and the line that names the empty ones. A failed Discovery is never empty:
  * its reason is in the header.
  */
-export function detailSections({
-  server,
-  discoveryFailed,
-  errors,
-}: {
-  server: StateServer;
-  discoveryFailed: boolean;
-  errors: { count: number; loading: boolean; failed: boolean };
-}): { shown: DetailSection[]; empty: string | undefined } {
+export function detailSections(
+  t: Texts,
+  {
+    server,
+    discoveryFailed,
+    errors,
+  }: {
+    server: StateServer;
+    discoveryFailed: boolean;
+    errors: { count: number; loading: boolean; failed: boolean };
+  },
+): { shown: DetailSection[]; empty: string | undefined } {
   const shown: DetailSection[] = [];
   const empty: string[] = [];
 
   if (errors.count > 0 || errors.loading || errors.failed) shown.push('errors');
-  if (server.last_crash === undefined) empty.push('aucun crash');
+  if (server.last_crash === undefined) empty.push(t.servers.nothing.crash);
   else if (!CRASH_IN_HEADER.has(server.state)) shown.push('crash');
   if (server.calls.length > 0) shown.push('calls');
   if (!discoveryFailed && server.snapshot !== undefined) shown.push('snapshot');
 
-  if (!shown.includes('errors')) empty.push('aucune erreur d’exécution');
-  if (server.calls.length === 0) empty.push('aucun appel en cours');
+  if (!shown.includes('errors')) empty.push(t.servers.nothing.errors);
+  if (server.calls.length === 0) empty.push(t.servers.nothing.calls);
   if (!discoveryFailed && server.snapshot === undefined) {
-    empty.push('pas encore découvert');
+    empty.push(t.servers.nothing.snapshot);
   }
 
   const line = empty.join(' · ');

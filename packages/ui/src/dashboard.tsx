@@ -4,6 +4,7 @@ import { Link, Route, Switch } from 'wouter';
 import { useInitialLoad } from './action.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { PageTitle } from './page-title.tsx';
 import { ProfilePage } from './profile-page.tsx';
 import { ProfilesSection } from './profiles-section.tsx';
@@ -40,6 +41,7 @@ function DashboardBody({
 }) {
   const problems = state.data?.problems ?? [];
   const load = useInitialLoad(state.isPending);
+  const t = useTexts();
 
   return (
     <Switch>
@@ -85,7 +87,7 @@ function DashboardBody({
         )}
       </Route>
       <Route>
-        <PageTitle title="Page introuvable" />
+        <PageTitle title={t.nav.notFound} />
       </Route>
     </Switch>
   );
@@ -102,6 +104,7 @@ function ServersSection({
   problems: readonly Problem[];
   load: ReturnType<typeof useInitialLoad>;
 }) {
+  const t = useTexts();
   const perform = useServerAction(client);
   const servers = load.busy ? [] : Object.entries(state.data?.servers ?? {});
 
@@ -115,11 +118,10 @@ function ServersSection({
       className="flex flex-col gap-3"
     >
       <div className="flex items-baseline gap-3">
-        <PageTitle id="servers-title" title="Serveurs" />
+        <PageTitle id="servers-title" title={t.servers.title} />
         {servers.length > 0 && (
           <p className="text-xs text-(color:--muted-foreground)">
-            {servers.length} {servers.length > 1 ? 'serveurs' : 'serveur'},{' '}
-            {running} {running > 1 ? 'actifs' : 'actif'}
+            {t.servers.summary(servers.length, running)}
           </p>
         )}
         {!empty && (
@@ -131,7 +133,7 @@ function ServersSection({
           >
             <Link href="/add">
               <Plus aria-hidden />
-              Ajouter
+              {t.servers.add}
             </Link>
           </Button>
         )}
@@ -145,17 +147,16 @@ function ServersSection({
         <div className="flex flex-col items-start gap-4 rounded-(--radius-card) border border-dashed bg-(color:--card) px-6 py-8">
           <div className="flex flex-col gap-2">
             <p className="text-2xl leading-tight font-semibold">
-              Aucun serveur dans la Config.
+              {t.servers.empty}
             </p>
             <p className="max-w-prose text-sm text-(color:--muted-foreground)">
-              Ajoutez un serveur MCP : le Gateway le lance au premier appel
-              d’une Session, puis l’arrête quand plus personne ne s’en sert.
+              {t.servers.emptyHint}
             </p>
           </div>
           <Button asChild>
             <Link href="/add">
               <Plus aria-hidden />
-              Ajouter un serveur
+              {t.servers.addOne}
             </Link>
           </Button>
         </div>

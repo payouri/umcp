@@ -5,12 +5,9 @@ import { type Resource, useResource } from './action.tsx';
 import { DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Switch } from './components/ui/switch.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { type ServerLabel, serverResource } from './resource-keys.ts';
-import {
-  CONFIG_NOT_RELOADED_TEXT,
-  ConfigNotReloaded,
-  type ServerAction,
-} from './state-query.ts';
+import { ConfigNotReloaded, type ServerAction } from './state-query.ts';
 
 /** `disabled` and `invalid` have no process: the API answers 404 to restart and stop. */
 const LAUNCHABLE: ReadonlySet<ServerState> = new Set([
@@ -28,13 +25,6 @@ const HOLDS_A_PROCESS: ReadonlySet<ServerState> = new Set([
   'running',
   'stopping',
 ]);
-
-const ACTION_VERBS: Record<ServerAction['kind'], string> = {
-  restart: 'relancer',
-  stop: 'arrêter',
-  enable: 'activer',
-  disable: 'désactiver',
-};
 
 /** The ring and halo of a `failed` server, on its list row and on its page. */
 export const ATTENTION_CLASSES =
@@ -56,6 +46,7 @@ export function useServerControl(
   /** Runs an action on this server and settles once the screen is up to date. */
   perform: (action: ServerAction) => Promise<void>,
 ): ServerControl {
+  const t = useTexts();
   const resource = useResource(serverResource(name));
   const [failed, setFailed] = useState<ServerControl['failed']>();
 
@@ -65,7 +56,7 @@ export function useServerControl(
       label: kind,
       // A restart leaves the state as it was: only a toast says it happened.
       onSuccess: () => {
-        if (kind === 'restart') toast.success(`${name} relancé.`);
+        if (kind === 'restart') toast.success(t.servers.restarted(name));
       },
       onError: (error) => setFailed({ kind, error }),
     });
@@ -83,12 +74,15 @@ export function EnabledSwitch({
   server: StateServer;
   control: ServerControl;
 }) {
+  const t = useTexts();
   const enabled = server.state !== 'disabled';
   return (
     <Switch
       checked={enabled}
       working={resource.working('enable') || resource.working('disable')}
-      aria-label={`${enabled ? 'Désactiver' : 'Activer'} ${name}`}
+      aria-label={
+        enabled ? t.servers.disableNamed(name) : t.servers.enableNamed(name)
+      }
       onCheckedChange={() => act(enabled ? 'disable' : 'enable')}
     />
   );
@@ -106,6 +100,7 @@ export function ProcessButtons({
   /** Relancer is the way out of the state: it takes the primary look. */
   restartPrimary?: boolean;
 }) {
+  const t = useTexts();
   return (
     <div className="flex gap-2">
       <Button
@@ -113,20 +108,20 @@ export function ProcessButtons({
         size="sm"
         disabled={!LAUNCHABLE.has(server.state)}
         working={resource.working('restart')}
-        aria-label={`Relancer ${name}`}
+        aria-label={t.servers.restartNamed(name)}
         onClick={() => act('restart')}
       >
-        Relancer
+        {t.servers.restart}
       </Button>
       <Button
         variant="outline"
         size="sm"
         disabled={!HOLDS_A_PROCESS.has(server.state)}
         working={resource.working('stop')}
-        aria-label={`Arrêter ${name}`}
+        aria-label={t.servers.stopNamed(name)}
         onClick={() => act('stop')}
       >
-        Arrêter
+        {t.servers.stop}
       </Button>
     </div>
   );
@@ -139,12 +134,13 @@ export function ActionFailure({
   name: string;
   control: ServerControl;
 }) {
+  const t = useTexts();
   if (failed === undefined) return null;
   return (
-    <DismissibleAlert label={`Fermer l'erreur de ${name}`} onDismiss={dismiss}>
+    <DismissibleAlert label={t.servers.dismiss(name)} onDismiss={dismiss}>
       {failed.error instanceof ConfigNotReloaded
-        ? CONFIG_NOT_RELOADED_TEXT
-        : `Impossible de ${ACTION_VERBS[failed.kind]} ${name}.`}
+        ? t.common.configNotReloaded
+        : t.servers.actionFailed[failed.kind](name)}
     </DismissibleAlert>
   );
 }

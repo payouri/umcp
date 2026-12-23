@@ -22,6 +22,7 @@ import { Textarea } from './components/ui/textarea.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
+import { useTexts } from './i18n/context.tsx';
 import { useLeaveGuard } from './leave-guard.tsx';
 import { PageTitle } from './page-title.tsx';
 import { problemText } from './problem-text.ts';
@@ -55,6 +56,7 @@ import { StickyBar } from './sticky-bar.tsx';
 import { ToolCountLine } from './tool-count-line.tsx';
 
 export function ProfileProblem({ problem }: { problem: Problem }) {
+  const t = useTexts();
   return (
     <li
       className={
@@ -64,7 +66,7 @@ export function ProfileProblem({ problem }: { problem: Problem }) {
       }
     >
       <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>{problemText(problem)}</span>
+      <span>{problemText(t, problem)}</span>
     </li>
   );
 }

@@ -28,9 +28,9 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
+import { fr } from './i18n/fr/index.ts';
 import { nameFault, nameHelp, SECRET_NAME_RULE } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
-import { SECRET_TOO_SHORT_TEXT } from './problem-text.ts';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
 import { secretRowId } from './secret-row-id.ts';
 import { Shell } from './shell.tsx';
@@ -320,8 +320,8 @@ function SecretRow({
         )}
         {tooShort && (
           <p className="text-sm text-(color:--warning-foreground)">
-            {SECRET_TOO_SHORT_TEXT.charAt(0).toUpperCase()}
-            {SECRET_TOO_SHORT_TEXT.slice(1)}.
+            {fr.problems.secretTooShort.charAt(0).toUpperCase()}
+            {fr.problems.secretTooShort.slice(1)}.
           </p>
         )}
         {replacing && (

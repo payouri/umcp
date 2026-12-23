@@ -5,10 +5,14 @@ import {
   secretUseFaults,
   SettingsSchema,
 } from '@umcp/contracts';
+import { bindFrench } from '../test/french.ts';
 import { faultsOfBody } from './editor-state.ts';
-import { describeFault } from './fault-text.ts';
+import { describeFault as describeFaultIn } from './fault-text.ts';
 import './labels.ts';
-import { problemText } from './problem-text.ts';
+import { problemText as problemTextIn } from './problem-text.ts';
+
+const describeFault = bindFrench(describeFaultIn);
+const problemText = bindFrench(problemTextIn);
 
 const DURATION = 'Une durée comme 30s, 5m ou 1h.';
 const NEVER =

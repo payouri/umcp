@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import type { Problem } from '@umcp/contracts';
-import { problemText } from './problem-text.ts';
+import { bindFrench } from '../test/french.ts';
+import { problemText as problemTextIn } from './problem-text.ts';
+
+const problemText = bindFrench(problemTextIn);
 
 const problem = (code: Problem['code'], message: string): Problem => ({
   code,

@@ -1144,7 +1144,7 @@ L'UI est en français, et ses textes passent en anglais écran par écran (secti
 
 **Définitions.** Instantané, Découverte, Profil par défaut et Coffre sont définis par une phrase visible là où ils apparaissent, avec les termes de `CONTEXT.md` : la carte Instantané et l'en-tête d'un serveur dont la Découverte a échoué, le panneau des tools et la carte d'un Profil quand un serveur n'a pas d'Instantané, sous le sélecteur du Profil par défaut, sous le titre de la page Secrets et sous une valeur déjà rangée dans l'éditeur.
 
-**Fautes et causes.** L'UI affiche en français les fautes de validation (formulaire, 422, bandeau des Problèmes) et les causes d'installation et de lancement. Une faute de schéma inconnue se lit « Valeur invalide. ». Une cause inconnue est citée telle quelle. Les messages et les logs du Gateway restent en anglais.
+**Fautes et causes.** L'UI affiche dans la langue de l'écran (section 11.7) les fautes de validation (formulaire, 422, bandeau des Problèmes) et les causes d'installation et de lancement. Une faute de schéma inconnue se lit « Valeur invalide. ». Une cause inconnue est citée telle quelle. Les messages et les logs du Gateway restent en anglais.
 
 Préchauffer et Arrêter tout n'ont pas de bouton.
 
@@ -1214,11 +1214,12 @@ Carte des ressources, c'est-à-dire les contrôles qui se bloquent ensemble. Un 
 
 ### 11.7 Langue
 
-L'UI existe en français et en anglais. La connexion, la section « Ce navigateur » des Réglages et le libellé « En cours » des contrôles sont dans les deux langues. Les autres textes restent en français tant que leur écran n'est pas migré.
+L'UI existe en français et en anglais. La connexion, la section « Ce navigateur » des Réglages, le libellé « En cours » des contrôles et les écrans des Serveurs (navigation, bandeau des Problèmes, liste, détail, ajout, éditeur d'entrée, mises à jour des paquets) sont dans les deux langues. Les autres textes restent en français tant que leur écran n'est pas migré.
 
 - **Catalogue.** `packages/ui/src/i18n` contient un objet TypeScript par langue, avec un fichier par domaine et par langue (`fr/login.tsx`, `en/login.tsx`), sans bibliothèque. Le français fixe la forme et l'anglais est typé d'après lui : une clé absente ou en trop échoue au typecheck. Les termes anglais du domaine sont ceux de la table de la section 3.4.
 - **Phrases.** Un texte est une phrase entière. S'il contient une valeur ou un compte, c'est une fonction. Les pluriels passent par `Intl.PluralRules` (`i18n/plural.ts`), avec un cas « zéro » facultatif pour les phrases en « aucun » : zéro est au singulier en français et au pluriel en anglais.
 - **Lecture.** Les composants lisent le catalogue par le hook `useTexts`, les fonctions pures le reçoivent en argument. Aucun texte n'est lu au chargement d'un module. Un état garde la cause d'une erreur, pas son texte, pour qu'un message affiché change de langue.
+- **Textes reçus.** Le Gateway écrit en anglais, et `contracts` écrit en français les refus d'un collage et les fautes de l'éditeur. L'UI les reconnaît à leur forme (`fault-text.ts`, `problem-text.ts`, `runtime-error-text.ts`) et les rend dans la langue choisie.
 - **Choix.** Sans choix enregistré, la première langue de `navigator.languages` que l'UI connaît l'emporte (`fr-CA` compte pour le français), et l'anglais à défaut. Rien n'est alors écrit. Un choix explicite est gardé dans le `localStorage` (`umcp.language`), pour ce navigateur seulement : il n'entre pas dans la Config, et la déconnexion le garde. Une valeur inconnue est ignorée, et avec un stockage bloqué le choix vaut jusqu'au rechargement. L'attribut `lang` de la page suit la langue.
 - **Où choisir.** Sous la carte de connexion, deux boutons « Français » et « English », celui de la langue active enfoncé et souligné. Dans les Réglages, une liste, appliquée dès le choix, sans « Enregistrer », et affichée même quand les réglages du Gateway ne se chargent pas.
 

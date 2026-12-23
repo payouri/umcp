@@ -9,6 +9,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from './components/ui/dialog.tsx';
+import { useTexts } from './i18n/context.tsx';
 import type { ConfirmLabel, ResourceKey } from './resource-keys.ts';
 
 const CONFIRM: ConfirmLabel = 'confirm';
@@ -61,6 +62,7 @@ export function ConfirmDialog({
   onDone?: () => void;
   onClose: () => void;
 }) {
+  const t = useTexts();
   const resource = useResource(resourceKey);
   const [failure, setFailure] = useState<{ error: unknown }>();
   // Read while rendering: once the dialog is mounted, the focus is in it.
@@ -93,7 +95,7 @@ export function ConfirmDialog({
           )}
           <DialogFooter>
             <Button variant="ghost" onClick={onClose}>
-              Annuler
+              {t.common.cancel}
             </Button>
             <ResourceScope resource={held ? HELD : resource}>
               <Button

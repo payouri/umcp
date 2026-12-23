@@ -8,6 +8,7 @@ import { Brand } from './brand.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { GlobalBanner, NoProblems, useBannerState } from './global-banner.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { Nav } from './nav.tsx';
 import { MAIN_ID } from './skip-link.tsx';
 
@@ -32,6 +33,7 @@ export function Shell({
   /** A function gets what the frame reads from the state, for the screens that need it. */
   children: ReactNode | ((shell: ShellState) => ReactNode);
 }) {
+  const t = useTexts();
   const whoami = useQuery(whoamiQueryOptions(client));
   const identity = useInitialLoad(whoami.isPending);
   const { state, seen, unreachable } = useBannerState(client);
@@ -51,14 +53,14 @@ export function Shell({
                 ? identity.spinner && <Spinner />
                 : whoami.data !== undefined && (
                     <>
-                      Jeton{' '}
+                      {t.nav.token}{' '}
                       <span className="font-mono">{whoami.data.name}</span>
                     </>
                   )}
             </span>
             <Button variant="ghost" size="sm" onClick={onLogout}>
               <LogOut aria-hidden />
-              Se déconnecter
+              {t.nav.logOut}
             </Button>
           </div>
         </header>

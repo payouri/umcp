@@ -1,8 +1,16 @@
 import { expect, test } from 'bun:test';
 import type { Problem, RuntimeError } from '@umcp/contracts';
-import { problemText } from './problem-text.ts';
-import { describeCause, describeRuntimeError } from './runtime-error-text.ts';
+import { bindFrench } from '../test/french.ts';
+import { problemText as problemTextIn } from './problem-text.ts';
+import {
+  describeCause as describeCauseIn,
+  describeRuntimeError as describeRuntimeErrorIn,
+} from './runtime-error-text.ts';
 import { discoveryCause } from './server-detail-model.ts';
+
+const describeRuntimeError = bindFrench(describeRuntimeErrorIn);
+const describeCause = bindFrench(describeCauseIn);
+const problemText = bindFrench(problemTextIn);
 
 const base: RuntimeError = {
   seq: 1,

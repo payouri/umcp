@@ -30,9 +30,10 @@ import { Label } from './components/ui/label.tsx';
 import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { CopyButton } from './copy-button.tsx';
-import { describeFault, GATEWAY_MEMORY_FAULT } from './fault-text.ts';
+import { describeFault } from './fault-text.ts';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
+import { fr } from './i18n/fr/index.ts';
 import { PageTitle } from './page-title.tsx';
 import { problemText } from './problem-text.ts';
 import { settingsResource } from './resource-keys.ts';
@@ -263,7 +264,7 @@ function SettingsForm({
           <FieldError id="idle-timeout-error">
             {idleFault === undefined
               ? undefined
-              : describeFault('idleTimeout', idleFault)}
+              : describeFault(fr, 'idleTimeout', idleFault)}
           </FieldError>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -290,7 +291,7 @@ function SettingsForm({
             le Gateway est arrêté puis relancé.
           </p>
           <FieldError id="gateway-memory-error">
-            {memoryInvalid ? GATEWAY_MEMORY_FAULT : undefined}
+            {memoryInvalid ? fr.faults.gatewayMemory : undefined}
           </FieldError>
           {memoryProblems.length > 0 && (
             <ul
@@ -298,7 +299,7 @@ function SettingsForm({
               className="text-sm break-words text-(color:--warning-foreground)"
             >
               {memoryProblems.map((problem) => (
-                <li key={problem.code}>{problemText(problem)}</li>
+                <li key={problem.code}>{problemText(fr, problem)}</li>
               ))}
             </ul>
           )}

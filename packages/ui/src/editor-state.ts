@@ -7,6 +7,7 @@ import {
   planEntry,
   ValidationErrorSchema,
 } from '@umcp/contracts';
+import { JSON_NOT_OBJECT, JSON_WITH_ENV } from './fault-reasons.ts';
 
 /** A row of the `env` table, with what the editor needs to draw it. */
 export interface EnvLine extends EnvRow {
@@ -67,13 +68,12 @@ export function editJson(state: EditorState, text: string): EditorState {
       parsed === null ||
       Array.isArray(parsed)
     ) {
-      return { ...next, jsonError: 'Le JSON doit être un objet.' };
+      return { ...next, jsonError: JSON_NOT_OBJECT };
     }
     if ('env' in parsed) {
       return {
         ...next,
-        jsonError:
-          "`env` ne s'écrit pas dans le JSON : utilisez le tableau des variables.",
+        jsonError: JSON_WITH_ENV,
       };
     }
     return { ...next, draft: { ...parsed }, jsonError: undefined };

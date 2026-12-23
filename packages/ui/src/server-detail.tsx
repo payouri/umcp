@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader } from './components/ui/card.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { crashCause } from './crash-text.ts';
 import { ago, duration } from './format.ts';
-import { LEVEL_LABELS } from './labels.ts';
+import { useTexts } from './i18n/context.tsx';
 import { cn } from './lib/utils.ts';
 import { PageTitle } from './page-title.tsx';
 import { RemoveServer } from './remove-server.tsx';
@@ -61,12 +61,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function CopyStderr({ text }: { text: string }) {
+  const t = useTexts();
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('Fin de stderr copiée.');
+      toast.success(t.servers.stderrCopied);
     } catch {
-      toast.error('Impossible de copier.');
+      toast.error(t.servers.copyFailed);
     }
   };
   return (
@@ -75,11 +76,11 @@ function CopyStderr({ text }: { text: string }) {
       variant="ghost"
       size="sm"
       className="absolute top-2 right-2"
-      aria-label="Copier la fin de stderr"
+      aria-label={t.servers.copyStderr}
       onClick={() => void copy()}
     >
       <Copy aria-hidden />
-      Copier
+      {t.servers.copy}
     </Button>
   );
 }
@@ -94,6 +95,7 @@ function CrashDetails({
   crash: NonNullable<StateServer['last_crash']>;
   now: number;
 }) {
+  const t = useTexts();
   const stderr = crash.stderr_tail.join('\n');
   const log = useRef<HTMLPreElement>(null);
 
@@ -105,25 +107,25 @@ function CrashDetails({
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm">
-        Dernier crash {ago(crash.at, now)} : {crashCause(crash)}.{' '}
+        {t.servers.lastCrashAt(ago(t, crash.at, now), crashCause(t, crash))}{' '}
         {server.crashes !== undefined && server.crashes > 0 && (
           <span className="text-(color:--muted-foreground)">
-            {server.crashes} {server.crashes > 1 ? 'crashs' : 'crash'} de suite.
+            {t.servers.inARow(server.crashes)}
           </span>
         )}
       </p>
       {crash.stderr_tail.length === 0 ? (
         muted(
           server.state === 'crashed' || server.state === 'failed'
-            ? 'Le process n’a rien écrit sur stderr.'
-            : 'Pas de sortie d’erreur gardée : le serveur a redémarré depuis.',
+            ? t.servers.noStderr
+            : t.servers.stderrGone,
         )
       ) : (
         <div className="relative">
           <pre
             ref={log}
             role="log"
-            aria-label="Fin de stderr"
+            aria-label={t.servers.stderr}
             className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 pr-24 mono-inline leading-normal break-words whitespace-pre-wrap"
           >
             {stderr}
@@ -163,10 +165,11 @@ function StateHeader({
   control: ServerControl;
   now: number;
 }) {
+  const t = useTexts();
   const failed = server.state === 'failed';
   const crash =
     server.state === 'crashed' || failed ? server.last_crash : undefined;
-  const cause = headerCause(server, discoveryFailed);
+  const cause = headerCause(t, server, discoveryFailed);
   return (
     <section
       aria-labelledby="server-name"
@@ -199,9 +202,9 @@ function StateHeader({
       </ResourceScope>
       <div className="flex flex-col gap-1">
         <p className="text-sm">
-          {reasonNodes(serverReason(server, discoveryFailed))}
+          {reasonNodes(serverReason(t, server, discoveryFailed))}
         </p>
-        {cause !== undefined && muted(<>Cause : {reasonNodes(cause)}</>)}
+        {cause !== undefined && muted(t.servers.cause(reasonNodes(cause)))}
       </div>
       {crash !== undefined && (
         <CrashDetails server={server} crash={crash} now={now} />
@@ -218,15 +221,14 @@ function SnapshotSection({
   snapshot: NonNullable<StateServer['snapshot']>;
   now: number;
 }) {
+  const t = useTexts();
   return (
-    <Section title="Instantané">
+    <Section title={t.servers.snapshot}>
       <p className="text-sm text-(color:--muted-foreground)">
-        La liste des tools que le Gateway garde pour répondre aux Sessions sans
-        lancer le serveur. La Découverte lance le serveur pour la mettre à jour.
+        {t.servers.snapshotHint}
       </p>
       <p className="text-sm">
-        {snapshot.tools.length} {snapshot.tools.length > 1 ? 'tools' : 'tool'},
-        dernière Découverte {ago(snapshot.at, now)}
+        {t.servers.snapshotAge(snapshot.tools.length, ago(t, snapshot.at, now))}
       </p>
       <ul className="flex flex-wrap gap-1.5">
         {snapshot.tools.map((tool) => (
@@ -257,11 +259,12 @@ function ErrorsSection({
   failed: boolean;
   now: number;
 }) {
+  const t = useTexts();
   const load = useInitialLoad(loading);
   const idle = !load.busy;
   const newestFirst = idle ? [...errors].reverse() : [];
   return (
-    <Section title="Erreurs récentes">
+    <Section title={t.servers.recentErrors}>
       <div aria-busy={load.busy} className="flex flex-col gap-2">
         {load.spinner && (
           <div className="flex justify-center py-8">
@@ -270,16 +273,21 @@ function ErrorsSection({
         )}
         {idle && failed && (
           <Alert variant="destructive" role="alert">
-            Impossible de lire les erreurs d’exécution.
+            {t.servers.errorsUnread}
           </Alert>
         )}
         <ul className="flex flex-col divide-y">
           {newestFirst.map((error) => (
             <li key={error.seq} className="flex flex-col gap-0.5 py-2 text-sm">
               <span className="text-xs text-(color:--muted-foreground)">
-                {ago(error.at, now)}, niveau {LEVEL_LABELS[error.level]}
+                {t.servers.errorLine(
+                  ago(t, error.at, now),
+                  t.states.level[error.level],
+                )}
               </span>
-              <span className="break-words">{describeRuntimeError(error)}</span>
+              <span className="break-words">
+                {describeRuntimeError(t, error)}
+              </span>
             </li>
           ))}
         </ul>
@@ -289,8 +297,9 @@ function ErrorsSection({
 }
 
 function CallsSection({ calls }: { calls: StateServer['calls'] }) {
+  const t = useTexts();
   return (
-    <Section title="Appels en cours">
+    <Section title={t.servers.calls}>
       <ul className="flex flex-col divide-y">
         {calls.map((call) => (
           <li
@@ -298,8 +307,13 @@ function CallsSection({ calls }: { calls: StateServer['calls'] }) {
             className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm"
           >
             <span>
-              <span className="text-(color:--muted-foreground)">Jeton </span>
-              <span className="mono-inline">{call.token ?? 'inconnu'}</span>
+              <span className="text-(color:--muted-foreground)">
+                {t.servers.callToken(
+                  <span className="mono-inline text-(color:--foreground)">
+                    {call.token ?? t.servers.unknownToken}
+                  </span>,
+                )}
+              </span>
             </span>
             <span className="mono-inline font-medium">{call.tool}</span>
             <span className="ml-auto tabular-nums">
@@ -326,6 +340,7 @@ function History({
   discoveryFailed: boolean;
   now: number;
 }) {
+  const t = useTexts();
   const lastSeq = server.last_error_seq;
   const reading = lastSeq > 0;
   const errors = useQuery({
@@ -335,7 +350,7 @@ function History({
   const list = reading ? (errors.data?.errors ?? []) : [];
   const loading = reading && errors.isPending;
   const failed = reading && errors.isError && errors.data === undefined;
-  const { shown, empty } = detailSections({
+  const { shown, empty } = detailSections(t, {
     server,
     discoveryFailed,
     errors: { count: list.length, loading, failed },
@@ -356,7 +371,7 @@ function History({
       case 'crash':
         return (
           server.last_crash !== undefined && (
-            <Section key={kind} title="Dernier crash">
+            <Section key={kind} title={t.servers.lastCrash}>
               <CrashDetails
                 server={server}
                 crash={server.last_crash}
@@ -377,9 +392,9 @@ function History({
   };
 
   return (
-    <section aria-label="Ce qui s’est passé" className="flex flex-col gap-4">
+    <section aria-label={t.servers.history} className="flex flex-col gap-4">
       {shown.map(section)}
-      {empty !== undefined && muted(`${empty}.`)}
+      {empty !== undefined && muted(t.servers.nothingLine(empty))}
     </section>
   );
 }
@@ -400,6 +415,7 @@ function EntrySection({
   server: StateServer;
   resource: Resource<ServerLabel>;
 }) {
+  const t = useTexts();
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(() => entryOpensOnLoad(server.state));
   const [lastState, setLastState] = useState(server.state);
@@ -421,7 +437,7 @@ function EntrySection({
           id={`${bodyId}-title`}
           className="text-base leading-tight font-semibold"
         >
-          Entrée de la Config
+          {t.servers.entry}
         </h2>
         <Button
           variant="outline"
@@ -438,7 +454,7 @@ function EntrySection({
               open && 'rotate-180',
             )}
           />
-          {open ? 'Replier l’entrée' : 'Modifier l’entrée'}
+          {open ? t.servers.fold : t.servers.edit}
         </Button>
       </div>
       <div
@@ -451,7 +467,7 @@ function EntrySection({
           <ResourceScope resource={resource}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <p className="text-sm text-(color:--muted-foreground)">
-                Retirer l’entrée de la Config, et des Profils qui la listent.
+                {t.servers.removeHint}
               </p>
               <Button
                 variant="outline"
@@ -459,7 +475,7 @@ function EntrySection({
                 className="ml-auto"
                 onClick={() => setRemoving(true)}
               >
-                Retirer
+                {t.servers.remove}
               </Button>
             </div>
           </ResourceScope>
@@ -499,6 +515,7 @@ export function ServerDetail({
   now: number;
   markSeen: (name: string, seq: number) => void;
 }) {
+  const t = useTexts();
   const lastSeq = server?.last_error_seq;
   const load = useInitialLoad(loading);
   const control = useServerControl(name, useServerAction(client));
@@ -525,7 +542,7 @@ export function ServerDetail({
       <div className="flex flex-col gap-3">
         <BackLink />
         <PageTitle title={name} className="font-mono break-all" />
-        {loaded && <p>Aucun serveur ne s’appelle {name}.</p>}
+        {loaded && <p>{t.servers.unknownServer(name)}</p>}
       </div>
     );
   }

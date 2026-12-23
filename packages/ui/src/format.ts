@@ -1,16 +1,20 @@
+import type { Texts } from './i18n/fr/index.ts';
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** « il y a 3 min », from a date and the current time. A date in the future reads as now. */
-export function ago(iso: string, now: number): string {
+/** « il y a 3 min » in the language of `t`, from a date and the current time. A date in the future reads as now. */
+export function ago(t: Texts, iso: string, now: number): string {
   const elapsed = Math.max(0, now - Date.parse(iso));
-  if (elapsed < 5 * SECOND) return "à l'instant";
-  if (elapsed < MINUTE) return `il y a ${Math.floor(elapsed / SECOND)} s`;
-  if (elapsed < HOUR) return `il y a ${Math.floor(elapsed / MINUTE)} min`;
-  if (elapsed < DAY) return `il y a ${Math.floor(elapsed / HOUR)} h`;
-  return `il y a ${Math.floor(elapsed / DAY)} j`;
+  if (elapsed < 5 * SECOND) return t.states.justNow;
+  if (elapsed < MINUTE) {
+    return t.states.secondsAgo(Math.floor(elapsed / SECOND));
+  }
+  if (elapsed < HOUR) return t.states.minutesAgo(Math.floor(elapsed / MINUTE));
+  if (elapsed < DAY) return t.states.hoursAgo(Math.floor(elapsed / HOUR));
+  return t.states.daysAgo(Math.floor(elapsed / DAY));
 }
 
 /** How long a call has run: « 850 ms », « 12 s », « 3 min 05 s ». */

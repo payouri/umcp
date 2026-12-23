@@ -4,7 +4,8 @@ import type { Problem, ServerState, StateServer } from '@umcp/contracts';
 import { INSTANT_CLOCK } from '../test/clock.ts';
 import { ActionsProvider } from './action.tsx';
 import { Badge } from './components/ui/badge.tsx';
-import { STATE_LABELS, STATE_VARIANTS } from './labels.ts';
+import { fr } from './i18n/fr/index.ts';
+import { STATE_VARIANTS } from './labels.ts';
 import { ServerRow, StateLabel, serverRowId } from './server-list.tsx';
 
 afterEach(cleanup);
@@ -92,7 +93,7 @@ test.each([
 const lightOf = (element: Element) =>
   [...element.classList].filter((name) => name.startsWith('[--c:'));
 
-test.each(Object.keys(STATE_LABELS) as ServerState[])(
+test.each(Object.keys(fr.states.server) as ServerState[])(
   'a %s server has the same light in a list row and in a badge',
   (state) => {
     render(
@@ -101,7 +102,7 @@ test.each(Object.keys(STATE_LABELS) as ServerState[])(
         <Badge variant={STATE_VARIANTS[state]}>badge</Badge>
       </>,
     );
-    const label = screen.getByText(STATE_LABELS[state]);
+    const label = screen.getByText(fr.states.server[state]);
     const badge = screen.getByText('badge');
     expect(lightOf(label)).toHaveLength(1);
     expect(lightOf(label)).toEqual(lightOf(badge));
@@ -109,7 +110,7 @@ test.each(Object.keys(STATE_LABELS) as ServerState[])(
   },
 );
 
-test('a crashed row says why in one line, in place of its last error', () => {
+test('a crashed row says why, whole on a narrow screen, in place of its last error', () => {
   const reason = 'le process s’est arrêté (code de sortie 1), il y a 2 min';
   renderRow('mongo', [], 'crashed', {
     last_error_at: new Date().toISOString(),
@@ -123,7 +124,7 @@ test('a crashed row says why in one line, in place of its last error', () => {
   });
   const line = screen.getByText(reason);
   expect(line.getAttribute('title')).toBe(reason);
-  expect(line.className).toContain('truncate');
+  expect(line.className).toContain('md:truncate');
   expect(screen.queryByText(/dernière erreur/)).toBeNull();
 });
 

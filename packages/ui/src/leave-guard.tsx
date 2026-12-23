@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useLocation } from 'wouter';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { leaveResource } from './resource-keys.ts';
 
 interface LeaveGuard {
@@ -46,6 +47,7 @@ const promptOnUnload = (event: BeforeUnloadEvent) => {
  * `beforeunload` covers closing and reloading the tab.
  */
 export function LeaveGuardProvider({ children }: { children: ReactNode }) {
+  const t = useTexts();
   const [, navigate] = useLocation();
   const [held, setHeld] = useState<readonly Held[]>([]);
   const [leave, setLeave] = useState<() => void>();
@@ -122,10 +124,10 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
       {leave !== undefined && description !== undefined && (
         <ConfirmDialog
           resourceKey={leaveResource}
-          title="Quitter sans enregistrer ?"
+          title={t.common.leave.title}
           description={description}
-          confirmLabel="Quitter la page"
-          failureText="Impossible de quitter la page."
+          confirmLabel={t.common.leave.confirm}
+          failureText={t.common.leave.failed}
           task={() => Promise.resolve()}
           onDone={leave}
           onClose={() => setLeave(undefined)}

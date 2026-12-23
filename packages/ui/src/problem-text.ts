@@ -1,256 +1,232 @@
 import type { Problem, ProblemCode } from '@umcp/contracts';
-import {
-  describeFault,
-  describeIssues,
-  NAME_FAULT,
-  VERSION_FAULT,
-} from './fault-text.ts';
+import { describeFault, describeIssues } from './fault-text.ts';
+import type { Texts } from './i18n/fr/index.ts';
 import { describeCause } from './runtime-error-text.ts';
 import { probeFailureIn, reasonText } from './server-detail-model.ts';
 
 /** Who carries a Problem, as the operator reads it. */
-export function carrierLabel({ carrier }: Problem): string {
+export function carrierLabel(t: Texts, { carrier }: Problem): string {
+  const texts = t.problems.carrier;
   switch (carrier.kind) {
     case 'config':
-      return 'Config';
+      return texts.config;
     case 'gateway':
-      return 'Gateway';
+      return texts.gateway;
     case 'entry':
-      return carrier.name ?? 'Entrée';
+      return carrier.name ?? texts.entry;
     case 'profile':
-      return `Profil ${carrier.name ?? ''}`.trim();
+      return texts.profile(carrier.name ?? '');
     case 'secret':
-      return `Secret ${carrier.name ?? ''}`.trim();
+      return texts.secret(carrier.name ?? '');
   }
 }
 
-/** Also shown on the card of the Secret, which is why it is shared. */
-export const SECRET_TOO_SHORT_TEXT =
-  'ce Secret est très court : il est masqué, mais une valeur courte peut apparaître par hasard dans un journal, le masquage n’est donc pas fiable';
-
-/** The codes whose French text does not depend on the message. */
-const FIXED_TEXT: Partial<Record<ProblemCode, string>> = {
-  launched_with_wrapper:
-    'la commande est lancée telle quelle, avec son wrapper, car ses options ne sont pas reconnues',
-  memory_max_ignored: 'memoryMax est ignoré en mode groupe de processus',
-  gateway_memory_max_ignored:
-    'gatewayMemoryMax est ignoré en mode groupe de processus',
-  secret_too_short: SECRET_TOO_SHORT_TEXT,
-};
-
-/** The codes whose message quotes the Config or the server: a French lead, then the quote. */
-const LEAD: Partial<Record<ProblemCode, string>> = {
-  config_unreadable: 'fichier de Config illisible',
-  entry_invalid: 'entrée invalide',
-  entry_failed: 'le serveur est en échec',
-  setting_discarded: 'réglage écarté',
-  profile_discarded: 'Profil écarté',
-  default_versions_discarded: 'ligne de defaultVersions écartée',
-  default_profile_discarded: 'defaultProfile écarté',
+/** The codes whose text does not depend on the message. */
+const FIXED_TEXT: Partial<
+  Record<
+    ProblemCode,
+    | 'launchedWithWrapper'
+    | 'memoryMaxIgnored'
+    | 'gatewayMemoryMaxIgnored'
+    | 'secretTooShort'
+  >
+> = {
+  launched_with_wrapper: 'launchedWithWrapper',
+  memory_max_ignored: 'memoryMaxIgnored',
+  gateway_memory_max_ignored: 'gatewayMemoryMaxIgnored',
+  secret_too_short: 'secretTooShort',
 };
 
 /** The causes the Gateway names itself: any other is quoted as it is. */
-function collectorCause(cause: string): string {
-  if (cause === 'connection refused') return 'connexion refusée';
-  if (cause === 'timeout') return 'délai dépassé';
-  return cause.replace(/^HTTP (\d+)$/, 'code HTTP $1');
+function collectorCause(t: Texts, cause: string): string {
+  const texts = t.problems.collectorCause;
+  if (cause === 'connection refused') return texts.refused;
+  if (cause === 'timeout') return texts.timeout;
+  const status = /^HTTP (\d+)$/.exec(cause)?.[1];
+  return status === undefined ? cause : texts.http(status);
 }
 
 /**
  * The Gateway writes `message` in English and sends no structured field, so
  * the names a text needs are read back from the message it builds.
  */
-const DETAILED: Partial<
-  Record<ProblemCode, ReadonlyArray<[RegExp, (match: string[]) => string]>>
-> = {
+type Detail = readonly [RegExp, (t: Texts, match: string[]) => string];
+
+const DETAILED: Partial<Record<ProblemCode, readonly Detail[]>> = {
   collector_unreachable: [
     [
       /^the collector at (.*) is unreachable: ([\s\S]*)$/,
-      ([, endpoint = '', cause = '']) =>
-        `Collecteur injoignable à ${endpoint} : ${collectorCause(cause)}`,
+      (t, [, endpoint = '', cause = '']) =>
+        t.problems.collectorUnreachable(endpoint, collectorCause(t, cause)),
     ],
   ],
   payloads_logged: [
-    [
-      / and sent to the collector,/,
-      () =>
-        'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads) et envoyés au Collecteur, masqués et coupés à 4 Kio',
-    ],
-    [
-      /./,
-      () =>
-        'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads), masqués et coupés à 4 Kio',
-    ],
+    [/ and sent to the collector,/, (t) => t.problems.payloadsExported],
+    [/./, (t) => t.problems.payloadsLogged],
   ],
   docker_memory_replaced: [
     [
       /^(.*) is ignored: memoryMax (.*) is passed/,
-      ([, written = '', max = '']) =>
-        `${written} est ignoré : memoryMax ${max} est passé à docker en -m à la place`,
+      (t, [, written = '', max = '']) =>
+        t.problems.dockerMemoryReplaced(written, max),
     ],
     [
       /^(.*) and (.*) are ignored: memoryMax (.*) is passed/,
-      ([, first = '', second = '', max = '']) =>
-        `${first} et ${second} sont ignorés : memoryMax ${max} est passé à docker en -m à la place`,
+      (t, [, first = '', second = '', max = '']) =>
+        t.problems.dockerMemoriesReplaced(first, second, max),
     ],
   ],
   docker_name_replaced: [
     [
       /^--name (.*) is replaced by (.*), so that stopping/,
-      ([, written = '', name = '']) =>
-        `--name ${written} est remplacé par ${name}, pour que l’arrêt et le nettoyage retrouvent le conteneur`,
+      (t, [, written = '', name = '']) =>
+        t.problems.dockerNameReplaced(written, name),
     ],
   ],
   config_missing: [
     [
       /^the Secret or variable (.*) is absent or empty/,
-      ([, names = '']) =>
-        `${names.includes(',') ? 'les Secrets ou variables' : 'le Secret ou la variable'} ${names} ${names.includes(',') ? 'sont absents ou vides' : 'est absent ou vide'} : le serveur n’est pas lancé`,
+      (t, [, names = '']) =>
+        t.problems.configMissing(names, names.includes(',')),
     ],
   ],
   discovery_failed: [
     [
       /^Discovery failed, no tool exposed: ([\s\S]*)$/,
-      ([, cause = '']) => {
-        const twice = probeFailureIn(cause);
-        return `découverte en échec, aucun tool exposé : ${twice === undefined ? describeCause(cause) : reasonText(twice)}`;
+      (t, [, cause = '']) => {
+        const twice = probeFailureIn(t, cause);
+        return t.problems.discoveryFailed(
+          twice === undefined ? describeCause(t, cause) : reasonText(twice),
+        );
       },
     ],
-    [/^the server exposes no tool$/, () => 'le serveur n’expose aucun tool'],
+    [/^the server exposes no tool$/, (t) => t.problems.noTool],
   ],
   unknown_key: [
     [
       /^unknown key (.*), ignored$/,
-      ([, key = '']) => `clé inconnue ${key}, ignorée`,
+      (t, [, key = '']) => t.problems.unknownKey(key),
     ],
   ],
   default_profile_unknown: [
     [
       /^defaultProfile\.name (.*) is not a Profile/,
-      ([, name = '']) =>
-        `defaultProfile.name ${name} n’est pas un Profil : /mcp expose tous les serveurs`,
+      (t, [, name = '']) => t.problems.defaultProfileUnknown(name),
     ],
   ],
   profile_unknown_entry: [
     [
       /^the Profile cites (.*), which is not an entry/,
-      ([, names = '']) =>
-        `le Profil cite ${names}, qui n’est pas une entrée : il est servi avec les serveurs trouvés`,
+      (t, [, names = '']) => t.problems.profileUnknownEntry(names),
     ],
   ],
   profile_unknown_tool: [
     [
       /^the Profile hides (.*), which no Snapshot knows/,
-      ([, names = '']) =>
-        `le Profil masque ${names}, qu’aucun Instantané ne connaît comme tool : le masque s’applique si le tool apparaît`,
+      (t, [, names = '']) => t.problems.profileUnknownTool(names),
     ],
   ],
   profile_unknown_selected_tool: [
     [
       /^the Profile selects (.*), which no Snapshot knows/,
-      ([, names = '']) =>
-        `le Profil sélectionne ${names}, qu’aucun Instantané ne connaît comme tool : la Sélection s’applique si le tool apparaît`,
+      (t, [, names = '']) => t.problems.profileUnknownSelectedTool(names),
     ],
   ],
   profile_hide_and_only: [
     [
       /^the Profile hides and selects on (.*): the Selection applies/,
-      ([, names = '']) =>
-        `le Profil masque et sélectionne sur ${names} : la Sélection s’applique, le masque de ce serveur est ignoré`,
+      (t, [, names = '']) => t.problems.profileHideAndOnly(names),
     ],
   ],
   instructions_truncated: [
     [
       /^the instructions pass (\d+) characters/,
-      ([, limit = '']) =>
-        `les instructions dépassent ${limit} caractères : les derniers serveurs sont coupés`,
+      (t, [, limit = '']) => t.problems.instructionsTruncated(limit),
     ],
     [
       /^the instructions of the Profile pass (\d+) characters/,
-      ([, limit = '']) =>
-        `les instructions du Profil dépassent ${limit} caractères : elles sont coupées`,
+      (t, [, limit = '']) => t.problems.profileInstructionsTruncated(limit),
     ],
   ],
   otel_secret_unusable: [
     [
       /^the Secret (.*) of settings\.otel\.headers is absent or empty/,
-      ([, names = '']) =>
-        `${names.includes(',') ? 'les Secrets' : 'le Secret'} ${names}, ${names.includes(',') ? 'cités par des en-têtes' : 'cité par un en-tête'} du Collecteur, ${names.includes(',') ? 'sont absents ou vides' : 'est absent ou vide'} : rien n’est envoyé au Collecteur`,
+      (t, [, names = '']) =>
+        t.problems.otelSecretMissing(names, names.includes(',')),
     ],
     [
       /^the Secret (.*) of settings\.otel\.headers holds/,
-      ([, names = '']) =>
-        `${names.includes(',') ? 'les Secrets' : 'le Secret'} ${names} ${names.includes(',') ? 'contiennent' : 'contient'} un saut de ligne ou un caractère hors Latin-1, qu’un en-tête n’accepte pas : rien n’est envoyé au Collecteur`,
+      (t, [, names = '']) =>
+        t.problems.otelSecretUnusable(names, names.includes(',')),
     ],
   ],
   secret_plaintext: [
     [
       /^settings\.otel\.headers\.(\S+) looks like a secret/,
-      ([, header = '']) =>
-        `l’en-tête ${header} du Collecteur ressemble à un secret écrit en clair : créez un Secret, puis citez-le par \${secret:<nom>} dans la Config`,
+      (t, [, header = '']) => t.problems.otelHeaderPlaintext(header),
     ],
     [
       /^(.*?) looks? like a secret/,
-      ([, names = '']) =>
-        `${names} ${names.includes(',') ? 'ressemblent' : 'ressemble'} à un secret écrit en clair : à déplacer dans le Coffre`,
+      (t, [, names = '']) =>
+        t.problems.secretPlaintext(names, names.includes(',')),
     ],
   ],
   gateway_memory_limit_failed: [
     [
       /^.*could not be written, so the ceiling stays at (\S+): ([\s\S]*)$/,
-      ([, kept = '', cause = '']) =>
-        `le memory.max du Gateway n’a pas pu être écrit, le plafond reste à ${kept} : ${cause}`,
+      (t, [, kept = '', cause = '']) =>
+        t.problems.gatewayMemoryUnwritten(kept, cause),
     ],
     [
       /^.*could not be written, so a leak is not capped: ([\s\S]*)$/,
-      ([, cause = '']) =>
-        `le memory.max du Gateway n’a pas pu être écrit, une fuite n’est donc pas plafonnée : ${cause}`,
+      (t, [, cause = '']) => t.problems.gatewayMemoryUncapped(cause),
     ],
   ],
   gateway_memory_max_too_low: [
     [
       /^settings\.gatewayMemoryMax (\S+) is under the (\S+) the Gateway uses: the ceiling stays at (\S+)$/,
-      ([, asked = '', used = '', kept = '']) =>
-        `gatewayMemoryMax ${asked} est sous les ${used} que le Gateway utilise : le plafond reste à ${kept}`,
+      (t, [, asked = '', used = '', kept = '']) =>
+        t.problems.gatewayMemoryTooLow(asked, used, kept),
     ],
     [
       /^settings\.gatewayMemoryMax (\S+) is under the (\S+) the Gateway uses/,
-      ([, asked = '', used = '']) =>
-        `gatewayMemoryMax ${asked} est sous les ${used} que le Gateway utilise : aucun plafond n’est écrit`,
+      (t, [, asked = '', used = '']) =>
+        t.problems.gatewayMemoryTooLowNoCeiling(asked, used),
     ],
   ],
   secret_in_command_line: [
     [
       /^(.*?) holds? a Secret/,
-      ([, names = '']) =>
-        `${names} : un Secret est développé dans la commande ou les arguments, sa valeur apparaît dans ps et /proc/<pid>/cmdline`,
+      (t, [, names = '']) => t.problems.secretInCommandLine(names),
     ],
   ],
   name_collision: [
     [
       /^the exposed name (.*) is already taken/,
-      ([, name = '']) =>
-        `le nom exposé ${name} est déjà pris : le tool n’est pas exposé`,
+      (t, [, name = '']) => t.problems.nameCollision(name),
     ],
   ],
   name_too_long: [
     [
       /^the exposed name (.*) has (\d+) characters, over the limit of (\d+)/,
-      ([, name = '', length = '', limit = '']) =>
-        `le nom exposé ${name} fait ${length} caractères, au-delà de la limite de ${limit}`,
+      (t, [, name = '', length = '', limit = '']) =>
+        t.problems.nameTooLong(name, length, limit),
     ],
   ],
 };
 
-const issues = (reasons: string) => describeIssues(reasons).join(' ');
+const issues = (t: Texts, reasons: string) =>
+  describeIssues(t, reasons).join(' ');
 
-/** The messages of the codes above that hold English, turned into French. */
-const QUOTED: Partial<Record<ProblemCode, (message: string) => string>> = {
+/** The quotes that follow a lead, put in words where the Gateway wrote English. */
+const QUOTED: Partial<
+  Record<ProblemCode, (t: Texts, message: string) => string>
+> = {
   entry_invalid: issues,
   entry_failed: describeCause,
-  setting_discarded: (message) => {
+  setting_discarded: (t, message) => {
     if (message === 'settings must be an object: the defaults apply') {
-      return 'settings doit être un objet : les valeurs par défaut s’appliquent.';
+      return t.problems.settingsNotObject;
     }
     const [, field, reasons] =
       /^settings\.([^:]+): ([\s\S]*); the default applies$/.exec(message) ?? [];
@@ -258,65 +234,70 @@ const QUOTED: Partial<Record<ProblemCode, (message: string) => string>> = {
     // `otel` is an object: its reasons each start with their own field.
     const faults =
       field === 'otel'
-        ? issues(reasons)
+        ? issues(t, reasons)
         : reasons
             .split('; ')
-            .map((reason) => describeFault(field, reason))
+            .map((reason) => describeFault(t, field, reason))
             .join(' ');
-    return `settings.${field} : ${faults} La valeur par défaut s’applique.`;
+    return t.problems.settingDiscarded(field, faults);
   },
-  profile_discarded: (message) => {
+  profile_discarded: (t, message) => {
     if (message === 'profiles must be an object: no Profile applies') {
-      return 'profiles doit être un objet : aucun Profil ne s’applique.';
+      return t.problems.profilesNotObject;
     }
-    if (message.startsWith('the Profile name must match ')) return NAME_FAULT;
+    if (message.startsWith('the Profile name must match ')) {
+      return t.faults.name;
+    }
     if (message.startsWith('a Profile must be a list')) {
-      return 'Un Profil est une liste de noms d’entrées, ou un objet avec servers, hide et instructions.';
+      return t.problems.profileShape;
     }
     return message;
   },
-  default_versions_discarded: (message) => {
+  default_versions_discarded: (t, message) => {
     if (message === 'defaultVersions must be an object: no line applies') {
-      return 'defaultVersions doit être un objet : aucune ligne ne s’applique.';
+      return t.problems.defaultVersionsNotObject;
     }
     const registry =
       /^defaultVersions\.(\S+) must be an object; the registry is dropped$/.exec(
         message,
       )?.[1];
-    if (registry !== undefined) {
-      return `defaultVersions.${registry} doit être un objet : tout le registre est écarté.`;
-    }
+    if (registry !== undefined) return t.problems.registryDropped(registry);
     const line =
       /^(defaultVersions\.[\s\S]+) must be an exact version; the line is dropped$/.exec(
         message,
       )?.[1];
-    return line === undefined ? message : `${line} : ${VERSION_FAULT}`;
+    return line === undefined ? message : t.faults.at(line, t.faults.version);
   },
-  default_profile_discarded: (message) => {
+  default_profile_discarded: (t, message) => {
     const reasons = /^defaultProfile: ([\s\S]*); treated as absent$/.exec(
       message,
     )?.[1];
-    return reasons === undefined ? message : issues(reasons);
+    return reasons === undefined ? message : issues(t, reasons);
   },
 };
 
-/** Every Problem reads in French, with the names and the quote the Gateway gave. */
-export function problemText({ code, message, line, column }: Problem): string {
+/** Every Problem reads in words, with the names and the quote the Gateway gave. */
+export function problemText(
+  t: Texts,
+  { code, message, line, column }: Problem,
+): string {
   const fixed = FIXED_TEXT[code];
-  if (fixed !== undefined) return fixed;
+  if (fixed !== undefined) return t.problems[fixed];
   for (const [pattern, text] of DETAILED[code] ?? []) {
     const match = pattern.exec(message);
-    if (match !== null) return text([...match]);
+    if (match !== null) return text(t, [...match]);
   }
-  const lead = LEAD[code];
+  // The codes whose message quotes the Config or the server.
+  const leads: Partial<Record<ProblemCode, string>> = t.problems.lead;
+  const lead = leads[code];
   if (lead === undefined) return message;
   // The two attempts say it all: the count of crashes around them is left out.
-  const twice = code === 'entry_failed' ? probeFailureIn(message) : undefined;
-  if (twice !== undefined) return `${lead} : ${reasonText(twice)}`;
-  const place =
+  const twice =
+    code === 'entry_failed' ? probeFailureIn(t, message) : undefined;
+  if (twice !== undefined) return t.problems.quoted(lead, reasonText(twice));
+  const placed =
     line !== undefined && column !== undefined
-      ? ` (ligne ${line}, colonne ${column})`
-      : '';
-  const quoted = QUOTED[code]?.(message) ?? message;
-  return `${lead}${place} : ${quoted}`;
+      ? t.problems.place(lead, line, column)
+      : lead;
+  return t.problems.quoted(placed, QUOTED[code]?.(t, message) ?? message);
 }

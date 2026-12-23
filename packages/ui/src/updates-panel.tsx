@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { ResourceScope, useResource } from './action.tsx';
 import { DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { updateResource, updatesCheckResource } from './resource-keys.ts';
 import {
-  CONFIG_NOT_RELOADED_TEXT,
   ConfigNotReloaded,
   useAcceptVersion,
   useCheckVersions,
@@ -30,6 +30,7 @@ function UpdateRow({
   update: Update;
   accept: (update: Update) => Promise<void>;
 }) {
+  const t = useTexts();
   const resource = useResource(updateResource(updateId(update)), {
     blockedBy: BLOCKED_BY_CHECK,
   });
@@ -50,9 +51,12 @@ function UpdateRow({
         <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="truncate mono-inline font-medium">{update.package}</h3>
           <p className="text-sm text-(color:--muted-foreground)">
-            Suivie par {update.entries.join(', ')}
-            {update.publishedAt !== undefined &&
-              `, publiée le ${publishedOn(update.publishedAt)}`}
+            {update.publishedAt === undefined
+              ? t.servers.updates.followedBy(update.entries.join(', '))
+              : t.servers.updates.followedByPublished(
+                  update.entries.join(', '),
+                  publishedOn(update.publishedAt),
+                )}
           </p>
         </div>
         <ResourceScope resource={resource}>
@@ -60,21 +64,21 @@ function UpdateRow({
             variant="outline"
             size="sm"
             working={resource.working('accept')}
-            aria-label={`Mettre à jour ${update.package} ${change}`}
+            aria-label={t.servers.updates.updateNamed(update.package, change)}
             onClick={onAccept}
           >
-            mettre à jour {change}
+            {t.servers.updates.update(change)}
           </Button>
         </ResourceScope>
       </div>
       {failed !== undefined && (
         <DismissibleAlert
-          label={`Fermer l'erreur de ${update.package}`}
+          label={t.servers.dismiss(update.package)}
           onDismiss={() => setFailed(undefined)}
         >
           {failed.error instanceof ConfigNotReloaded
-            ? CONFIG_NOT_RELOADED_TEXT
-            : `Impossible de mettre à jour ${update.package}.`}
+            ? t.common.configNotReloaded
+            : t.servers.updates.failed(update.package)}
         </DismissibleAlert>
       )}
     </li>
@@ -89,6 +93,7 @@ export function UpdatesPanel({
   client: Client;
   updates: readonly Update[];
 }) {
+  const t = useTexts();
   const check = useCheckVersions(client);
   const accept = useAcceptVersion(client);
   const checking = useResource(updatesCheckResource);
@@ -105,7 +110,7 @@ export function UpdatesPanel({
     <section aria-labelledby="updates-title" className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
         <h2 id="updates-title" className="text-xl font-semibold">
-          Mises à jour des paquets
+          {t.servers.updates.title}
         </h2>
         <ResourceScope resource={checking}>
           <Button
@@ -116,26 +121,24 @@ export function UpdatesPanel({
             working={checking.pending}
             onClick={onCheck}
           >
-            Vérifier les mises à jour
+            {t.servers.updates.check}
           </Button>
         </ResourceScope>
       </div>
       <p className="text-sm text-(color:--muted-foreground)">
-        La Version par défaut d'un paquet est celle que lancent toutes les
-        entrées qui le citent sans version. L'accepter ici la change pour
-        toutes.
+        {t.servers.updates.hint}
       </p>
       {checkFailed && (
         <DismissibleAlert
-          label="Fermer l'erreur de vérification"
+          label={t.servers.updates.dismissCheck}
           onDismiss={() => setCheckFailed(false)}
         >
-          Impossible de vérifier les mises à jour.
+          {t.servers.updates.checkFailed}
         </DismissibleAlert>
       )}
       {updates.length === 0 && (
         <p className="text-sm text-(color:--muted-foreground)">
-          Aucune mise à jour proposée.
+          {t.servers.updates.none}
         </p>
       )}
       <ul className="flex flex-col gap-3">

@@ -65,7 +65,7 @@ export const replaceEntry = (
 export type Refusal =
   | { kind: 'changed' }
   | { kind: 'invalid'; faults: Fault[] }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; cause: 'conflict' | 'writeFailed' };
 
 /** What a refused write means to the editor: 412 reloads, 422 lists faults. */
 export function refusalOf(error: unknown): Refusal {
@@ -75,12 +75,8 @@ export function refusalOf(error: unknown): Refusal {
       return { kind: 'invalid', faults: faultsOfBody(error.body) };
     }
     if (error.status === 409) {
-      return {
-        kind: 'failed',
-        message:
-          'Une entrée porte déjà ce nom, ou le fichier de Config est en erreur.',
-      };
+      return { kind: 'failed', cause: 'conflict' };
     }
   }
-  return { kind: 'failed', message: "Le Gateway n'a pas pu écrire l'entrée." };
+  return { kind: 'failed', cause: 'writeFailed' };
 }

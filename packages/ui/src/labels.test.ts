@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { planEntry } from '@umcp/contracts';
-import { LEVEL_LABELS } from './labels.ts';
+import { fr } from './i18n/fr/index.ts';
+import './labels.ts';
 
 test('the reasons of a refused entry are in French', () => {
   const { faults } = planEntry(
@@ -15,6 +16,6 @@ test('the reasons of a refused entry are in French', () => {
 });
 
 test('every level of a Runtime error has a French term', () => {
-  expect(LEVEL_LABELS.critical).toBe('critique');
-  expect(LEVEL_LABELS.error).toBe('erreur');
+  expect(fr.states.level.critical).toBe('critique');
+  expect(fr.states.level.error).toBe('erreur');
 });

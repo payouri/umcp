@@ -1,13 +1,14 @@
 import { ApiError, type Client } from '@umcp/contracts';
 import { useState } from 'react';
 import { useResource } from './action.tsx';
+import { fr } from './i18n/fr/index.ts';
 import { type ProfileAction, useProfileAction } from './profiles-state.ts';
 import { type ProfileLabel, profilesResource } from './resource-keys.ts';
-import { CONFIG_NOT_RELOADED_TEXT, ConfigNotReloaded } from './state-query.ts';
+import { ConfigNotReloaded } from './state-query.ts';
 
 /** What the operator reads after a refused write: a stale list, or a plain failure. */
 export function failureText(error: unknown): string {
-  if (error instanceof ConfigNotReloaded) return CONFIG_NOT_RELOADED_TEXT;
+  if (error instanceof ConfigNotReloaded) return fr.common.configNotReloaded;
   if (error instanceof ApiError && error.status === 412) {
     return 'Le Profil a changé entre-temps : la liste est relue.';
   }
