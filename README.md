@@ -36,9 +36,9 @@ dist/umcp install
 bun run dev
 ```
 
-`tools/dev.ts` compile `dist/umcp` et le lance sur le port 7338, avec ses dossiers XDG dans `.dev/` (ignoré par git). Le port 7337 reste donc libre pour un Gateway installé. `--port <n>` en choisit un autre.
+`tools/dev.ts` compile `.dev/umcp` (sans toucher à `dist/umcp`, celui que copie `dist/umcp install`) et le lance sur le port 7338, avec ses dossiers XDG dans `.dev/` (ignoré par git). Le port 7337 reste donc libre pour un Gateway installé. `--port <n>` en choisit un autre.
 
-Au premier lancement, il pose une Config vide et un Jeton de dev, rangé dans `.dev/token`. Le terminal affiche l'adresse de l'UI et le Jeton à coller dans l'UI au premier chargement. Ensuite, chaque modification d'une source de `packages/*/src` (hors tests) reconstruit le binaire et le relance. Si le build échoue, le Gateway reste arrêté jusqu'à la modification suivante. Pour repartir de zéro, supprimez `.dev/`.
+Au premier lancement, il pose une Config vide et un Jeton de dev, rangé dans `.dev/token`. Le terminal affiche l'adresse de l'UI et le Jeton à coller dans l'UI au premier chargement. Ensuite, chaque modification d'une source de `packages/*/src` (hors tests), de `packages/ui/index.html` ou de `packages/ui/styles.css` reconstruit le binaire et le relance. Si le build échoue, le Gateway reste arrêté jusqu'à la modification suivante. Pour repartir de zéro, supprimez `.dev/`.
 
 ```sh
 curl -s -H "Authorization: Bearer $(cat .dev/token)" http://127.0.0.1:7338/health
@@ -47,6 +47,20 @@ curl -s -H "Authorization: Bearer $(cat .dev/token)" http://127.0.0.1:7338/healt
 Toutes les routes, `/health` compris, demandent un Jeton en `Authorization: Bearer`. L'UI le garde dans le `localStorage` du navigateur. La Config de dev est `.dev/universal-mcp/config.jsonc`, rechargée à chaud. [examples/config.jsonc](examples/config.jsonc) montre une Config complète.
 
 En dev, les Serveurs agrégés tournent dans un groupe de process et pas dans une sous-cgroup : `/health` affiche `"isolation": "process-group"`. C'est le repli prévu hors systemd (spec, section 9.1).
+
+### Essayer des variantes avec le mode live d'impeccable
+
+Testé avec impeccable 0.1.27. Avec `bun run dev` lancé, demandez `/impeccable live` à Claude Code depuis `packages/ui`, puis rechargez la page : on choisit un élément, on compare les variantes et on en accepte une, que l'agent écrit dans le `.tsx`.
+
+`live` modifie `packages/ui/index.html` (sa CSP et un script). Le build de dev ouvre alors un peu plus la CSP (`style-src 'self' 'unsafe-inline'`, images `data:`) et recharge la page à chaque nouveau bundle, ce qui ferme un dialogue ouvert.
+
+Pour l'arrêter, depuis `packages/ui`, avec le lanceur `scripts/impeccable` du dossier du skill :
+
+```sh
+impeccable live-server stop
+```
+
+Cette commande remet `index.html` à l'identique. Tant que `live` y est injecté, `bun run build` échoue, et il ne faut pas commiter le fichier.
 
 ## Lancer depuis les sources, sans build
 

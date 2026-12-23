@@ -58,7 +58,7 @@ Deux limites de `--changed` :
 
 Les couches de test complètes sont `bun run test:unit`, `bun run test:integration` et `bun run test:e2e`. L'e2e reconstruit le binaire avant de tourner.
 
-Pour voir le Gateway tourner : `bun run dev` (port 7338, `--port <n>` pour un autre). Il compile `dist/umcp`, le lance avec ses dossiers XDG dans `.dev/`, et le reconstruit puis le relance quand une source de `packages/*/src` change. Le premier lancement pose une Config vide et un Jeton de dev dans `.dev/token` ; supprimer `.dev/` pour repartir de zéro. Le port 7337 reste libre pour un Gateway installé.
+Pour voir le Gateway tourner : `bun run dev` (port 7338, `--port <n>` pour un autre). Il compile `.dev/umcp` (`dist/umcp` ne bouge pas), le lance avec ses dossiers XDG dans `.dev/`, et le reconstruit puis le relance quand une source de `packages/*/src`, `packages/ui/index.html` ou `packages/ui/styles.css` change. Le premier lancement pose une Config vide et un Jeton de dev dans `.dev/token` ; supprimer `.dev/` pour repartir de zéro. Le port 7337 reste libre pour un Gateway installé.
 
 ## Pièges
 

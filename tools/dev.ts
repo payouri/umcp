@@ -11,7 +11,7 @@ export const DEFAULT_DEV_PORT = 7338;
 const root = resolve(import.meta.dir, '..');
 const devDir = join(root, '.dev');
 const tokenFile = join(devDir, 'token');
-const binary = join(root, 'dist', 'umcp');
+const binary = join(devDir, 'umcp');
 
 export function parseDevPort(args: string[]): number {
   const { values } = parseArgs({
@@ -32,7 +32,7 @@ const UI_FILES = ['ui/index.html', 'ui/styles.css'].map((file) =>
   file.replaceAll('/', sep),
 );
 
-/** Whether a path under packages/ is a source compiled into dist/umcp. */
+/** Whether a path under packages/ is a source compiled into the binary. */
 export function needsRebuild(path: string): boolean {
   if (UI_FILES.includes(path)) return true;
   const parts = path.split(sep);
@@ -91,7 +91,7 @@ async function stopServer(server: Server | undefined): Promise<void> {
 }
 
 function build(): Promise<boolean> {
-  const child = spawn(process.execPath, ['run', 'build'], {
+  const child = spawn(process.execPath, ['run', 'build', '--dev'], {
     cwd: root,
     stdio: 'inherit',
   });

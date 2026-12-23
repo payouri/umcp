@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import tailwind from 'bun-plugin-tailwind';
 import { hostTarget, selectTargets } from './build-host.ts';
+import { assertNoLiveMode, devIndex } from './live-mode.ts';
 import {
   assertTailwindVersion,
   installedTailwindVersions,
@@ -61,6 +62,23 @@ const withoutStyleTag = ({
   },
 });
 
+const index = resolve(root, 'packages/ui/index.html');
+
+// `bun run dev` builds with --dev: the only build that serves live mode, into a
+// binary of its own, so that `dist/umcp install` never copies it.
+const dev = process.argv.includes('--dev');
+if (!dev) assertNoLiveMode(await readFile(index, 'utf8'));
+
+const devPage: typeof tailwind = {
+  name: 'dev-page',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]ui[\\/]index\.html$/ }, async ({ path }) => ({
+      contents: devIndex(await readFile(path, 'utf8')),
+      loader: 'html',
+    }));
+  },
+};
+
 // `bun build --compile` on the CLI ignores the `[serve.static]` plugins of
 // bunfig.toml, so the Tailwind plugin only runs through the JS API.
 // The binary of the machine that builds is `dist/umcp`: the e2e and the
@@ -71,12 +89,9 @@ type Target = (typeof targets)[number];
 const defaultTargets: readonly Target[] = ['linux-x64', 'darwin-arm64'];
 const host: Target = hostTarget(process.platform, process.arch, targets);
 
-for (const target of selectTargets(
-  process.argv.slice(2),
-  host,
-  defaultTargets,
-  targets,
-)) {
+for (const target of dev
+  ? [host]
+  : selectTargets(process.argv.slice(2), host, defaultTargets, targets)) {
   const result = await build(target);
   if (!result.success) {
     for (const log of result.logs) {
@@ -89,20 +104,26 @@ for (const target of selectTargets(
   }
 }
 
+function outfile(target: Target): string {
+  if (dev) return '.dev/umcp';
+  return target === host ? 'dist/umcp' : `dist/umcp-${target}`;
+}
+
 function build(target: Target) {
   // oxlint-disable-next-line no-restricted-globals -- Tailwind's plugin only applies through Bun.build
   return Bun.build({
     entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
-    plugins: [tailwind, ...STYLE_TAGS.map(withoutStyleTag)],
+    plugins: [
+      ...(dev ? [devPage] : []),
+      tailwind,
+      ...STYLE_TAGS.map(withoutStyleTag),
+    ],
     // Without these the UI bundle ships React's development build.
     minify: true,
     define: { 'process.env.NODE_ENV': '"production"' },
     compile: {
       target: `bun-${target}`,
-      outfile: resolve(
-        root,
-        target === host ? 'dist/umcp' : `dist/umcp-${target}`,
-      ),
+      outfile: resolve(root, outfile(target)),
     },
   });
 }

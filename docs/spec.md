@@ -1140,6 +1140,7 @@ Préchauffer et Arrêter tout n'ont pas de bouton.
 - **Le même bearer que les Sessions**, gardé dans `localStorage`. Page de connexion : on colle un Jeton, que vérifie `GET /api/whoami`. Le client de `contracts` l'envoie ensuite en `Authorization: Bearer`. Un 401 ramène à la page de connexion. La déconnexion vide le `localStorage`.
 - **Pas de cookie** : sur `127.0.0.1`, les cookies ne sont pas isolés par port, et fuiraient vers un serveur de dev local. `localStorage` est isolé par origine, port compris.
 - **CSP stricte** (`default-src 'self'`), aucun script tiers. Les balises `<style>` que sonner et Radix ajoutent sont retirées au build (`tools/build.ts`), qui échoue s'il ne trouve plus le code à retirer.
+- **Exception de dev** : quand le mode live d'impeccable est injecté dans `index.html`, le build de `bun run dev` (`tools/build.ts --dev`, qui écrit `.dev/umcp`) sert la CSP ouverte par `live`, plus `style-src 'self' 'unsafe-inline'` et `img-src data:`, avec un script qui recharge la page quand le bundle change. Sans `live`, la CSP de dev est la même qu'en prod. Le build de prod échoue si `index.html` porte le script ou la CSP de `live` (`tools/live-mode.ts`).
 - **Premier accès** avec `$UMCP_TOKEN` (le Jeton `claude-code`). La doc conseille de créer ensuite un Jeton `navigateur`.
 
 ### 11.6 Front
