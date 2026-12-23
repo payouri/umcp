@@ -17,7 +17,7 @@ export function SkipLink() {
     <a
       href={`#${MAIN_ID}`}
       onClick={skip}
-      className="focus-ring sr-only rounded-(--radius) border border-(color:--border) bg-(color:--card) text-sm font-medium outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-20 focus:px-4 focus:py-2"
+      className="focus-ring sr-only rounded-(--radius) border border-(color:--border) bg-(color:--card) text-sm font-medium outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2"
     >
       {t.nav.skip}
     </a>

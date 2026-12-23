@@ -113,7 +113,22 @@ export const profiles = {
   members: 'Serveurs du Profil',
   noServer: 'Aucun serveur dans la Config.',
   absent: 'absent de la Config',
-  tools: 'Tools du Profil',
+  memberBox: (server: string) => `${server} dans le Profil`,
+  pickServer: 'Cochez un serveur pour choisir ses tools.',
+  notMember: (server: ReactNode) => <>{server} n'est pas dans ce Profil</>,
+  notMemberTools: (count: number) =>
+    plural('fr', count, {
+      one: `Une Session sur ce Profil ne voit pas son tool.`,
+      other: `Une Session sur ce Profil ne voit aucun de ses ${count} tools.`,
+    }),
+  absentMember: (server: ReactNode) => <>{server} n'est pas dans la Config</>,
+  absentMemberHelp:
+    'Une Session sur ce Profil ne reçoit aucun tool de ce serveur. Décochez-le pour le retirer du Profil.',
+  addServer: (server: string) => `Ajouter ${server} au Profil`,
+  instructionsEntry: 'Instructions',
+  instructionsAssembled: 'Assemblées des serveurs',
+  instructionsWritten: 'Écrites à la main',
+  instructionsTooLong: 'Trop longues',
   instructions: 'Instructions du Profil',
   instructionsPlaceholder:
     'Vide : Claude Code reçoit le texte assemblé des Serveurs.',
@@ -150,13 +165,17 @@ export const profiles = {
   changedTools: 'Modifiés',
   results,
   noSnapshotCount: 'sans Instantané',
-  server: 'Serveur',
+  show: 'Afficher',
   changed: 'modifié',
   declared: 'déclaré par le serveur',
   fromName: "d'après le nom",
   expand: (name: string) => `Déplier la description de ${name}`,
   collapse: (name: string) => `Replier la description de ${name}`,
   groupBox: (nature: string, server: string) => `${nature} de ${server}`,
+  toolsOf: (server: string) => `Tools de ${server}`,
+  object: 'Objet',
+  otherObjects: 'autres',
+  toolDetails: 'Détail du tool',
   modeLegend: (server: ReactNode) => <>Mode de {server}</>,
   laterTools: (server: ReactNode) => (
     <>
@@ -182,7 +201,6 @@ export const profiles = {
   searchPlaceholder: "Nom, nom d'origine ou description",
   filter: 'Filtre',
   noMatch: 'Aucun tool ne correspond à cette recherche.',
-  noTool: 'Aucun tool.',
   clearSearch: 'Effacer la recherche',
   unlistedHidden: 'Masqués sans switch',
   unlistedHiddenHelp:

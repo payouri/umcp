@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import {
   cleanup,
   fireEvent,
@@ -9,8 +9,15 @@ import {
 import { type StateServer, StateServerSchema } from '@umcp/contracts';
 import { useState } from 'react';
 import { chooseOption } from '../test/select.ts';
+import {
+  ProfileComposition,
+  type ProfilePlace,
+} from './profile-composition.tsx';
+import type { ProfileValue } from './profile-draft.ts';
 import { ProfileToolsPanel } from './profile-tools-panel.tsx';
-import { type ExposureLists, memberTools } from './profiles-model.ts';
+import { NO_SEARCH } from './profile-tools.ts';
+import type { ExposureLists } from './profiles-model.ts';
+import { ToolsViewProvider } from './tools-view.tsx';
 
 afterEach(() => {
   cleanup();
@@ -61,19 +68,25 @@ function Harness({
   savedOnly?: Record<string, string[]>;
   members?: string[];
 }) {
-  const [exposure, setExposure] = useState<ExposureLists>({
+  const [value, setValue] = useState<ProfileValue>({
+    servers: members,
     hide: initial,
     only,
+    instructions: undefined,
   });
+  const [place, setPlace] = useState<ProfilePlace>();
   return (
-    <ProfileToolsPanel
-      tools={memberTools(members, servers)}
+    <ProfileComposition
+      value={value}
+      saved={{ ...value, servers: members, hide: saved, only: savedOnly }}
+      blocked={false}
       servers={servers}
-      exposure={exposure}
-      saved={{ hide: saved, only: savedOnly }}
-      onChange={(next) => {
-        draft = next;
-        setExposure(next);
+      place={place}
+      onPlace={setPlace}
+      onChange={(change) => {
+        const next = { ...value, ...change };
+        draft = { hide: next.hide, only: next.only };
+        setValue(next);
       }}
     />
   );
@@ -106,9 +119,9 @@ test('each server shows its mode in the column, and the chosen one heads its lis
     />,
   );
   const coolify = nav().getByRole('button', { name: /coolify/ });
-  expect(coolify.textContent).toBe('coolify2 / 200 · Sélection');
+  expect(coolify.textContent).toBe('coolify2 / 200Sélection');
   expect(nav().getByRole('button', { name: /grafana/ }).textContent).toBe(
-    'grafana0 / 1 · Masque · En échec',
+    'grafana0 / 1Masque · En échec',
   );
   const mode = screen.getByRole('group', { name: 'Mode de coolify' });
   expect(
@@ -195,7 +208,7 @@ test('switching modes keeps the tools visible and marks the mode as changed, bot
   fireEvent.click(
     within(mode()).getByRole('radio', { name: /Seulement ceux choisis/ }),
   );
-  expect(coolify.textContent).toBe('coolify198 / 200 · Sélection');
+  expect(coolify.textContent).toBe('coolify198 / 200Sélection');
   expect(mode().textContent).toContain('modifié');
   expect(written().hide).toEqual(['gone_x']);
   expect(written().only.coolify).toHaveLength(198);
@@ -209,7 +222,7 @@ test('switching modes keeps the tools visible and marks the mode as changed, bot
   fireEvent.click(
     within(mode()).getByRole('radio', { name: /Tout sauf les masqués/ }),
   );
-  expect(coolify.textContent).toBe('coolify198 / 200 · Masque');
+  expect(coolify.textContent).toBe('coolify198 / 200Masque');
   expect(mode().textContent).not.toContain('modifié');
   expect(written().only).toEqual({});
   expect(written().hide.toSorted()).toEqual([
@@ -371,20 +384,173 @@ test('a hide line of a server in Sélection is listed apart and can leave the ma
   expect(screen.queryByText('Masqués sans switch')).toBeNull();
 });
 
-test('a select above the list stands in for the column of servers', async () => {
-  render(<Harness />);
-  const select = screen.getByLabelText('Serveur');
-  fireEvent.pointerDown(select, {
-    button: 0,
-    ctrlKey: false,
-    pointerType: 'mouse',
-  });
+/** happy-dom answers media queries from the width of its window. */
+const narrow = async (run: () => void | Promise<void>) => {
+  const { innerWidth } = window;
+  Object.assign(window, { innerWidth: 390 });
+  try {
+    await run();
+  } finally {
+    Object.assign(window, { innerWidth });
+  }
+};
+
+test('on a narrow screen, a list of the members and the instructions stands in for the panel', () =>
+  narrow(async () => {
+    render(<Harness members={['coolify', 'grafana']} />);
+    expect(screen.queryByRole('navigation')).toBeNull();
+    const boxes = screen.getByRole('group', { name: 'Serveurs du Profil' });
+    expect(within(boxes).getAllByRole('checkbox')).toHaveLength(4);
+
+    const select = screen.getByLabelText('Afficher');
+    await chooseOption(select, /grafana/);
+    expect(screen.getByRole('switch', { name: /grafana_query/ })).toBeDefined();
+    await chooseOption(select, /Instructions/);
+    expect(screen.getByLabelText('Instructions du Profil')).toBeDefined();
+    fireEvent.pointerDown(select, {
+      button: 0,
+      ctrlKey: false,
+      pointerType: 'mouse',
+    });
+    expect(
+      within(await screen.findByRole('listbox')).getAllByRole('option'),
+    ).toHaveLength(3);
+  }));
+
+test('a tablet keeps the list whatever the setting, and a desktop has the matrix', () => {
+  const { innerWidth } = window;
+  localStorage.setItem('umcp.tools-view', 'matrix');
+  try {
+    for (const [width, tables] of [
+      [900, 0],
+      [1280, 1],
+    ] as const) {
+      Object.assign(window, { innerWidth: width });
+      render(
+        <ToolsViewProvider>
+          <Harness members={['grafana']} />
+        </ToolsViewProvider>,
+      );
+      expect(nav().getAllByRole('checkbox')).toHaveLength(4);
+      expect(screen.queryAllByRole('table')).toHaveLength(tables);
+      cleanup();
+    }
+  } finally {
+    localStorage.removeItem('umcp.tools-view');
+    Object.assign(window, { innerWidth });
+  }
+});
+
+test('a server outside the Profile says so, and joins it from there', () => {
+  render(<Harness members={['grafana']} />);
   expect(
-    within(await screen.findByRole('listbox')).getAllByRole('option'),
-  ).toHaveLength(4);
-  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
-  await chooseOption(select, /grafana/);
-  expect(screen.getByRole('switch', { name: /grafana_query/ })).toBeDefined();
+    nav()
+      .getAllByRole('checkbox')
+      .map((box) => box.getAttribute('aria-label')),
+  ).toEqual(
+    ['grafana', 'coolify', 'off', 'bare'].map(
+      (name) => `${name} dans le Profil`,
+    ),
+  );
+  fireEvent.click(nav().getByRole('button', { name: /coolify/ }));
+  expect(screen.getByText(/ne voit aucun de ses 200 tools/)).toBeDefined();
+  expect(screen.queryByRole('switch')).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Ajouter coolify au Profil' }),
+  );
+  const added = screen.getByRole('switch', { name: 'coolify_tool_0' });
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement?.contains(added)).toBe(true);
+});
+
+test('a member the Config does not hold says so, and blames no Découverte', () => {
+  render(<Harness members={['gone']} only={{ gone: ['gone_x'] }} />);
+  expect(screen.getByText(/n'est pas dans la Config/)).toBeDefined();
+  expect(screen.queryByText(/Découverte/)).toBeNull();
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByRole('button', { name: /gone_x/ }).textContent).toBe(
+    'Retirer',
+  );
+});
+
+test('the search and the filter outlive a look at the instructions', async () => {
+  render(<Harness members={['coolify']} />);
+  const search = () =>
+    screen.getByLabelText<HTMLInputElement>('Rechercher un tool');
+  fireEvent.change(search(), { target: { value: 'tool_19' } });
+  await chooseOption(screen.getByLabelText('Filtre'), 'Visibles');
+  fireEvent.click(nav().getByRole('button', { name: /^Instructions/ }));
+  expect(screen.queryByLabelText('Rechercher un tool')).toBeNull();
+  fireEvent.click(nav().getByRole('button', { name: /^coolify/ }));
+  expect(search().value).toBe('tool_19');
+  expect(screen.getByLabelText('Filtre').textContent).toBe('Visibles');
+});
+
+test('an unfolded description stays so after a search without result', () => {
+  render(<Harness members={['grafana']} />);
+  fireEvent.click(
+    screen.getByRole('button', { name: /Déplier .*grafana_query/ }),
+  );
+  fireEvent.change(screen.getByLabelText('Rechercher un tool'), {
+    target: { value: 'zzz' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Effacer la recherche' }));
+  expect(
+    screen.getByRole('button', { name: /Replier .*grafana_query/ }),
+  ).toBeDefined();
+});
+
+test('opening a server brings back the top the header covers', () => {
+  render(<Harness members={['coolify', 'grafana']} />);
+  const { style } = document.documentElement;
+  let top = 60;
+  const rect = spyOn(
+    Element.prototype,
+    'getBoundingClientRect',
+  ).mockImplementation(() => new DOMRect(0, top, 10, 10));
+  const scroll = spyOn(Element.prototype, 'scrollIntoView').mockImplementation(
+    () => {},
+  );
+  style.setProperty('scroll-padding-top', '56px');
+  try {
+    fireEvent.click(nav().getByRole('button', { name: /^grafana/ }));
+    expect(scroll).not.toHaveBeenCalled();
+    top = 30;
+    fireEvent.click(nav().getByRole('button', { name: /^coolify/ }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+  } finally {
+    rect.mockRestore();
+    scroll.mockRestore();
+    style.removeProperty('scroll-padding-top');
+  }
+});
+
+test('unchecking the open server leaves it open, and its row in place', () => {
+  render(<Harness members={['coolify', 'grafana']} />);
+  const rows = () =>
+    nav()
+      .getAllByRole('checkbox')
+      .map((box) => box.getAttribute('aria-label'));
+  const before = rows();
+  fireEvent.click(
+    nav().getByRole('checkbox', { name: 'coolify dans le Profil' }),
+  );
+  expect(
+    screen.getByRole('button', { name: 'Ajouter coolify au Profil' }),
+  ).toBeDefined();
+  expect(rows()).toEqual(before);
+});
+
+test('an empty Profile asks for a server, and the first one checked opens', () => {
+  render(<Harness members={[]} />);
+  expect(screen.getByText(/Cochez un serveur/)).toBeDefined();
+  fireEvent.click(
+    nav().getByRole('checkbox', { name: 'grafana dans le Profil' }),
+  );
+  fireEvent.click(
+    nav().getByRole('checkbox', { name: 'coolify dans le Profil' }),
+  );
+  expect(screen.getByRole('switch', { name: 'grafana_query' })).toBeDefined();
 });
 
 test('declared natures: a fully declared group says so, a mixed one marks each declared tool', () => {
@@ -401,8 +567,12 @@ test('declared natures: a fully declared group says so, a mixed one marks each d
   const view = (name: string) =>
     render(
       <ProfileToolsPanel
-        tools={memberTools([name], declared)}
+        server={name}
+        members={[name]}
         servers={declared}
+        view="list"
+        search={NO_SEARCH}
+        onSearch={() => {}}
         exposure={{ hide: [], only: {} }}
         saved={{ hide: [], only: {} }}
         onChange={() => {}}
@@ -433,8 +603,12 @@ const panel = (
   };
   render(
     <ProfileToolsPanel
-      tools={memberTools(['coolify'], only)}
+      server="coolify"
+      members={['coolify']}
       servers={only}
+      view="list"
+      search={NO_SEARCH}
+      onSearch={() => {}}
       exposure={{ hide, only: selection }}
       saved={{ hide: [], only: selection }}
       onChange={onChange}

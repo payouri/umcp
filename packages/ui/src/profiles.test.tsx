@@ -119,6 +119,12 @@ const pageOf = async (name: string) => {
   return within(document.body);
 };
 
+/** The instructions share the main area with the tools: their entry of the panel opens them. */
+const openInstructions = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: /^Instructions/ }));
+  return screen.getByLabelText('Instructions du Profil');
+};
+
 const save = () =>
   fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
 
@@ -135,7 +141,9 @@ test('the Profiles are listed with their servers, and all cannot be created', as
   expect(started.requests).not.toContain('POST /api/profiles');
 
   const page = await pageOf('workspace');
-  const echo: HTMLInputElement = page.getByRole('checkbox', { name: 'echo' });
+  const echo: HTMLInputElement = page.getByRole('checkbox', {
+    name: 'echo dans le Profil',
+  });
   const off: HTMLInputElement = page.getByRole('checkbox', { name: /off/ });
   expect(echo.checked).toBe(true);
   expect(off.checked).toBe(false);
@@ -152,7 +160,11 @@ test('a new Profile is created empty, then a server is checked into it', async (
   expect(started.requests).toContain('POST /api/profiles');
 
   const page = await pageOf('coolify');
-  fireEvent.click(page.getByRole('checkbox', { name: 'echo' }));
+  fireEvent.click(
+    page.getByRole('checkbox', {
+      name: 'echo dans le Profil',
+    }),
+  );
   expect(started.requests).not.toContain('PUT /api/profiles/coolify');
   expect(page.getByText('1 changement')).toBeDefined();
   save();
@@ -285,11 +297,10 @@ test('a server without a Snapshot says so instead of an empty list', async () =>
 test('instructions are written, and the assembled text comes back in one click', async () => {
   const started = await open({ profiles: { workspace: ['echo'] } });
   const row = await pageOf('workspace');
-  fireEvent.change(row.getByLabelText('Instructions du Profil'), {
+  fireEvent.change(await openInstructions(), {
     target: { value: 'Consigne test' },
   });
   expect(row.getByText('13 / 4096 caractères')).toBeDefined();
-  expect(row.queryByRole('button', { name: /instructions/ })).toBeNull();
   save();
   await waitFor(async () =>
     expect(await readFile(configFile(started.dir), 'utf8')).toContain(
@@ -361,7 +372,7 @@ test('a Profile that hides and selects on one server shows its Problem, and a sa
   // The ignored hide line is listed apart, so it can leave the mask.
   expect(page.getByText('Masqués sans switch')).toBeDefined();
 
-  fireEvent.change(page.getByLabelText('Instructions du Profil'), {
+  fireEvent.change(await openInstructions(), {
     target: { value: 'Consigne' },
   });
   save();
@@ -432,27 +443,29 @@ test('the visible tools of the page follow the draft, and the card follows the C
   const nav = within(
     page.getByRole('navigation', { name: 'Serveurs du Profil' }),
   );
-  await waitFor(() => expect(nav.getByText(/^1 \/ 1 · Masque$/)).toBeDefined());
+  await waitFor(() => expect(nav.getByText('1 / 1')).toBeDefined());
   // The group that holds the tool counts it too.
   const group = () =>
     page.getByRole('checkbox', { name: 'Autre de echo' }).closest('label')
       ?.textContent;
   expect(group()).toContain('1 / 1');
   fireEvent.click(tool);
-  expect(nav.getByText(/^0 \/ 1 · Masque$/)).toBeDefined();
+  expect(nav.getByText('0 / 1')).toBeDefined();
   expect(group()).toContain('0 / 1');
 });
 
 test('saving instructions over 4096 characters leads to them and writes nothing', async () => {
   const started = await open({ profiles: { workspace: ['echo'] } });
   const page = await pageOf('workspace');
-  fireEvent.change(page.getByLabelText('Instructions du Profil'), {
+  fireEvent.change(await openInstructions(), {
     target: { value: 'x'.repeat(4097) },
   });
   const button: HTMLButtonElement = page.getByRole('button', {
     name: 'Enregistrer',
   });
   expect(button.disabled).toBe(false);
+  fireEvent.click(await page.findByRole('button', { name: /^echo/ }));
+  expect(page.queryByLabelText('Instructions du Profil')).toBeNull();
   fireEvent.click(button);
   const field = page.getByLabelText('Instructions du Profil');
   await waitFor(() => expect(document.activeElement).toBe(field));
@@ -591,12 +604,12 @@ test('a server in Selection is counted from its Selection, and its switches writ
     page.getByRole('navigation', { name: 'Serveurs du Profil' }),
   );
   const apps = await nav.findByRole('button', { name: /^apps/ });
-  expect(apps.textContent).toBe('apps1 / 3 · Sélection');
+  expect(apps.textContent).toBe('apps1 / 3Sélection');
   fireEvent.click(apps);
   const left = page.getByRole('switch', { name: /apps_delete_thing/ });
   expect(left.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(left);
-  expect(apps.textContent).toBe('apps2 / 3 · Sélection');
+  expect(apps.textContent).toBe('apps2 / 3Sélection');
   expect(page.getByText('1 changement')).toBeDefined();
 
   fireEvent.click(nav.getByRole('button', { name: /^echo/ }));
@@ -621,19 +634,19 @@ test('switching a server to Sélection keeps its visible tools, counts one chang
     page.getByRole('navigation', { name: 'Serveurs du Profil' }),
   );
   const apps = await nav.findByRole('button', { name: /^apps/ });
-  await waitFor(() => expect(apps.textContent).toBe('apps2 / 3 · Masque'));
+  await waitFor(() => expect(apps.textContent).toBe('apps2 / 3Masque'));
   const choose = (name: RegExp) =>
     fireEvent.click(page.getByRole('radio', { name }));
 
   choose(/Seulement ceux choisis/);
-  expect(apps.textContent).toBe('apps2 / 3 · Sélection');
+  expect(apps.textContent).toBe('apps2 / 3Sélection');
   expect(page.getByText('1 changement')).toBeDefined();
   choose(/Tout sauf les masqués/);
   expect(page.queryByText(/changement/)).toBeNull();
 
   choose(/Seulement ceux choisis/);
   fireEvent.click(page.getByRole('button', { name: 'Annuler' }));
-  expect(apps.textContent).toBe('apps2 / 3 · Masque');
+  expect(apps.textContent).toBe('apps2 / 3Masque');
   expect(
     page.getByRole<HTMLInputElement>('radio', { name: /Tout sauf les masqués/ })
       .checked,
@@ -665,7 +678,7 @@ test('a server unchecked then checked back keeps its Selection', async () => {
   fireEvent.click(apps());
   expect(page.queryByText(/changement/)).toBeNull();
 
-  fireEvent.change(page.getByLabelText('Instructions du Profil'), {
+  fireEvent.change(await openInstructions(), {
     target: { value: 'Lecture seule' },
   });
   save();

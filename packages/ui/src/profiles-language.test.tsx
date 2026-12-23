@@ -74,16 +74,13 @@ test('the page of a Profile, its draft and its dialogs read in English', async (
   await open('/profiles/workspace', {
     profiles: { workspace: { servers: ['echo', 'off'], hide: ['echo_gone'] } },
   });
-  const toolSwitch = await screen.findByRole('switch', { name: 'echo_ping' });
+  await screen.findByRole('switch', { name: 'echo_ping' });
   for (const sentence of [
-    'Servers in the profile',
     'Disabled',
-    'Tools of the profile',
+    'Assembled from the servers',
     'All but the hidden ones',
     'A tool that echo adds later',
     'Hidden without a switch',
-    'Profile instructions',
-    '0 / 4096 characters',
     'Other',
   ]) {
     expect(text()).toContain(sentence);
@@ -102,7 +99,17 @@ test('the page of a Profile, its draft and its dialogs read in English', async (
   ).toBeDefined();
   expect(screen.getByRole('button', { name: 'Hide 1 result' })).toBeDefined();
 
-  fireEvent.click(toolSwitch);
+  fireEvent.click(screen.getByRole('button', { name: /^away/ }));
+  expect(text()).toContain('away is not in this profile');
+  expect(
+    screen.getByRole('button', { name: 'Add away to the profile' }),
+  ).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: /^Instructions/ }));
+  expect(screen.getByLabelText('Profile instructions')).toBeDefined();
+  expect(text()).toContain('0 / 4096 characters');
+  fireEvent.click(screen.getByRole('button', { name: /^echo/ }));
+
+  fireEvent.click(screen.getByRole('switch', { name: 'echo_ping' }));
   expect(await screen.findByText('1 change')).toBeDefined();
   press('Remove echo_gone from the Mask');
   expect(await screen.findByText('2 changes')).toBeDefined();

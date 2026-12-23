@@ -348,6 +348,12 @@ La mono en ligne avec du texte passe à 13 px : sa chasse plus large la fait par
 
 **Densité.** Texte de base à 14 px, contrôles de 34 px de haut (`--control-height: 2.125rem`), 30 px pour la petite taille (`--control-height-sm: 1.875rem`). À 390 px de large, toute cible cliquable atteint 24 px de haut, par sa taille ou par l'espace autour : le Switch (20 px) garde 4 px libres au-dessus et en dessous.
 
+**Largeurs.** Le contenu et l'en-tête s'arrêtent à 1024 px (`max-w-5xl`). La page d'un Profil et son en-tête vont jusqu'à 1440 px (`max-w-[90rem]`), pour ses 240 px de panneau et la description des tools sur la ligne de leur nom.
+
+**Ce qui reste à l'écran.** Dès 768 px, l'en-tête de la coquille colle en haut de tous les écrans. Sur la page d'un Profil, le panneau des serveurs, la barre d'outils des tools et l'en-tête de leur groupe (ou des colonnes de la matrice) collent dessous, si la fenêtre a aussi 576 px de haut (variante `roomy`). Chaque barre publie sa hauteur dans une variable CSS (`usePublishedHeight`), et ce qui colle à côté d'elle s'y réfère. Un contrôle atteint au clavier ne s'arrête jamais sous une barre.
+
+**Empilement.** 10 pour ce qui colle dans la page (en-têtes de groupe, barre d'action, détail d'un tool), 20 pour la barre d'outils, 30 pour l'en-tête, 40 pour les dialogues, 50 pour les listes déroulantes et le lien d'évitement.
+
 ## Elevation & Depth
 
 Pas d'ombre portée en sombre : la profondeur vient de trois paliers (`--background`, `--card`, `--secondary`) et des bordures. Le dialogue se détache par le voile `--overlay`. En clair, seuls le dialogue et le toast ont une ombre, portée par `--floating-shadow` (`none` en sombre) : `0 1px 2px oklch(0.2 0 0 / 0.06), 0 8px 24px -8px oklch(0.2 0 0 / 0.18)`.
@@ -461,6 +467,10 @@ Un `<details>` natif, pour ce qui sert rarement : les « Réglages avancés » d
 ### Barre d'action collée
 
 La barre d'une page dont la liste peut s'allonger (l'ajout de serveurs, le brouillon d'un Profil) : `position: sticky` au bas de l'écran, fond `--background`, filet de 1 px `--border` au-dessus, 12 px de marge verticale. À gauche, le compte en 14 px (« 2 entrées à importer »), à droite l'action principale de la zone, seule en `--primary`. Elle n'a ni ombre ni halo, et disparaît quand il n'y a plus rien à faire. Elle ne cache ni le dernier champ de la page, puisqu'elle est dans le flux, ni un champ atteint au clavier : `styles.css` réserve sa hauteur en `scroll-padding-bottom` tant qu'elle est là (`[data-sticky-bar]`).
+
+### Matrice des tools
+
+Un bouton à bascule par tool : 24 px de haut, 13 px, bordure `--input`. Montré, il a le fond `--accent`, le texte `--foreground` et une coche `--primary` ; masqué, le texte passe en `--muted-foreground` et la coche garde sa place, donc rien ne bouge au clic. La bordure est en tirets quand le brouillon change le tool, et en `--foreground` pour celui dont le détail est affiché. Le détail est une carte à droite dès 1536 px, et une bande de 7 rem collée en bas en dessous.
 
 ### Bloc de code et stderr
 

@@ -3,6 +3,13 @@ import { plural } from '../plural.ts';
 
 export const settings: typeof french = {
   thisBrowser: 'This browser',
+  toolsView: 'Tools of a profile',
+  toolsViews: { list: 'List', matrix: 'Matrix' },
+  toolsViewHelp: {
+    list: 'One line per tool, with its description.',
+    matrix:
+      'One row per object and one column per nature, read from the names of the tools. On a narrow screen, the page of a profile keeps the list.',
+  },
   title: 'Settings',
   intro: "The Gateway's settings. One button saves them all.",
   form: 'Global settings',

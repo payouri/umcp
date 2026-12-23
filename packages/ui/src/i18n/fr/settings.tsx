@@ -1,8 +1,23 @@
 import type { ReactNode } from 'react';
+import type { ToolsView } from '../../tools-view.tsx';
 import { plural } from '../plural.ts';
+
+const toolsViews: Record<ToolsView, string> = {
+  list: 'Liste',
+  matrix: 'Matrice',
+};
+
+const toolsViewHelp: Record<ToolsView, string> = {
+  list: 'Une ligne par tool, avec sa description.',
+  matrix:
+    "Une ligne par objet et une colonne par nature, lues dans le nom des tools. Sur un écran étroit, la page d'un Profil garde la liste.",
+};
 
 export const settings = {
   thisBrowser: 'Ce navigateur',
+  toolsView: "Tools d'un Profil",
+  toolsViews,
+  toolsViewHelp,
   title: 'Réglages',
   intro: 'Les réglages du Gateway. Un seul bouton les enregistre.',
   form: 'Réglages globaux',

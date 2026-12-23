@@ -17,6 +17,7 @@ import { SettingsPage } from './settings-page.tsx';
 import { SkipLink } from './skip-link.tsx';
 import { clearToken, readToken, saveToken } from './token-store.ts';
 import { TokensPage } from './tokens-page.tsx';
+import { ToolsViewProvider } from './tools-view.tsx';
 
 export function App({
   fetch: doFetch,
@@ -91,44 +92,46 @@ export function App({
 
   return (
     <LanguageProvider>
-      <QueryClientProvider client={queryClient}>
-        <ActionsProvider clock={clock}>
-          <ArrivalsProvider arrivals={arrivals}>
-            {client === undefined ? (
-              login
-            ) : (
-              <LeaveGuardProvider>
-                <SkipLink />
-                <OrphanOffer client={client} />
-                <Switch>
-                  <Route path="/add">
-                    <AddPage
-                      client={client}
-                      onLogout={signOut}
-                      onRefused={refused}
-                    />
-                  </Route>
-                  <Route path="/secrets">
-                    <SecretsPage client={client} onLogout={signOut} />
-                  </Route>
-                  <Route path="/backup">
-                    <BackupPage client={client} onLogout={signOut} />
-                  </Route>
-                  <Route path="/settings">
-                    <SettingsPage client={client} onLogout={signOut} />
-                  </Route>
-                  <Route path="/tokens">
-                    <TokensPage client={client} onLogout={signOut} />
-                  </Route>
-                  <Route>
-                    <Dashboard client={client} onLogout={signOut} />
-                  </Route>
-                </Switch>
-              </LeaveGuardProvider>
-            )}
-          </ArrivalsProvider>
-        </ActionsProvider>
-      </QueryClientProvider>
+      <ToolsViewProvider>
+        <QueryClientProvider client={queryClient}>
+          <ActionsProvider clock={clock}>
+            <ArrivalsProvider arrivals={arrivals}>
+              {client === undefined ? (
+                login
+              ) : (
+                <LeaveGuardProvider>
+                  <SkipLink />
+                  <OrphanOffer client={client} />
+                  <Switch>
+                    <Route path="/add">
+                      <AddPage
+                        client={client}
+                        onLogout={signOut}
+                        onRefused={refused}
+                      />
+                    </Route>
+                    <Route path="/secrets">
+                      <SecretsPage client={client} onLogout={signOut} />
+                    </Route>
+                    <Route path="/backup">
+                      <BackupPage client={client} onLogout={signOut} />
+                    </Route>
+                    <Route path="/settings">
+                      <SettingsPage client={client} onLogout={signOut} />
+                    </Route>
+                    <Route path="/tokens">
+                      <TokensPage client={client} onLogout={signOut} />
+                    </Route>
+                    <Route>
+                      <Dashboard client={client} onLogout={signOut} />
+                    </Route>
+                  </Switch>
+                </LeaveGuardProvider>
+              )}
+            </ArrivalsProvider>
+          </ActionsProvider>
+        </QueryClientProvider>
+      </ToolsViewProvider>
     </LanguageProvider>
   );
 }

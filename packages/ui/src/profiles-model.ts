@@ -40,6 +40,28 @@ export function toggleMember(
   return members.includes(name) ? [...members] : [...members, name];
 }
 
+/**
+ * The servers of the page of a Profile: those the saved Profile holds, then the
+ * others, each in the order of the Config. Checking a box moves no row, a save
+ * does. A member the Config no longer holds stays listed, to be unchecked.
+ */
+export function listedServers(
+  members: readonly string[],
+  saved: readonly string[],
+  servers: Record<string, StateServer>,
+): string[] {
+  const all = [
+    ...Object.keys(servers),
+    ...[...new Set([...saved, ...members])].filter(
+      (member) => servers[member] === undefined,
+    ),
+  ];
+  return [
+    ...all.filter((server) => saved.includes(server)),
+    ...all.filter((server) => !saved.includes(server)),
+  ];
+}
+
 /** The states worth a note beside a server's name in the composition editor. */
 export type MemberNote = Extract<ServerState, 'disabled' | 'failed'>;
 
@@ -364,7 +386,7 @@ export function toolCount(
 export type ToolNature = 'read' | 'write' | 'destructive' | 'other';
 
 /** The groups in the order they show, `other` last. */
-const TOOL_NATURES: readonly ToolNature[] = [
+export const TOOL_NATURES: readonly ToolNature[] = [
   'read',
   'write',
   'destructive',
@@ -372,7 +394,10 @@ const TOOL_NATURES: readonly ToolNature[] = [
 ];
 
 /** The verbs that name a tool's nature. A name whose verb is not here is `other`. */
-const VERB_NATURE = new Map<string, ToolNature>([
+export const VERB_NATURE: ReadonlyMap<string, ToolNature> = new Map<
+  string,
+  ToolNature
+>([
   ['list', 'read'],
   ['get', 'read'],
   ['search', 'read'],

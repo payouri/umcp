@@ -9,6 +9,9 @@ export interface ToolView {
   filter: ToolFilter;
 }
 
+/** The view that keeps every tool. */
+export const NO_SEARCH: ToolView = { query: '', filter: 'all' };
+
 /**
  * The tools the view keeps. The search ignores case and looks at the exposed
  * name, the original name and the description. « Modifiés » keeps the tools

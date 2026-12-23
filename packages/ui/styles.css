@@ -2,6 +2,10 @@
 /* The CSP refuses the <style> tag sonner adds itself: its rules come from here. */
 @import "sonner/dist/styles.css";
 
+/* Room for what sticks to the top of a page: a side panel or a toolbar on a
+   narrow or a short window (a zoomed one too) would leave little of the content. */
+@custom-variant roomy (@media (min-width: 48rem) and (min-height: 36rem));
+
 @keyframes pending-pulse {
   0%,
   100% {
@@ -116,6 +120,33 @@
   outline-offset: 2px;
   box-shadow: 0 0 calc(10px * var(--halo))
     color-mix(in oklab, var(--ring) 60%, transparent);
+}
+
+/* The header of the shell sticks from `md` up, and publishes its height: its
+   texts wrap on a tablet. */
+:root {
+  --app-bar: 0px;
+}
+@media (min-width: 48rem) {
+  :root {
+    --app-bar: var(--app-bar-height, 3rem);
+  }
+  html {
+    scroll-padding-top: calc(var(--app-bar) + 0.5rem);
+  }
+}
+
+/* What the focus reaches among the tools stops under the bars that stick above
+   them. On the tools and not on the page: the bars take the focus too, and a
+   page padding would scroll at each stop in them. */
+[data-tools] :is(li, tbody) :is(button, input) {
+  scroll-margin-top: calc(var(--tool-bar, 0px) + 3rem);
+}
+/* Until `2xl`, the details of a tool stick below the matrix. */
+@media (width < 96rem) {
+  [data-tools] tbody :is(button, input) {
+    scroll-margin-bottom: 8rem;
+  }
 }
 
 /* A sticky action bar must not cover a field the focus scrolls into view:

@@ -2,30 +2,28 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ApiError,
   type Client,
-  INSTRUCTIONS_LIMIT,
   type Problem,
   type State,
   type StateServer,
 } from '@umcp/contracts';
 import { CircleAlert } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { ResourceScope, useInitialLoad } from './action.tsx';
 import { BackLink } from './back-link.tsx';
 import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
-import { Checkbox } from './components/ui/checkbox.tsx';
-import { FieldError } from './components/ui/field-error.tsx';
-import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
-import { Textarea } from './components/ui/textarea.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
-import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { useTexts } from './i18n/context.tsx';
 import { useLeaveGuard } from './leave-guard.tsx';
 import { PageTitle } from './page-title.tsx';
 import { problemText } from './problem-text.ts';
+import {
+  ProfileComposition,
+  type ProfilePlace,
+} from './profile-composition.tsx';
 import {
   draftChanges,
   editDraft,
@@ -35,17 +33,8 @@ import {
   putRequest,
   startDraft,
 } from './profile-draft.ts';
-import { ProfileToolsPanel } from './profile-tools-panel.tsx';
 import { failureText, useProfileWrites } from './profile-writes.ts';
-import {
-  ALL_PROFILE,
-  assembledInstructions,
-  memberNote,
-  memberTools,
-  profileProblems,
-  toggleMember,
-  toolCount,
-} from './profiles-model.ts';
+import { ALL_PROFILE, profileProblems, toolCount } from './profiles-model.ts';
 import {
   type ProfileAction,
   profilesQueryOptions,
@@ -71,112 +60,31 @@ export function ProfileProblem({ problem }: { problem: Problem }) {
   );
 }
 
-/** The instructions editor: the text and the way back to the assembled one only change the draft. */
-function InstructionsEditor({
-  id,
-  text,
-  blocked,
-  assembled,
-  onChange,
-}: {
-  id: string;
-  text: string;
-  /** The text is over the limit and is not the one the Profile holds. */
-  blocked: boolean;
-  assembled: string | undefined;
-  onChange: (text: string | undefined) => void;
-}) {
-  const t = useTexts();
-  const counterId = useId();
-  const errorId = useId();
-
-  return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{t.profiles.instructions}</Label>
-      <Textarea
-        id={id}
-        value={text}
-        rows={6}
-        {...errorProps(errorId, blocked, counterId)}
-        placeholder={t.profiles.instructionsPlaceholder}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-      <p id={counterId} className="text-sm text-(color:--muted-foreground)">
-        {t.profiles.characters(text.length, INSTRUCTIONS_LIMIT)}
-      </p>
-      <FieldError id={errorId}>
-        {blocked ? t.profiles.overLimit(INSTRUCTIONS_LIMIT) : undefined}
-      </FieldError>
-      {text === '' && (
-        <div className="flex flex-col gap-1 text-sm">
-          <span className="text-(color:--muted-foreground)">
-            {t.profiles.assembledLead}
-          </span>
-          {assembled === undefined ? (
-            <p className="text-(color:--muted-foreground)">
-              {t.profiles.nothingAssembled}
-            </p>
-          ) : (
-            <pre className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 mono-inline leading-normal break-words whitespace-pre-wrap">
-              {assembled}
-            </pre>
-          )}
-        </div>
-      )}
-      {text !== '' && (
-        <div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onChange(undefined)}
-          >
-            {t.profiles.useAssembled}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** One Profile: its Problems, its tools to hide, its instructions, its deletion and its composition. */
-function ProfileBody({
+/** The head of the page: the name, the tools the draft leaves visible, the deletion and the Problems. */
+function ProfileHeader({
   name,
   value,
-  saved,
-  blocked,
   servers,
   problems,
-  onChange,
   onDelete,
 }: {
   name: string;
   /** The Profile as the draft has it, or as it is saved when there is no draft. */
   value: ProfileValue;
-  /** The saved Profile, to tell the tools the draft changes. */
-  saved: ProfileValue;
-  blocked: boolean;
   servers: Record<string, StateServer>;
   problems: Problem[];
-  onChange: (change: Partial<ProfileValue>) => void;
   /** Asks for the deletion: the page confirms it. */
   onDelete: () => void;
 }) {
   const t = useTexts();
-  const instructionsId = useId();
-  const { servers: members, hide, only, instructions } = value;
-  // A member the Config no longer holds stays listed, so it can be unchecked.
-  const names = [
-    ...Object.keys(servers),
-    ...members.filter((member) => servers[member] === undefined),
-  ];
-  const tools = memberTools(members, servers);
-  const assembled = assembledInstructions(members, servers);
-  const count = toolCount(members, { hide, only }, servers);
-
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <PageTitle title={name} className="font-mono break-all" />
+        <ToolCountLine
+          count={toolCount(value.servers, value, servers)}
+          showMissing={false}
+        />
         <Button
           variant="outline"
           size="sm"
@@ -186,7 +94,6 @@ function ProfileBody({
           {t.profiles.delete(name)}
         </Button>
       </div>
-
       {problems.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">
           {problems.map((problem) => (
@@ -197,70 +104,6 @@ function ProfileBody({
           ))}
         </ul>
       )}
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm text-(color:--muted-foreground)">
-          {t.profiles.members}
-        </legend>
-        {names.length === 0 && (
-          <p className="text-sm text-(color:--muted-foreground)">
-            {t.profiles.noServer}
-          </p>
-        )}
-        {names.map((server) => {
-          const note = memberNote(servers[server]?.state);
-          const absent = servers[server] === undefined;
-          return (
-            <Label key={server} className="flex items-center gap-2 font-normal">
-              <Checkbox
-                checked={members.includes(server)}
-                onChange={(event) =>
-                  onChange({
-                    servers: toggleMember(
-                      members,
-                      server,
-                      event.currentTarget.checked,
-                    ),
-                  })
-                }
-              />
-              <span className="break-all">{server}</span>
-              {note !== undefined && (
-                <span className="text-xs text-(color:--muted-foreground)">
-                  {t.states.server[note]}
-                </span>
-              )}
-              {absent && (
-                <span className="text-xs text-(color:--muted-foreground)">
-                  {t.profiles.absent}
-                </span>
-              )}
-            </Label>
-          );
-        })}
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm text-(color:--muted-foreground)">
-          {t.profiles.tools}
-        </legend>
-        <ToolCountLine count={count} showMissing={false} />
-        <ProfileToolsPanel
-          tools={tools}
-          servers={servers}
-          exposure={{ hide, only }}
-          saved={saved}
-          onChange={onChange}
-        />
-      </fieldset>
-
-      <InstructionsEditor
-        id={instructionsId}
-        text={instructions ?? ''}
-        blocked={blocked}
-        assembled={assembled}
-        onChange={(text) => onChange({ instructions: text })}
-      />
     </div>
   );
 }
@@ -290,7 +133,7 @@ function DraftBar({
   const stale =
     failure?.error instanceof ApiError && failure.error.status === 412;
   return (
-    <StickyBar className="flex-col gap-2">
+    <StickyBar className="mt-auto -mb-6 flex-col gap-2">
       {failure !== undefined &&
         (stale ? (
           <Alert
@@ -439,6 +282,7 @@ function ProfileContent({
   const { container, focusError } = useErrorFocus<HTMLDivElement>();
   const title = <PageTitle title={name} className="font-mono break-all" />;
   const [draft, setDraft] = useState<ProfileDraft>();
+  const [place, setPlace] = useState<ProfilePlace>();
   const changes = draftChanges(draft, state?.servers);
   useLeaveGuard(changes > 0, t.profiles.unsaved);
 
@@ -509,6 +353,7 @@ function ProfileContent({
   const save = () => {
     if (draft === undefined) return;
     if (blocked) {
+      setPlace({ kind: 'instructions' });
       focusError();
       return;
     }
@@ -521,7 +366,7 @@ function ProfileContent({
   };
 
   return (
-    <div ref={container} className="flex flex-col gap-4">
+    <div ref={container} className="flex flex-1 flex-col gap-4">
       <BackLink />
       {failure !== undefined && changes === 0 && (
         <DismissibleAlert
@@ -532,15 +377,21 @@ function ProfileContent({
         </DismissibleAlert>
       )}
       <ResourceScope resource={resource}>
-        <ProfileBody
+        <ProfileHeader
           name={name}
+          value={value}
+          servers={state.servers}
+          problems={profileProblems(state.problems, name)}
+          onDelete={() => onDelete(profile.etag)}
+        />
+        <ProfileComposition
           value={value}
           saved={draft?.base.value ?? saved}
           blocked={blocked}
           servers={state.servers}
-          problems={profileProblems(state.problems, name)}
+          place={place}
+          onPlace={setPlace}
           onChange={change}
-          onDelete={() => onDelete(profile.etag)}
         />
         {changes > 0 && (
           <DraftBar

@@ -184,7 +184,8 @@ test('a departure the operator gives up moves neither the scroll nor the draft',
   gateway = await openApp('/', servers, { config });
   fireEvent.click(await screen.findByRole('link', { name: 'Composer work' }));
   await titleOf('work');
-  const field = await screen.findByLabelText('Instructions du Profil');
+  fireEvent.click(await screen.findByRole('button', { name: /^Instructions/ }));
+  const field = screen.getByLabelText('Instructions du Profil');
   fireEvent.change(field, { target: { value: 'Consigne' } });
   window.scrollTo(0, 250);
 

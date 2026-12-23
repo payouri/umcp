@@ -57,7 +57,22 @@ export const profiles: typeof french = {
   members: 'Servers in the profile',
   noServer: 'No server in the Config.',
   absent: 'not in the Config',
-  tools: 'Tools of the profile',
+  memberBox: (server) => `${server} in the profile`,
+  pickServer: 'Check a server to choose its tools.',
+  notMember: (server) => <>{server} is not in this profile</>,
+  notMemberTools: (count) =>
+    plural('en', count, {
+      one: 'A session on this profile does not see its tool.',
+      other: `A session on this profile sees none of its ${count} tools.`,
+    }),
+  absentMember: (server) => <>{server} is not in the Config</>,
+  absentMemberHelp:
+    'A session on this profile gets no tool from this server. Uncheck it to take it out of the profile.',
+  addServer: (server) => `Add ${server} to the profile`,
+  instructionsEntry: 'Instructions',
+  instructionsAssembled: 'Assembled from the servers',
+  instructionsWritten: 'Written by hand',
+  instructionsTooLong: 'Too long',
   instructions: 'Profile instructions',
   instructionsPlaceholder:
     'Empty: Claude Code gets the text assembled from the servers.',
@@ -116,13 +131,17 @@ export const profiles: typeof french = {
   changedTools: 'Changed',
   results,
   noSnapshotCount: 'no snapshot',
-  server: 'Server',
+  show: 'Show',
   changed: 'changed',
   declared: 'declared by the server',
   fromName: 'guessed from the name',
   expand: (name) => `Expand the description of ${name}`,
   collapse: (name) => `Collapse the description of ${name}`,
   groupBox: (nature, server) => `${nature} tools of ${server}`,
+  toolsOf: (server) => `Tools of ${server}`,
+  object: 'Object',
+  otherObjects: 'other',
+  toolDetails: 'Tool details',
   modeLegend: (server) => <>Mode of {server}</>,
   laterTools: (server) => (
     <>
@@ -148,7 +167,6 @@ export const profiles: typeof french = {
   searchPlaceholder: 'Name, original name or description',
   filter: 'Filter',
   noMatch: 'No tool matches this search.',
-  noTool: 'No tool.',
   clearSearch: 'Clear search',
   unlistedHidden: 'Hidden without a switch',
   unlistedHiddenHelp:
