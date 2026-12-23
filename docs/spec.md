@@ -1593,7 +1593,7 @@ Passée sur des units transitoires `systemd --user` lancées sous les directives
 
 Les logs du Gateway et les appels de tools se lisent dans Grafana, ou dans tout autre backend derrière un Collecteur. L'export est une fonction du Gateway, éteinte par défaut, et marche de la même façon avec le binaire et l'image docker.
 
-Livrée, recette passée le 2026-12-23, sauf le lien de Loki vers Tempo dans Grafana, à corriger côté Grafana.
+Livrée, recette passée le 2026-12-23. Elle a trouvé le lien de Loki vers Tempo vide dans Grafana, corrigé avant la clôture.
 
 **Contenu**
 
@@ -1612,7 +1612,7 @@ Livrée, recette passée le 2026-12-23, sauf le lien de Loki vers Tempo dans Gra
 
 Passée avec le binaire installé du poste et le Collecteur d'exemple (`docs/otel.md`), qui reçoit sur `127.0.0.1:4318` et relaie à un Grafana distant par un réseau privé, en gRPC. Les erreurs et les fuites ont été provoquées sur un second Gateway, isolé, servi par le même binaire avec le fixture `echo` de `packages/e2e`.
 
-- Un appel depuis une vraie Session apparaît dans Loki et dans Tempo sous le même `trace_id`, avec les attributs de `docs/otel.md`. `mcp.session.id` manque sur ces appels, comme `docs/otel.md` l'annonce. Dans Grafana, le passage de Tempo à Loki est réglé, et une requête équivalente (service et `trace_id`), passée par l'API, trouve les lignes de l'appel. Le passage de Loki à Tempo ne marche pas : la source Loki provisionnée a une `url` vide, car Grafana lit `${__value.raw}` comme une variable d'environnement. Écrit `$${__value.raw}`, le champ garde sa valeur, vérifié sur un Grafana 13.3.1 jetable. Les liens n'ont pas été cliqués dans l'interface.
+- Un appel depuis une vraie Session apparaît dans Loki et dans Tempo sous le même `trace_id`, avec les attributs de `docs/otel.md`. `mcp.session.id` manque sur ces appels, comme `docs/otel.md` l'annonce. Dans Grafana, le passage de Tempo à Loki est réglé, et une requête équivalente (service et `trace_id`), passée par l'API, trouve les lignes de l'appel. Le passage de Loki à Tempo ouvrait une requête vide : Grafana lisait `${__value.raw}`, dans le fichier de provisioning, comme une variable d'environnement. Écrit `$${__value.raw}` puis redéployé, le champ a sa valeur dans le Grafana en ligne, et le `trace_id` d'une ligne de Loki, demandé à Tempo par l'API, donne la trace de l'appel. Les liens n'ont pas été cliqués dans l'interface.
 - Un `tool_error`, un `gateway_error` (`crashed`) et un `timeout` (`gateway_error` aussi) apparaissent dans les deux backends avec leur `outcome` et leur `errorCode`. Le `tool_error` n'a pas d'`errorCode`, car le tool n'en donne pas.
 - Un appel à `fs_list_directory` donne une trace qui va du Gateway à l'API de fichiers : le span `GET /fs/:driveId/list-directory*path` a pour parent celui du Gateway. L'API lit donc `traceparent`.
 - Aucune valeur du Coffre n'apparaît dans Loki ni dans Tempo. Un Secret témoin, écrit sur stderr en texte et en JSON, passé en argument et renvoyé par le tool, arrive dans Loki toujours sous la forme `«secret:temoin»`. Pour ce test, `--log-payloads` était actif et le Collecteur gardait les payloads et ne masquait rien. Les vraies valeurs n'ont pas été comparées une à une : une recherche des formes connues (clés Heroku, Grafana et Coolify, URI Mongo, `Bearer`) sur les lignes du poste n'a rien trouvé.
