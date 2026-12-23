@@ -8,6 +8,7 @@ import {
   type JSONRPCMessage,
   LOG_LEVEL_META_KEY,
   type LoggingLevel,
+  ProtocolError,
   SdkError,
   SdkErrorCode,
   type Tool,
@@ -61,13 +62,30 @@ export interface CrashInfo {
   message: string;
   /** The last lines of stderr, masked, 50 at most. */
   stderrTail: string[];
+  /**
+   * Set when the start failed twice: what the `server/discover` probe met,
+   * then why `initialize` failed on the process launched after it.
+   */
+  afterProbe?: { outcome: ProbeOutcome; cause: string };
 }
+
+/** Why a `server/discover` probe got no answer. */
+export type ProbeOutcome = 'silence' | 'exit';
+
+/**
+ * How a start learns the revision of the server. `probe` sends
+ * `server/discover` under a short deadline, `full-probe` gives it the whole
+ * startup deadline, and `initialize` skips it.
+ */
+export type Handshake = 'probe' | 'full-probe' | 'initialize';
 
 /** The server never got to answer: a start that counts as a crash. */
 export class ServerStartError extends Error {
   constructor(
     message: string,
     readonly crash: CrashInfo,
+    /** `initialize`, sent without a probe, got a JSON-RPC error. */
+    readonly initializeRefused = false,
   ) {
     super(message);
   }
@@ -146,6 +164,12 @@ const PROBE_MISSES_BEFORE_HANG = 2;
 export const STDERR_TAIL_LINES = 50;
 /** How long the exit status of a dead server is waited for. */
 const EXIT_STATUS_WAIT_MS = 4000;
+/** How long `server/discover` has, or half the startup deadline if that is less. */
+const DISCOVER_PROBE_TIMEOUT_MS = 10_000;
+const PROBE_FAILURE: Record<ProbeOutcome, string> = {
+  silence: 'did not answer server/discover',
+  exit: 'exited on server/discover',
+};
 /** Added to the startup deadline for the SDK's own timeout, a backstop only. */
 const START_BACKSTOP_MS = 1000;
 /** What an unconfigured Session asks of a `2026-07-28` server. */
@@ -183,6 +207,8 @@ export interface RunningServer {
   memoryBytes(): Promise<number | undefined>;
   /** What this instance declared at its handshake, with its tools as of now. */
   snapshot(): Snapshot;
+  /** The container this instance runs in, when the Gateway named it. */
+  readonly container: string | undefined;
   call(
     tool: string,
     args: Record<string, unknown> | undefined,
@@ -233,28 +259,49 @@ export interface RunningServerHooks {
   mask?: (text: string) => string;
 }
 
-/**
- * Launches one entry and keeps the single SDK client that every Session shares.
- * Concurrent calls go through it without a lock or a queue: the client assigns
- * its own request ids.
- */
-export async function startRunningServer(
+interface ConnectionDeps {
+  platform: Platform;
+  log: Logger;
+  env: Readonly<Record<string, string>>;
+  mask: (text: string) => string;
+  /** Registers on the client what must be heard from the first message on. */
+  wire(client: Client): void;
+  onToolsChanged(client: Client, tools: Tool[]): void;
+  tapOutgoing: (message: JSONRPCMessage) => JSONRPCMessage;
+}
+
+/** One process that answered its handshake and listed its tools. */
+interface Connection {
+  spec: LaunchSpec;
+  client: Client;
+  transport: PlatformStdioTransport;
+  tools: Tool[];
+  stderr: ReturnType<typeof createStderrRelay>;
+  stderrTail: string[];
+  /** How the process ended, or undefined when it never ran or lingers. */
+  exitOf(): Promise<ExitStatus | undefined>;
+}
+
+/** An attempt to connect that failed, its process already stopped. */
+class AttemptError extends Error {
+  constructor(
+    readonly crash: CrashInfo,
+    readonly probe: ProbeOutcome | undefined,
+    readonly initializeRefused: boolean,
+  ) {
+    super(crash.message);
+  }
+}
+
+/** Launches one process and connects a new SDK client to it, once. */
+async function connectOnce(
   spec: LaunchSpec,
-  platform: Platform,
-  log: Logger,
-  env: Readonly<Record<string, string>>,
-  hooks: RunningServerHooks = {},
-): Promise<RunningServer> {
-  let tools: Tool[] = [];
-  const snapshot = (): Snapshot => ({
-    format: SNAPSHOT_FORMAT,
-    tools,
-    instructions: client.getInstructions(),
-    serverVersion: pickVersion(client.getServerVersion()),
-    protocolVersion: client.getNegotiatedProtocolVersion() ?? '',
-  });
+  handshake: Handshake,
+  deadlineMs: number,
+  { platform, log, env, mask, ...hooks }: ConnectionDeps,
+): Promise<Connection> {
   // `auto` probes with `server/discover` and falls back to `initialize`.
-  const client = new Client(CLIENT_INFO, {
+  const client: Client = new Client(CLIENT_INFO, {
     capabilities: {},
     versionNegotiation: { mode: 'auto' },
     listChanged: {
@@ -268,23 +315,14 @@ export async function startRunningServer(
             });
             return;
           }
-          if (!ready || stopping || items === null) return;
-          tools = items;
-          hooks.onToolsChanged?.(snapshot());
+          if (items !== null) hooks.onToolsChanged(client, items);
         },
       },
     },
   });
 
-  /** The calls in flight, by the key the Gateway gave them. */
-  const cancelServerCall = new Map<number, (reason?: string) => void>();
-  /** The id the client gave each of those calls. */
-  const callOfClientId = new Map<string | number, number>();
-  let nextCallKey = 0;
-
   // What the entry's own env holds can show up on stderr: it never leaves
   // the Gateway unmasked.
-  const mask = hooks.mask ?? ((text: string) => text);
   const stderrTail: string[] = [];
   const stderr = createStderrRelay({
     server: spec.name,
@@ -292,6 +330,11 @@ export async function startRunningServer(
     platform,
     mask,
   });
+
+  /** Whether the probe got its answer, or there is no probe. */
+  let answered = handshake === 'initialize';
+  let silent = false;
+  let probeDeadline: Timer | undefined;
 
   const { container } = spec;
   const transport = new PlatformStdioTransport(platform, {
@@ -308,15 +351,14 @@ export async function startRunningServer(
       if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift();
       stderr.line(line);
     },
-    tapOutgoing(message) {
-      const call = readCallKey(message);
-      if (call === undefined) return message;
-      callOfClientId.set(call.id, call.key);
-      return call.message;
+    onResponse() {
+      if (silent) return;
+      answered = true;
+      probeDeadline?.cancel();
     },
+    tapOutgoing: hooks.tapOutgoing,
   });
 
-  /** How the process ended, or undefined when it never ran or lingers. */
   async function exitOf(): Promise<ExitStatus | undefined> {
     const exited = transport.exitStatus;
     if (exited === undefined) return undefined;
@@ -331,73 +373,35 @@ export async function startRunningServer(
     }
   }
 
-  let ready = false;
-  let stopping = false;
-  let crashed = false;
-  let probeTimer: Timer | undefined;
+  hooks.wire(client);
 
-  /** The first of the end of the process and a stuck server wins. */
-  async function declareCrash(cause: 'exit' | 'hang', message: string) {
-    if (crashed || stopping) return;
-    crashed = true;
-    probeTimer?.cancel();
-    stderr.close();
-    if (cause === 'hang') await transport.close().catch(() => {});
-    const status = await exitOf();
-    hooks.onExit?.({
-      cause,
-      code: status?.code ?? null,
-      signal: status?.signal ?? null,
-      message,
-      stderrTail: [...stderrTail],
-    });
-  }
-  client.onclose = () => {
-    // Until the handshake is over, the failure is reported by `start` itself.
-    if (!ready || stopping) return;
-    void declareCrash('exit', `server ${spec.name} exited`);
-  };
-  client.onerror = (error) => {
-    log.warn('server.error', { server: spec.name, message: error.message });
-  };
-  // A server that cancels one of its own requests has nothing to cancel here:
-  // the Gateway relays none. It can still name a request of the Gateway, and
-  // that one is the Session's to hear about. Any other id is ignored.
-  client.setNotificationHandler('notifications/cancelled', (notification) => {
-    const { requestId, reason } = notification.params;
-    if (requestId === undefined) return;
-    const key = callOfClientId.get(requestId);
-    if (key !== undefined) cancelServerCall.get(key)?.(reason);
-  });
-  // A server's own log goes to the Gateway's journal, never to a Session (C7).
-  client.setNotificationHandler('notifications/message', (notification) => {
-    const { level, logger, data } = notification.params;
-    log[LOG_LEVEL_OF[level]]('server.message', {
-      server: spec.name,
-      serverLevel: level,
-      ...(logger !== undefined && { logger }),
-      message: typeof data === 'string' ? data : JSON.stringify(data),
-    });
-    hooks.onServerMessage?.({
-      level,
-      ...(logger !== undefined && { logger }),
-      data,
-    });
-  });
-
-  // One deadline for the whole start, on the platform's clock. The SDK's own
+  // The deadline of the attempt, on the platform's clock. The SDK's own
   // timeouts only back it up.
   let startTimedOut = false;
   const startDeadline = platform.setTimer(() => {
     startTimedOut = true;
     void transport.close().catch(() => {});
-  }, spec.startupTimeoutMs);
-  const backstop = spec.startupTimeoutMs + START_BACKSTOP_MS;
+  }, deadlineMs);
+  if (handshake === 'probe') {
+    probeDeadline = platform.setTimer(
+      () => {
+        silent = true;
+        void transport.close().catch(() => {});
+      },
+      Math.min(DISCOVER_PROBE_TIMEOUT_MS, spec.startupTimeoutMs / 2),
+    );
+  }
+  const backstop = deadlineMs + START_BACKSTOP_MS;
+  let connected = false;
   try {
-    await client.connect(transport, { timeout: backstop });
-    ({ tools } = await client.listTools(undefined, { timeout: backstop }));
+    await client.connect(transport, {
+      timeout: backstop,
+      ...(handshake === 'initialize' && { prior: { kind: 'legacy' } }),
+    });
+    connected = true;
+    const { tools } = await client.listTools(undefined, { timeout: backstop });
+    return { spec, client, transport, tools, stderr, stderrTail, exitOf };
   } catch (error) {
-    stopping = true;
     await client.close().catch(() => {});
     await transport.close().catch(() => {});
     stderr.close();
@@ -411,17 +415,203 @@ export async function startRunningServer(
       status === undefined
         ? reason
         : `${reason} (${status.signal ?? `exit code ${status.code}`})`;
-    throw new ServerStartError(message, {
-      cause: 'start',
+    let probe: ProbeOutcome | undefined;
+    if (!answered && !startTimedOut) {
+      if (silent) probe = 'silence';
+      else if (transport.endedByItself) probe = 'exit';
+    }
+    throw new AttemptError(
+      {
+        cause: 'start',
+        code: status?.code ?? null,
+        signal: status?.signal ?? null,
+        message,
+        stderrTail: [...stderrTail],
+      },
+      probe,
+      handshake === 'initialize' &&
+        !connected &&
+        error instanceof ProtocolError,
+    );
+  } finally {
+    startDeadline.cancel();
+    probeDeadline?.cancel();
+  }
+}
+
+export interface StartOptions {
+  /** `probe` when left out. */
+  handshake?: Handshake;
+  /**
+   * The same entry, ready for a second process: a new container name. Without
+   * it, a probe that gets no answer fails the start.
+   */
+  relaunch?: () => Promise<LaunchSpec>;
+}
+
+/**
+ * A process that stays silent on `server/discover`, or ends on it, is replaced
+ * by a new one that is sent `initialize` first: some SDKs do not survive the
+ * probe (spec section 5.2). `startupTimeout` covers both.
+ */
+async function connectWithRelaunch(
+  spec: LaunchSpec,
+  { handshake = 'probe', relaunch }: StartOptions,
+  deps: ConnectionDeps,
+): Promise<Connection> {
+  const { platform, log } = deps;
+  const startedAt = platform.now();
+  let first: AttemptError;
+  try {
+    return await connectOnce(spec, handshake, spec.startupTimeoutMs, deps);
+  } catch (error) {
+    if (!(error instanceof AttemptError)) throw error;
+    first = error;
+  }
+  const { probe } = first;
+  if (probe === undefined || relaunch === undefined) {
+    throw new ServerStartError(
+      first.message,
+      first.crash,
+      first.initializeRefused,
+    );
+  }
+  const next = await relaunch();
+  log.info('server.relaunched', { server: spec.name, reason: probe });
+  try {
+    return await connectOnce(
+      next,
+      'initialize',
+      spec.startupTimeoutMs - (platform.now() - startedAt),
+      deps,
+    );
+  } catch (error) {
+    if (!(error instanceof AttemptError)) throw error;
+    const message = `${PROBE_FAILURE[probe]}, then failed on initialize: ${error.message}`;
+    throw new ServerStartError(
+      message,
+      {
+        ...error.crash,
+        message,
+        afterProbe: { outcome: probe, cause: error.message },
+      },
+      error.initializeRefused,
+    );
+  }
+}
+
+/**
+ * Launches one entry and keeps the single SDK client that every Session shares.
+ * Concurrent calls go through it without a lock or a queue: the client assigns
+ * its own request ids.
+ */
+export async function startRunningServer(
+  spec: LaunchSpec,
+  platform: Platform,
+  log: Logger,
+  env: Readonly<Record<string, string>>,
+  hooks: RunningServerHooks = {},
+  options: StartOptions = {},
+): Promise<RunningServer> {
+  let tools: Tool[] = [];
+  const snapshot = (): Snapshot => ({
+    format: SNAPSHOT_FORMAT,
+    tools,
+    instructions: client.getInstructions(),
+    serverVersion: pickVersion(client.getServerVersion()),
+    protocolVersion: client.getNegotiatedProtocolVersion() ?? '',
+  });
+
+  /** The calls in flight, by the key the Gateway gave them. */
+  const cancelServerCall = new Map<number, (reason?: string) => void>();
+  /** The id the client gave each of those calls. */
+  const callOfClientId = new Map<string | number, number>();
+  let nextCallKey = 0;
+
+  /** The client of the process that was kept: set once it is ready. */
+  let ready: Client | undefined;
+  let stopping = false;
+  let crashed = false;
+  let probeTimer: Timer | undefined;
+
+  const connection = await connectWithRelaunch(spec, options, {
+    platform,
+    log,
+    env,
+    mask: hooks.mask ?? ((text: string) => text),
+    tapOutgoing(message) {
+      const call = readCallKey(message);
+      if (call === undefined) return message;
+      callOfClientId.set(call.id, call.key);
+      return call.message;
+    },
+    onToolsChanged(source, items) {
+      if (source !== ready || stopping) return;
+      tools = items;
+      hooks.onToolsChanged?.(snapshot());
+    },
+    wire(source) {
+      source.onclose = () => {
+        // Until the handshake is over, the failure is reported by the start.
+        if (source !== ready || stopping) return;
+        void declareCrash('exit', `server ${spec.name} exited`);
+      };
+      source.onerror = (error) => {
+        log.warn('server.error', { server: spec.name, message: error.message });
+      };
+      // A server that cancels one of its own requests has nothing to cancel
+      // here: the Gateway relays none. It can still name a request of the
+      // Gateway, and that one is the Session's to hear about. Any other id is
+      // ignored.
+      source.setNotificationHandler(
+        'notifications/cancelled',
+        (notification) => {
+          const { requestId, reason } = notification.params;
+          if (requestId === undefined) return;
+          const key = callOfClientId.get(requestId);
+          if (key !== undefined) cancelServerCall.get(key)?.(reason);
+        },
+      );
+      // A server's own log goes to the Gateway's journal, never to a Session
+      // (C7).
+      source.setNotificationHandler('notifications/message', (notification) => {
+        const { level, logger, data } = notification.params;
+        log[LOG_LEVEL_OF[level]]('server.message', {
+          server: spec.name,
+          serverLevel: level,
+          ...(logger !== undefined && { logger }),
+          message: typeof data === 'string' ? data : JSON.stringify(data),
+        });
+        hooks.onServerMessage?.({
+          level,
+          ...(logger !== undefined && { logger }),
+          data,
+        });
+      });
+    },
+  });
+  const { client, transport, stderr, stderrTail } = connection;
+  const { container } = connection.spec;
+  tools = connection.tools;
+
+  /** The first of the end of the process and a stuck server wins. */
+  async function declareCrash(cause: 'exit' | 'hang', message: string) {
+    if (crashed || stopping) return;
+    crashed = true;
+    probeTimer?.cancel();
+    stderr.close();
+    if (cause === 'hang') await transport.close().catch(() => {});
+    const status = await connection.exitOf();
+    hooks.onExit?.({
+      cause,
       code: status?.code ?? null,
       signal: status?.signal ?? null,
       message,
       stderrTail: [...stderrTail],
     });
-  } finally {
-    startDeadline.cancel();
   }
-  ready = true;
+
+  ready = client;
   log.info('server.started', {
     server: spec.name,
     pid: transport.pid,
@@ -474,13 +664,14 @@ export async function startRunningServer(
     // A container runs under dockerd, outside the server's sub-cgroup: its own
     // cgroup is read instead (spec section 8.8), with the env `docker run` had.
     memoryBytes: () =>
-      spec.container === undefined
+      container === undefined
         ? transport.memoryBytes()
         : containerMemoryBytes(
             platform,
-            { ...env, ...spec.env },
-            spec.container,
+            { ...env, ...connection.spec.env },
+            container,
           ),
+    container,
     snapshot,
     async call(tool, args, options = {}) {
       if (crashed) {

@@ -42,6 +42,13 @@ export const HealthLastCrashSchema = z.object({
   signal: z.string().nullable(),
   /** 50 lines at most, masked. Freed by the next successful start. */
   stderr_tail: z.array(z.string()),
+  /**
+   * Present when the start failed twice: `server/discover` got no answer, then
+   * `initialize` failed on a new process.
+   */
+  after_probe: z
+    .object({ outcome: z.enum(['silence', 'exit']), cause: z.string() })
+    .optional(),
 });
 
 export const HealthServerSchema = z.object({

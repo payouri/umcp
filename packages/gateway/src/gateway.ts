@@ -254,6 +254,12 @@ export function createGateway(deps: GatewayDeps): Gateway {
           code: lastCrash.code,
           signal: lastCrash.signal,
           stderr_tail: lastCrash.stderrTail.map(masker.mask),
+          ...(lastCrash.afterProbe !== undefined && {
+            after_probe: {
+              outcome: lastCrash.afterProbe.outcome,
+              cause: masker.mask(lastCrash.afterProbe.cause),
+            },
+          }),
         },
       }),
     };

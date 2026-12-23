@@ -92,3 +92,27 @@ test('docker_memory_replaced names the -m and the --memory-swap it ignores', () 
     '-m 256m et --memory-swap 512m sont ignorés : memoryMax 1G est passé à docker en -m à la place',
   );
 });
+
+test('a start that failed twice reads in French, in failure or after a Discovery', () => {
+  const twice =
+    'exited on server/discover, then failed on initialize: boom (exit code 1)';
+  const said =
+    's’est arrêté sur server/discover, puis a échoué sur initialize : boom (exit code 1)';
+  const text = (code: 'discovery_failed' | 'entry_failed', message: string) =>
+    problemText({
+      code,
+      severity: 'error',
+      carrier: { kind: 'entry', name: 'a' },
+      message,
+    });
+
+  expect(
+    text('discovery_failed', `Discovery failed, no tool exposed: ${twice}`),
+  ).toBe(`découverte en échec, aucun tool exposé : ${said}`);
+  expect(
+    text(
+      'entry_failed',
+      `5 crashes in a row, the last one because it failed to start: ${twice}`,
+    ),
+  ).toBe(`le serveur est en échec : ${said}`);
+});

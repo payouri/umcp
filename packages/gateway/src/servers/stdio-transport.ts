@@ -1,4 +1,6 @@
 import {
+  isJSONRPCErrorResponse,
+  isJSONRPCResultResponse,
   type JSONRPCMessage,
   ReadBuffer,
   serializeMessage,
@@ -29,6 +31,11 @@ export interface StdioTransportOptions extends SpawnOptions {
    */
   tapOutgoing?(message: JSONRPCMessage): JSONRPCMessage;
   /**
+   * Each time the server answers a request, result or error. An error that
+   * names no request answers none: the SDK client would go on waiting.
+   */
+  onResponse?(): void;
+  /**
    * Called wherever the server ends or is stopped, to kill the container the
    * process leads: `docker run` does not stop it when the client is killed
    * (spec section 9.5). Never rejects.
@@ -56,7 +63,8 @@ export class PlatformStdioTransport implements Transport {
   private child?: SpawnedProcess;
   private stdout?: ReadableStreamDefaultReader<Uint8Array>;
   private ended = false;
-  private closing = false;
+  private closing?: Promise<void>;
+  private selfEnded = false;
 
   constructor(
     private readonly platform: Platform,
@@ -75,6 +83,11 @@ export class PlatformStdioTransport implements Transport {
   /** How the process ended, once it has. Undefined until a spawn succeeded. */
   get exitStatus(): Promise<ExitStatus> | undefined {
     return this.child?.exited;
+  }
+
+  /** The server ended before anyone asked it to stop. */
+  get endedByItself(): boolean {
+    return this.selfEnded;
   }
 
   start(): Promise<void> {
@@ -108,7 +121,10 @@ export class PlatformStdioTransport implements Transport {
     // Another process of the server's group can still hold stdout: it must
     // neither be heard nor outlive the server.
     this.stdout?.cancel().catch(() => {});
-    if (!this.closing && this.child !== undefined) this.reap(this.child);
+    if (!this.closing) {
+      this.selfEnded = true;
+      if (this.child !== undefined) this.reap(this.child);
+    }
     this.onclose?.();
   }
 
@@ -139,10 +155,15 @@ export class PlatformStdioTransport implements Transport {
    * The stop sequence: close stdin and wait 2 s; `SIGTERM` to every process
    * of the server and wait 2 s; then `SIGKILL`. Resolves once nothing is left.
    */
-  async close(): Promise<void> {
+  close(): Promise<void> {
     const child = this.child;
-    if (child === undefined || this.closing) return;
-    this.closing = true;
+    if (child === undefined) return Promise.resolve();
+    // The SDK closes too: each caller waits for the same end.
+    this.closing ??= this.stopProcess(child);
+    return this.closing;
+  }
+
+  private async stopProcess(child: SpawnedProcess): Promise<void> {
     const platform = this.platform;
     const gone = child.release();
     // A rejection is read by the last step, or it would go unhandled.
@@ -202,6 +223,12 @@ export class PlatformStdioTransport implements Transport {
             continue;
           }
           if (message === null) break;
+          if (
+            isJSONRPCResultResponse(message) ||
+            (isJSONRPCErrorResponse(message) && message.id !== undefined)
+          ) {
+            this.options.onResponse?.();
+          }
           this.onmessage?.(message);
         }
       }

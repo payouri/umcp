@@ -69,6 +69,8 @@ const failureOf = (promise: Promise<unknown>) =>
 /** Calls the tool that makes the fake server exit, and waits for the crash. */
 async function crashOnce(t: Awaited<ReturnType<typeof setup>>) {
   const call = failureOf(t.server.call('crash', {}));
+  // The handshake goes through before the clock jumps over the probe deadline.
+  await t.platform.advance(0);
   // Long enough for any backoff, short of the 5 minutes of a stable run.
   await t.platform.advance(30 * SECOND);
   return call;

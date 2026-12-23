@@ -5,6 +5,40 @@ import type { EditorState } from './editor-state.ts';
 /** A piece of the reason: plain text, or a technical name the header sets in mono. */
 export type ReasonPart = string | { mono: string };
 
+type ProbeOutcome = NonNullable<
+  NonNullable<StateServer['last_crash']>['after_probe']
+>['outcome'];
+
+const PROBE_MET: Record<ProbeOutcome, string> = {
+  silence: 'n’a pas répondu à ',
+  exit: 's’est arrêté sur ',
+};
+
+/** A start that failed twice: the probe got no answer, then `initialize` failed. */
+function probeFailure(outcome: ProbeOutcome, cause: string): ReasonPart[] {
+  return [
+    PROBE_MET[outcome],
+    { mono: 'server/discover' },
+    ', puis a échoué sur ',
+    { mono: 'initialize' },
+    ` : ${cause}`,
+  ];
+}
+
+const PROBE_MESSAGE =
+  /(did not answer|exited on) server\/discover, then failed on initialize: ([\s\S]*)$/;
+
+/** The same, read back from a message of the Gateway, which may quote it after a lead. */
+export function probeFailureIn(message: string): ReasonPart[] | undefined {
+  const match = PROBE_MESSAGE.exec(message);
+  if (match === null) return undefined;
+  const [, met, cause = ''] = match;
+  return probeFailure(met === 'exited on' ? 'exit' : 'silence', cause);
+}
+
+export const reasonText = (parts: readonly ReasonPart[]) =>
+  parts.map((part) => (typeof part === 'string' ? part : part.mono)).join('');
+
 function missingReason(missing: readonly string[]): ReasonPart[] {
   const lead =
     missing.length > 1 ? 'Secrets absents ou vides' : 'Secret absent ou vide';
@@ -52,6 +86,23 @@ export function discoveryCause(problem: Problem): string | undefined {
   return /^Discovery failed, no tool exposed: ([\s\S]+)$/.exec(
     problem.message,
   )?.[1];
+}
+
+/**
+ * The « Cause » line of the header: what the two attempts of a start met, in
+ * `crashed` and `failed`, or else what made a Discovery fail.
+ */
+export function headerCause(
+  { state, last_crash: crash }: StateServer,
+  discoveryFailed: Problem | undefined,
+): ReasonPart[] | undefined {
+  const twice =
+    state === 'crashed' || state === 'failed' ? crash?.after_probe : undefined;
+  if (twice !== undefined) return probeFailure(twice.outcome, twice.cause);
+  if (discoveryFailed === undefined) return undefined;
+  const cause = discoveryCause(discoveryFailed);
+  if (cause === undefined) return undefined;
+  return probeFailureIn(cause) ?? [cause];
 }
 
 export type DetailSection = 'errors' | 'crash' | 'calls' | 'snapshot';

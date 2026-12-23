@@ -1,3 +1,4 @@
+import { PassThrough } from 'node:stream';
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LOG_LEVEL_META_KEY,
@@ -297,5 +298,75 @@ export function relayProgram(
       return createRelayServer(spy()).connect(transport);
     }
     serveStdio(() => createRelayServer(spy()), { transport });
+  };
+}
+
+/** How one process of `probeShyProgram` behaves. */
+export interface ProbeShyBehaviour {
+  /**
+   * What `server/discover` does, when it comes first. `silence` leaves it
+   * unanswered and exits with code 1 at the next line, as `mcp/time` does.
+   */
+  onProbe?: 'silence' | 'exit';
+  /** What `initialize` does: `serve` by default. */
+  onInitialize?: 'serve' | 'refuse' | 'silence' | 'exit';
+  /** The version the server declares. */
+  version?: string;
+  /** What it writes on stderr as it starts. */
+  stderr?: string;
+}
+
+/**
+ * A fake `2025-11-25` process whose SDK does not survive `server/discover`.
+ * `behaviour` is read at each launch, with the number of the process. Each
+ * launch adds to `firstMethods` the method it was sent first.
+ */
+export function probeShyProgram(
+  firstMethods: string[],
+  behaviour: (launch: number) => ProbeShyBehaviour = () => ({}),
+): FakeProgram {
+  let launches = 0;
+  return ({ stdin, stdout, stderr, exit }) => {
+    const {
+      onProbe = 'silence',
+      onInitialize = 'serve',
+      version = '1.0.0',
+      stderr: written,
+    } = behaviour(launches++);
+    if (written !== undefined) stderr.write(`${written}\n`);
+    const input = new PassThrough();
+    let opened = false;
+    let deaf = false;
+    stdin.on('end', () => exit(deaf ? 1 : 0));
+    stdin.on('data', (chunk: Buffer) => {
+      if (deaf) return exit(1);
+      if (opened) return void input.write(chunk);
+      opened = true;
+      const { id, method } = z
+        .object({ id: z.number().or(z.string()), method: z.string() })
+        .parse(JSON.parse(String(chunk).split('\n')[0] ?? ''));
+      firstMethods.push(method);
+      if (method === 'server/discover') {
+        if (onProbe === 'exit') return exit(1);
+        deaf = true;
+        return;
+      }
+      if (onInitialize === 'exit') return exit(2);
+      if (onInitialize === 'silence') return;
+      if (onInitialize === 'refuse') {
+        const error = { code: -32603, message: 'initialize refused' };
+        return void stdout.write(
+          `${JSON.stringify({ jsonrpc: '2.0', id, error })}\n`,
+        );
+      }
+      const server = new McpServer({ name: 'shy', version });
+      server.registerTool(
+        'ping_me',
+        { description: 'Answers.', inputSchema: z.object({}) },
+        () => ({ content: [{ type: 'text', text: 'pong' }] }),
+      );
+      void server.connect(new StdioServerTransport(input, stdout));
+      input.write(chunk);
+    });
   };
 }

@@ -1,4 +1,5 @@
 import type { Problem, ProblemCode } from '@umcp/contracts';
+import { probeFailureIn, reasonText } from './server-detail-model.ts';
 
 /** Who carries a Problem, as the operator reads it. */
 export function carrierLabel({ carrier }: Problem): string {
@@ -77,7 +78,10 @@ const DETAILED: Partial<
   discovery_failed: [
     [
       /^Discovery failed, no tool exposed: ([\s\S]*)$/,
-      ([, cause = '']) => `découverte en échec, aucun tool exposé : ${cause}`,
+      ([, cause = '']) => {
+        const twice = probeFailureIn(cause);
+        return `découverte en échec, aucun tool exposé : ${twice === undefined ? cause : reasonText(twice)}`;
+      },
     ],
     [/^the server exposes no tool$/, () => 'le serveur n’expose aucun tool'],
   ],
@@ -174,6 +178,9 @@ export function problemText({ code, message, line, column }: Problem): string {
   }
   const lead = LEAD[code];
   if (lead === undefined) return message;
+  // The count of crashes around it is in English: only the two attempts stay.
+  const twice = code === 'entry_failed' ? probeFailureIn(message) : undefined;
+  if (twice !== undefined) return `${lead} : ${reasonText(twice)}`;
   const place =
     line !== undefined && column !== undefined
       ? ` (ligne ${line}, colonne ${column})`

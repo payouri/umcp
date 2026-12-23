@@ -35,6 +35,7 @@ import {
   CallCancelledError,
   type CallOptions,
   type CrashInfo,
+  type Handshake,
   type LaunchSpec,
   type RunningServer,
   ServerCallError,
@@ -50,6 +51,11 @@ export const MAX_CONSECUTIVE_CRASHES = 5;
 export const STABLE_RUN_MS = 5 * 60_000;
 const BACKOFF_STEP_MS = 1000;
 const BACKOFF_CAP_MS = 30_000;
+/** The first revision whose servers answer `server/discover`. */
+const FIRST_MODERN_REVISION = '2026-07-28';
+
+const isLegacy = (revision: string | undefined) =>
+  revision !== undefined && revision !== '' && revision < FIRST_MODERN_REVISION;
 
 /**
  * How long a call waits before the launch that follows crash number
@@ -81,6 +87,7 @@ export interface LastCrash {
   signal: string | null;
   /** Freed by the next successful start. */
   stderrTail: string[];
+  afterProbe?: CrashInfo['afterProbe'];
 }
 
 /** A call that waits for, or runs on, a server. */
@@ -277,6 +284,22 @@ export async function createAggregatedServer(
   let starting: Promise<Live> | undefined;
   /** Bumped by `restart`: a start that began before it is out of date. */
   let restarts = 0;
+  // Kept in memory only (spec section 9.6). The Snapshot of a legacy server
+  // lets a start skip `server/discover`, until something asks for a new probe.
+  let probesAsked = 0;
+  let probesDone = 0;
+  /**
+   * `initialize` sent without a probe was refused: the probe gets all the time.
+   * It stays set while the starts end in `2026-07-28`, or a slow server of that
+   * revision would fail every other start.
+   */
+  let initializeRefused = false;
+  const nextHandshake = (): Handshake => {
+    if (initializeRefused) return 'full-probe';
+    return probesAsked === probesDone && isLegacy(snapshot?.protocolVersion)
+      ? 'initialize'
+      : 'probe';
+  };
   let inFlight = 0;
   const calls = new Set<CallInFlight>();
   let nextCallId = 0;
@@ -392,6 +415,7 @@ export async function createAggregatedServer(
       code: crash.code,
       signal: crash.signal,
       stderrTail: crash.stderrTail,
+      ...(crash.afterProbe !== undefined && { afterProbe: crash.afterProbe }),
     };
     if (error instanceof UnlaunchableError) {
       // Retrying cannot help: the cause is outside the server.
@@ -512,7 +536,6 @@ export async function createAggregatedServer(
           ? { plan: dockerPlan, container }
           : undefined,
       launchingWith,
-      container: container?.name,
     };
   }
 
@@ -564,6 +587,8 @@ export async function createAggregatedServer(
           let live: Live | undefined;
           let early: CrashInfo | undefined;
           let running: RunningServer;
+          const handshake = nextHandshake();
+          const asked = probesAsked;
           try {
             // No check to make leaves no await, like a launcher with no
             // managed runtime below.
@@ -589,6 +614,18 @@ export async function createAggregatedServer(
                   else onCrash(live, crash);
                 },
               },
+              {
+                handshake,
+                // A new plan: a docker entry takes another container name.
+                relaunch: async () => {
+                  // Nothing more is launched for a start that is out of date.
+                  if (stopped || generation !== restarts) {
+                    throw new Error('the start was given up');
+                  }
+                  const again = resolveLaunch();
+                  return again.launchingWith(await prepareLaunch(again));
+                },
+              },
             );
           } catch (error) {
             // A restart asked for during the start wants the env as it is now,
@@ -597,6 +634,8 @@ export async function createAggregatedServer(
               plan = resolveLaunch();
               continue;
             }
+            initializeRefused =
+              error instanceof ServerStartError && error.initializeRefused;
             registerCrash(
               error instanceof ServerStartError
                 ? error.crash
@@ -629,11 +668,23 @@ export async function createAggregatedServer(
             plan = resolveLaunch();
             continue;
           }
+          const started = running.snapshot();
+          if (handshake !== 'initialize') probesDone = asked;
+          else if (
+            JSON.stringify(started.serverVersion) !==
+            JSON.stringify(snapshot?.serverVersion)
+          ) {
+            // Updated outside the Gateway: it may speak a newer revision.
+            probesAsked += 1;
+          }
+          if (isLegacy(started.protocolVersion)) initializeRefused = false;
           live = {
             server: running,
             calls: 0,
             startedAt: platform.now(),
-            ...(plan.container !== undefined && { container: plan.container }),
+            ...(running.container !== undefined && {
+              container: running.container,
+            }),
           };
           current = live;
           retryAt = undefined;
@@ -865,6 +916,7 @@ export async function createAggregatedServer(
     },
 
     setOptions(options) {
+      probesAsked += 1;
       spec.startupTimeoutMs = options.startupTimeoutMs;
       spec.callTimeoutMs = options.callTimeoutMs;
       spec.idleTimeoutMs = options.idleTimeoutMs;
@@ -881,6 +933,7 @@ export async function createAggregatedServer(
 
     async restart() {
       restarts += 1;
+      probesAsked += 1;
       forgetCrashes();
       failure = undefined;
       disarm();

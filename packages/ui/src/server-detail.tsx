@@ -35,16 +35,17 @@ import {
 import {
   type DetailSection,
   detailSections,
-  discoveryCause,
+  headerCause,
   entryOpensOnLoad,
   nextEntryOpen,
+  type ReasonPart,
   serverReason,
 } from './server-detail-model.ts';
 import { StateLabel } from './server-list.tsx';
 import { ServerEntry } from './server-page.tsx';
 import { errorsQueryOptions, useServerAction } from './state-query.ts';
 
-const muted = (text: string) => (
+const muted = (text: ReactNode) => (
   <p className="text-sm text-(color:--muted-foreground)">{text}</p>
 );
 
@@ -134,6 +135,17 @@ function CrashDetails({
   );
 }
 
+const reasonNodes = (parts: readonly ReasonPart[]) =>
+  parts.map((part) =>
+    typeof part === 'string' ? (
+      part
+    ) : (
+      <span key={part.mono} className="mono-inline">
+        {part.mono}
+      </span>
+    ),
+  );
+
 /**
  * The state first: the name, the state, why, and in `crashed` and `failed`
  * the crash that holds it down, with the actions beside them.
@@ -154,8 +166,7 @@ function StateHeader({
   const failed = server.state === 'failed';
   const crash =
     server.state === 'crashed' || failed ? server.last_crash : undefined;
-  const cause =
-    discoveryFailed === undefined ? undefined : discoveryCause(discoveryFailed);
+  const cause = headerCause(server, discoveryFailed);
   return (
     <section
       aria-labelledby="server-name"
@@ -188,17 +199,9 @@ function StateHeader({
       </ResourceScope>
       <div className="flex flex-col gap-1">
         <p className="text-sm">
-          {serverReason(server, discoveryFailed).map((part) =>
-            typeof part === 'string' ? (
-              part
-            ) : (
-              <span key={part.mono} className="mono-inline">
-                {part.mono}
-              </span>
-            ),
-          )}
+          {reasonNodes(serverReason(server, discoveryFailed))}
         </p>
-        {cause !== undefined && muted(`Cause : ${cause}`)}
+        {cause !== undefined && muted(<>Cause : {reasonNodes(cause)}</>)}
       </div>
       {crash !== undefined && (
         <CrashDetails server={server} crash={crash} now={now} />

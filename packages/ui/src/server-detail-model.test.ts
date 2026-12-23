@@ -6,8 +6,10 @@ import {
   discoveryCause,
   entryEdited,
   entryOpensOnLoad,
+  headerCause,
   nextEntryOpen,
   type ReasonPart,
+  reasonText,
   serverReason as reasonParts,
 } from './server-detail-model.ts';
 
@@ -226,4 +228,34 @@ test('the cause of a failed Discovery is read from its Problem, without the lead
   expect(
     discoveryCause({ ...discovery, message: 'the server exposes no tool' }),
   ).toBeUndefined();
+});
+
+const failedTwice = (outcome: 'silence' | 'exit') => ({
+  ...crash,
+  cause: 'start' as const,
+  after_probe: { outcome, cause: 'boom (exit code 1)' },
+});
+
+test('a start that failed twice says what the probe met, then why initialize failed', () => {
+  for (const state of ['crashed', 'failed'] as const) {
+    const cause = headerCause(
+      server(state, { last_crash: failedTwice('silence') }),
+      undefined,
+    );
+    expect(reasonText(cause ?? [])).toBe(
+      'n’a pas répondu à server/discover, puis a échoué sur initialize : boom (exit code 1)',
+    );
+  }
+  const exited = headerCause(
+    server('crashed', { last_crash: failedTwice('exit') }),
+    discovery,
+  );
+  expect(reasonText(exited ?? [])).toBe(
+    's’est arrêté sur server/discover, puis a échoué sur initialize : boom (exit code 1)',
+  );
+});
+
+test('the cause of another failed Discovery is shown as written', () => {
+  expect(headerCause(server('sleeping'), discovery)).toEqual(['timeout']);
+  expect(headerCause(server('sleeping'), undefined)).toBeUndefined();
 });
