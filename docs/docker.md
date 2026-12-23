@@ -25,6 +25,8 @@ UMCP_IMAGE=umcp:local docker compose -f compose.yaml -f compose.build.yaml build
 
 Garder ensuite `UMCP_IMAGE=umcp:local` dans `.env`.
 
+L'image garde les licences de ce que le binaire embarque dans `/usr/share/doc/umcp/` : `THIRD_PARTY_LICENSES.txt` pour les paquets et les polices, `LICENSE-bun.md` pour le runtime Bun.
+
 ## Démarrer
 
 Dans un dossier vide, télécharger `compose.yaml` au tag de la version voulue, ici `v1.7.0` :
