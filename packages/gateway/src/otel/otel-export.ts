@@ -1,6 +1,7 @@
 import { type OtelSettings, TraceparentSchema } from '@umcp/contracts';
 import type { Platform } from '@umcp/platform';
 import type { LogFields, LogLine } from '../log/logger.ts';
+import type { SecretLookup } from '../secrets/env.ts';
 import { createExportQueue, type OpenExportSender } from './export-queue.ts';
 
 /** A span that ended, as it waits for the collector. */
@@ -46,6 +47,8 @@ export interface OtelExportOptions {
   /** The mask of the logger: the spans leave under the same one. */
   mask: <T>(value: T) => T;
   onLoadFailure: (error: unknown) => void;
+  /** The Vault, for the headers of both queues (`ExportQueueOptions.secrets`). */
+  secrets: SecretLookup;
 }
 
 const FAILED_OUTCOMES: ReadonlySet<string> = new Set([
@@ -64,16 +67,18 @@ const randomId = (bytes: number) =>
   crypto.getRandomValues(Buffer.alloc(bytes)).toString('hex');
 
 export function createOtelExport(options: OtelExportOptions): OtelExport {
-  const { platform, mask, onLoadFailure } = options;
+  const { platform, mask, onLoadFailure, secrets } = options;
   const lines = createExportQueue({
     platform,
     onLoadFailure,
     open: openLogSender,
+    secrets,
   });
   const spans = createExportQueue({
     platform,
     onLoadFailure,
     open: openSpanSender,
+    secrets,
   });
   let on = false;
 

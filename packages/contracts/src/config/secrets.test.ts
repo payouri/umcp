@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  headerValueFault,
+  looksLikeSecretHeader,
   looksLikeSecretName,
   SECRET_NAME_MAX_LENGTH,
   SECRET_NAME_PATTERN,
@@ -115,4 +117,35 @@ test.each([
   ['LOG_LEVEL', false],
 ])('%s looks like a secret: %s', (name, expected) => {
   expect(looksLikeSecretName(name)).toBe(expected);
+});
+
+describe('headerValueFault', () => {
+  test.each(['Bearer dummy', '${secret:otel/authorization}', ''])(
+    'takes %p',
+    (value) => {
+      expect(headerValueFault(value)).toBeUndefined();
+    },
+  );
+
+  test.each([
+    'Bearer ${secret:otel/token}',
+    '${secret:bad name}',
+    '${TOKEN}',
+    'Bearer dummy\nX-Other: 1',
+    'clé €',
+  ])('refuses %p without quoting it', (value) => {
+    const fault = headerValueFault(value);
+    expect(fault).toBeDefined();
+    expect(fault).not.toContain('dummy');
+  });
+});
+
+test.each([
+  ['Authorization', true],
+  ['Proxy-Authorization', true],
+  ['Cookie', true],
+  ['x-api-key', true],
+  ['X-Scope-OrgID', false],
+])('looksLikeSecretHeader(%s)', (header, expected) => {
+  expect(looksLikeSecretHeader(header)).toBe(expected);
 });

@@ -163,3 +163,30 @@ test('the three Problems of the Gateway memory ceiling read in French', () => {
     'le memory.max du Gateway n’a pas pu être écrit, une fuite n’est donc pas plafonnée : EACCES',
   );
 });
+
+test.each([
+  [
+    'otel_secret_unusable',
+    'the Secret otel/authorization of settings.otel.headers is absent or empty: nothing is sent to the collector',
+    'le Secret otel/authorization, cité par un en-tête du Collecteur, est absent ou vide : rien n’est envoyé au Collecteur',
+  ],
+  [
+    'otel_secret_unusable',
+    'the Secret a, b of settings.otel.headers holds a line break or a character outside Latin-1: nothing is sent to the collector',
+    'les Secrets a, b contiennent un saut de ligne ou un caractère hors Latin-1, qu’un en-tête n’accepte pas : rien n’est envoyé au Collecteur',
+  ],
+  [
+    'secret_plaintext',
+    'settings.otel.headers.Authorization looks like a secret written in plain text: move it to the Vault',
+    'l’en-tête Authorization du Collecteur ressemble à un secret écrit en clair : créez un Secret, puis citez-le par ${secret:<nom>} dans la Config',
+  ],
+] as const)('the headers of the collector: %s', (code, message, expected) => {
+  expect(
+    problemText({
+      code,
+      severity: 'error',
+      carrier: { kind: 'gateway' },
+      message,
+    }),
+  ).toBe(expected);
+});

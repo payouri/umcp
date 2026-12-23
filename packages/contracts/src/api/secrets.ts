@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { SECRET_NAME_PATTERN } from '../config/secrets.ts';
 import { ErrorSchema } from './health.ts';
 
-/** `ok`, `empty` (a value of zero characters) or `orphan` (no entry references it). */
+/** `ok`, `empty` (a value of zero characters) or `orphan` (nothing in the Config references it). */
 export const SecretStateSchema = z.enum(['ok', 'empty', 'orphan']);
 export type SecretState = z.infer<typeof SecretStateSchema>;
 
@@ -14,6 +14,8 @@ export const SecretInfoSchema = z.object({
   updated_at: z.string(),
   /** The entries whose `env` references the Secret. */
   entries: z.array(z.string()),
+  /** The headers of `settings.otel.headers` that reference the Secret. */
+  otel_headers: z.array(z.string()),
   /** `empty` wins over `orphan`: an empty Secret breaks the entries that use it. */
   state: SecretStateSchema,
 });

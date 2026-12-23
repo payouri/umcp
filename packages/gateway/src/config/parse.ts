@@ -22,6 +22,7 @@ import {
   ServerEntrySchema,
   type Settings,
   SettingsSchema,
+  secretRefName,
   secretRefs,
   secretUseFaults,
 } from '@umcp/contracts';
@@ -98,6 +99,11 @@ export interface ParsedConfig {
   servers: ServerSpec[];
   /** What the file itself holds, not what the runtime adds. */
   problems: Problem[];
+  /**
+   * The headers of `settings.otel.headers` that cite a Secret, read as written
+   * whatever else is wrong: a discarded `otel` uses it again once it is fixed.
+   */
+  otelSecretHeaders: Array<{ header: string; secret: string }>;
 }
 
 /** A fault that makes the whole file unusable: the last valid Config stays. */
@@ -123,6 +129,7 @@ export const EMPTY_PARSED: ParsedConfig = {
   entries: [],
   servers: [],
   problems: [],
+  otelSecretHeaders: [],
 };
 
 export function formatIssues(error: ZodError): string {
@@ -163,6 +170,16 @@ function writtenSecretRefs(entry: unknown): string[] {
     }
   }
   return secretRefs(env);
+}
+
+function writtenOtelRefs(settings: unknown): ParsedConfig['otelSecretHeaders'] {
+  if (!isObject(settings) || !isObject(settings.otel)) return [];
+  const { headers } = settings.otel;
+  if (!isObject(headers)) return [];
+  return Object.entries(headers).flatMap(([header, value]) => {
+    const secret = typeof value === 'string' ? secretRefName(value) : undefined;
+    return secret === undefined ? [] : [{ header, secret }];
+  });
 }
 
 /** The keys of `value` that `known` does not list. */
@@ -495,6 +512,7 @@ export function parseConfig(text: string): ParseResult {
       entries,
       servers,
       problems,
+      otelSecretHeaders: writtenOtelRefs(raw.settings),
     },
   };
 }

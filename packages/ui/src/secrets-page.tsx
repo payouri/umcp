@@ -307,6 +307,12 @@ function SecretRow({
             </dd>
           </div>
         </dl>
+        {secret.otel_headers.length > 0 && (
+          <p className="text-sm text-(color:--muted-foreground)">
+            Envoyé avec les logs et les traces dans{' '}
+            <OtelHeaders headers={secret.otel_headers} />.
+          </p>
+        )}
         {secret.state === 'orphan' && (
           <p className="text-sm text-(color:--muted-foreground)">
             Aucune entrée ne l'utilise encore.
@@ -335,6 +341,17 @@ function SecretRow({
   );
 }
 
+/** Which headers of the collector a Secret fills, in a sentence. */
+function OtelHeaders({ headers }: { headers: readonly string[] }) {
+  return (
+    <>
+      {headers.length > 1 ? 'les en-têtes' : 'l’en-tête'}{' '}
+      <span className="mono-inline wrap-anywhere">{headers.join(', ')}</span> du
+      Collecteur
+    </>
+  );
+}
+
 /** Deleting a referenced Secret is confirmed with the entries it breaks in view. */
 function DeleteDialog({
   client,
@@ -346,22 +363,34 @@ function DeleteDialog({
   onClose: () => void;
 }) {
   const remove = useDeleteSecret(client);
-  const { name, entries } = secret;
+  const { name, entries, otel_headers: headers } = secret;
   return (
     <ConfirmDialog
       resourceKey={secretResource(name)}
       title={`Supprimer ${name} ?`}
       description={
-        entries.length === 0 ? (
+        entries.length === 0 && headers.length === 0 ? (
           <p>Aucune entrée ne référence ce Secret.</p>
         ) : (
           <>
-            <p>Ces entrées passeront en Config manquante (config_missing) :</p>
-            <ul className="mt-2 list-disc pl-5">
-              {entries.map((entry) => (
-                <li key={entry}>{entry}</li>
-              ))}
-            </ul>
+            {entries.length > 0 && (
+              <>
+                <p>
+                  Ces entrées passeront en Config manquante (config_missing) :
+                </p>
+                <ul className="mt-2 list-disc pl-5">
+                  {entries.map((entry) => (
+                    <li key={entry}>{entry}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {headers.length > 0 && (
+              <p className={entries.length > 0 ? 'mt-2' : undefined}>
+                L’export des logs et des traces s’arrêtera : ce Secret remplit{' '}
+                <OtelHeaders headers={headers} />.
+              </p>
+            )}
           </>
         )
       }

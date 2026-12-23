@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { headerValueFault } from './secrets.ts';
 
 /** Entries and Profiles: the name is a URL segment and the tool prefix. */
 export const SERVER_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -152,12 +153,29 @@ export type ServerEntry = z.infer<typeof ServerEntrySchema>;
 export const LogLevelSchema = z.enum(['error', 'warn', 'info', 'debug']);
 export type LogLevel = z.infer<typeof LogLevelSchema>;
 
+/** A token of RFC 9110: what a header name is made of. */
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+const HeaderValue = z.string().superRefine((value, context) => {
+  const fault = headerValueFault(value);
+  if (fault !== undefined) {
+    context.addIssue({ code: 'custom', message: fault });
+  }
+});
+
 export const OtelSettingsSchema = z.object({
   endpoint: z
     .url({ protocol: /^https?$/, message: 'must be an http or https URL' })
     .meta({
       description:
         'Base URL of an OTLP/HTTP collector, such as "http://127.0.0.1:4318". The Gateway posts to `<endpoint>/v1/logs` and `<endpoint>/v1/traces`.',
+    }),
+  headers: z
+    .record(z.string().regex(HEADER_NAME_PATTERN), HeaderValue)
+    .optional()
+    .meta({
+      description: `HTTP headers added to every send, such as "Authorization". A value is plain, or a whole \${secret:<name>} reference to the Vault.`,
+      default: {},
     }),
 });
 export type OtelSettings = z.infer<typeof OtelSettingsSchema>;

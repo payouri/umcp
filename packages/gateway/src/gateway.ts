@@ -47,6 +47,7 @@ import {
   type ToolTable,
 } from './mcp/relay.ts';
 import { createMemoryCeiling } from './memory-ceiling.ts';
+import { plaintextHeaders, resolveHeaders } from './otel/headers.ts';
 import { createOtelExport } from './otel/otel-export.ts';
 import {
   configDir,
@@ -136,11 +137,13 @@ export interface Gateway {
 export function createGateway(deps: GatewayDeps): Gateway {
   // The logger is the only way out: it hides every Vault value (spec section 10.5).
   const masker = createMasker();
+  const secretValue = (name: string) => vault?.get(name);
   const otel = createOtelExport({
     platform: deps.platform,
     mask: masker.maskDeep,
     onLoadFailure: (error) =>
       log.error('otel.load_failed', { message: messageOf(error) }),
+    secrets: secretValue,
   });
   const log: Logger = createLogger({
     write: deps.write ?? ((line) => void process.stdout.write(line)),
@@ -174,6 +177,19 @@ export function createGateway(deps: GatewayDeps): Gateway {
   let vaultError: string | undefined;
   const memoryCeiling = createMemoryCeiling({ platform: deps.platform, log });
   const store: ConfigStore = createConfigStore(configPath(deps.env), log);
+
+  const configureExport = (settings: ParsedConfig['settings']) => {
+    masker.learn(plaintextHeaders(settings.otel?.headers));
+    otel.configure(settings.otel);
+  };
+  /** The Secrets that suspend the export now. */
+  const otelSecrets = () => {
+    const resolved = resolveHeaders(
+      store.config.settings.otel?.headers,
+      secretValue,
+    );
+    return resolved.ok ? { missing: [], unusable: [] } : resolved;
+  };
 
   const serverNamed = (name: string) =>
     servers.find((server) => server.name === name);
@@ -320,6 +336,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     log,
     servers: () => store.config.servers,
     entries: () => store.config.entries,
+    otelSecretHeaders: () => store.config.otelSecretHeaders,
     restart: (entries) => {
       for (const server of servers) {
         if (entries.includes(server.name)) restartInBackground(server);
@@ -414,6 +431,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
         .map(({ name }) => name),
       payloadsLogged: deps.logPayloads === true,
       logsExported: store.config.settings.otel !== undefined,
+      otelSecrets: otelSecrets(),
       memoryCeiling: memoryCeiling.status(),
     }).map((problem) => ({
       ...problem,
@@ -562,7 +580,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     if (snapshots === undefined) throw new Error('the Gateway has not started');
     return createAggregatedServer({
       spec,
-      secrets: (name) => vault?.get(name),
+      secrets: secretValue,
       platform: deps.platform,
       log,
       masker,
@@ -654,7 +672,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     });
     table = buildToolTable(servers, log);
     log.setLevel(after.logLevel ?? DEFAULT_LOG_LEVEL);
-    otel.configure(after.settings.otel);
+    configureExport(after.settings);
 
     const views = new Set(viewNames(after));
     for (const [view, relay] of relaysByView ?? []) {
@@ -728,7 +746,6 @@ export function createGateway(deps: GatewayDeps): Gateway {
       await store.load();
       const config = store.config;
       log.setLevel(config.logLevel ?? DEFAULT_LOG_LEVEL);
-      otel.configure(config.settings.otel);
 
       await memoryCeiling.apply(config.gatewayMemoryMax);
 
@@ -744,6 +761,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
         vaultError = messageOf(error);
         log.error('vault.unreadable', { message: vaultError });
       }
+      // Behind the Vault: a header may cite a Secret. The lines of before wait.
+      configureExport(config.settings);
 
       // Before anything is launched: the containers a previous Gateway on this
       // data directory left. Another Gateway's are not labelled with its id.

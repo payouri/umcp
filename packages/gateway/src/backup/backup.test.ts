@@ -46,6 +46,7 @@ function backupOver(values: Record<string, string>) {
       created_at: at,
       updated_at: at,
       entries: [],
+      otel_headers: [],
       state: 'ok',
     });
   };

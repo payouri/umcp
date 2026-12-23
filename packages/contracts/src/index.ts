@@ -222,6 +222,9 @@ export {
 export {
   type EnvValue,
   envValueParts,
+  headerValueFault,
+  isHeaderValue,
+  looksLikeSecretHeader,
   looksLikeSecretName,
   SECRET_NAME_MAX_LENGTH,
   SECRET_NAME_PATTERN,

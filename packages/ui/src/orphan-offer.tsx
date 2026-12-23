@@ -32,10 +32,12 @@ export function OrphanOffer({ client }: { client: Client }) {
     void queryClient.invalidateQueries({ queryKey: SECRETS_KEY });
   }, [loadedAt, queryClient]);
 
-  // A Secret is offered for deletion only once an entry has used it. The set
-  // grows while rendering, the way React adjusts state to new props.
+  // A Secret is offered for deletion only once an entry or a header of the
+  // collector has used it. The set grows while rendering, the way React adjusts
+  // state to new props.
   const newlyUsed = (secrets ?? []).filter(
-    ({ name, entries }) => entries.length > 0 && !used.has(name),
+    ({ name, entries, otel_headers: headers }) =>
+      (entries.length > 0 || headers.length > 0) && !used.has(name),
   );
   if (newlyUsed.length > 0) {
     setUsed(new Set([...used, ...newlyUsed.map(({ name }) => name)]));

@@ -50,27 +50,65 @@ const resource = () =>
     'host.name': hostname(),
   });
 
+/**
+ * The exporter adds the headers and the compression of `OTEL_EXPORTER_OTLP_*` to
+ * its own. Those variables belong to another program, whose key would then reach
+ * this collector: only the Config decides (spec section 15.5). The exporter reads
+ * them in its constructor, and nothing else runs meanwhile.
+ */
+function withoutExporterEnv<T>(construct: () => T): T {
+  const hidden = Object.entries(process.env).filter(([name]) =>
+    name.startsWith('OTEL_EXPORTER_OTLP_'),
+  );
+  for (const [name] of hidden) delete process.env[name];
+  try {
+    return construct();
+  } finally {
+    Object.assign(process.env, Object.fromEntries(hidden));
+  }
+}
+
 interface SdkExporter<Batch> {
   export(
     batch: Batch,
     done: (result: { code: number; error?: Error }) => void,
   ): void;
+  shutdown(): Promise<void>;
 }
 
-/** The connection to `<endpoint><path>`, and the one way to send through it. */
-function connect({ endpoint }: OtelSettings, path: string) {
+type Headers = Readonly<Record<string, string>>;
+type ExporterOptions = NonNullable<
+  ConstructorParameters<typeof OTLPTraceExporter>[0]
+>;
+
+/**
+ * The connection to `<endpoint><path>`, and the one way to send through it: an
+ * exporter made elsewhere would miss the headers and read the environment.
+ */
+function connect<Batch>(
+  { endpoint }: OtelSettings,
+  path: string,
+  construct: (options: ExporterOptions) => SdkExporter<Batch>,
+) {
   const url = signalUrl(endpoint, path);
   const agent = new (url.startsWith('https:') ? HttpsAgent : HttpAgent)({
     keepAlive: true,
     proxyEnv: process.env,
   });
-  return {
-    options: {
+  // The SDK asks for them at each request: they follow the Vault. One send at a
+  // time, so the batch and its headers cannot cross.
+  let sent: Headers = {};
+  const exporter = withoutExporterEnv(() =>
+    construct({
       url,
+      headers: async () => ({ ...sent }),
       timeoutMillis: SEND_TIMEOUT_MS,
       httpAgentOptions: () => agent,
-    },
-    post<Batch>(exporter: SdkExporter<Batch>, batch: Batch): Promise<void> {
+    }),
+  );
+  return {
+    post(batch: Batch, headers: Headers): Promise<void> {
+      sent = headers;
       return new Promise((resolve, reject) => {
         // The timeout of the SDK only counts silence: a response that never
         // ends would hold the queue, then the stop. Real time, not `Platform`,
@@ -84,6 +122,7 @@ function connect({ endpoint }: OtelSettings, path: string) {
         });
       });
     },
+    close: () => exporter.shutdown(),
   };
 }
 
@@ -116,11 +155,14 @@ export function createLogSender(target: OtelSettings): ExportSender<LogLine> {
     ],
   });
   const logger = provider.getLogger('umcp', GATEWAY_VERSION);
-  const connection = connect(target, '/v1/logs');
-  const exporter = new OTLPLogExporter(connection.options);
+  const connection = connect<ReadableLogRecord[]>(
+    target,
+    '/v1/logs',
+    (options) => new OTLPLogExporter(options),
+  );
 
   return {
-    send(lines) {
+    send(lines, headers) {
       for (const { ts, level, ...attributes } of lines) {
         const { traceId, spanId } = attributes;
         logger.emit({
@@ -139,9 +181,9 @@ export function createLogSender(target: OtelSettings): ExportSender<LogLine> {
       }
       const batch = records;
       records = [];
-      return connection.post(exporter, batch);
+      return connection.post(batch, headers);
     },
-    close: () => exporter.shutdown(),
+    close: connection.close,
   };
 }
 
@@ -170,11 +212,14 @@ export function createSpanSender(
     ],
   });
   const tracer = provider.getTracer('umcp', GATEWAY_VERSION);
-  const connection = connect(target, '/v1/traces');
-  const exporter = new OTLPTraceExporter(connection.options);
+  const connection = connect<ReadableSpan[]>(
+    target,
+    '/v1/traces',
+    (options) => new OTLPTraceExporter(options),
+  );
 
   return {
-    send(spans) {
+    send(spans, headers) {
       for (const span of spans) {
         making = span;
         const made = tracer.startSpan(
@@ -193,8 +238,8 @@ export function createSpanSender(
       }
       const batch = ended;
       ended = [];
-      return connection.post(exporter, batch);
+      return connection.post(batch, headers);
     },
-    close: () => exporter.shutdown(),
+    close: connection.close,
   };
 }

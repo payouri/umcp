@@ -20,18 +20,22 @@ const line = (n: number): LogLine => ({
 
 function setup(
   send: (lines: readonly LogLine[]) => Promise<void> = async () => {},
+  secrets: (name: string) => string | undefined = () => undefined,
 ) {
   const platform = createFakePlatform();
   const sent: string[][] = [];
   const opened: string[] = [];
   const closed: string[] = [];
+  const headers: Array<Readonly<Record<string, string>>> = [];
   const exporter = createExportQueue<LogLine>({
     platform,
     onLoadFailure: () => {},
+    secrets,
     open: async ({ endpoint }) => {
       opened.push(endpoint);
       return {
-        async send(lines) {
+        async send(lines, sentHeaders) {
+          headers.push(sentHeaders);
           sent.push(lines.map(({ event }) => event));
           await send(lines);
         },
@@ -39,7 +43,7 @@ function setup(
       };
     },
   });
-  return { platform, exporter, sent, opened, closed };
+  return { platform, exporter, sent, opened, closed, headers };
 }
 
 describe('export queue', () => {
@@ -147,6 +151,37 @@ describe('export queue', () => {
     exporter.push(line(2));
     await platform.advance(SEND_DELAY_MS);
     expect(opened).toEqual([target.endpoint]);
+  });
+
+  test('waits for the Secret of a header, and reads it again for each batch', async () => {
+    let value: string | undefined;
+    const { platform, exporter, sent, headers } = setup(undefined, () => value);
+    exporter.configure({
+      ...target,
+      headers: { Authorization: '${secret:otel/authorization}' },
+    });
+    exporter.push(line(1));
+    await platform.advance(SEND_DELAY_MS);
+    expect(sent).toEqual([]);
+
+    value = 'Bearer dummy-1';
+    await platform.advance(RETRY_DELAY_MS);
+    value = 'Bearer dummy-2';
+    exporter.push(line(2));
+    await platform.advance(SEND_DELAY_MS);
+    expect(sent).toEqual([['e1'], ['e2']]);
+    expect(headers).toEqual([
+      { Authorization: 'Bearer dummy-1' },
+      { Authorization: 'Bearer dummy-2' },
+    ]);
+  });
+
+  test('close does not wait for a suspended export', async () => {
+    const { exporter, sent } = setup();
+    exporter.configure({ ...target, headers: { a: '${secret:absent}' } });
+    exporter.push(line(1));
+    await exporter.close();
+    expect(sent).toEqual([]);
   });
 
   test('close sends what waits', async () => {

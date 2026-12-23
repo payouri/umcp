@@ -24,6 +24,7 @@ function input(over: Partial<ProblemInput> & { text?: string } = {}) {
     shortSecrets: [],
     payloadsLogged: false,
     logsExported: false,
+    otelSecrets: { missing: [], unusable: [] },
     ...over,
   } satisfies ProblemInput;
 }

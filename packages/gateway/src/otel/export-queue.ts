@@ -1,5 +1,7 @@
 import type { OtelSettings } from '@umcp/contracts';
 import type { Platform, Timer } from '@umcp/platform';
+import type { SecretLookup } from '../secrets/env.ts';
+import { resolveHeaders } from './headers.ts';
 
 /** What may wait for the collector, per signal: past it, the oldest is lost. */
 export const QUEUE_MAX_LINES = 2048;
@@ -16,7 +18,10 @@ export const STOP_FLUSH_MS = 2000;
 
 export interface ExportSender<Item> {
   /** Rejects when the collector did not take the items. */
-  send(items: readonly Item[]): Promise<void>;
+  send(
+    items: readonly Item[],
+    headers: Readonly<Record<string, string>>,
+  ): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -41,6 +46,11 @@ export interface ExportQueueOptions<Item> {
   /** The SDK did not load, so nothing can leave. */
   onLoadFailure: (error: unknown) => void;
   open: OpenExportSender<Item>;
+  /**
+   * The Vault, read again for each batch: a replaced value leaves with the next
+   * one. While a header cites a Secret that cannot be sent, nothing leaves.
+   */
+  secrets: SecretLookup;
 }
 
 /** A collector that answered with a refusal would refuse the same lines again. */
@@ -50,7 +60,7 @@ const isRefusal = (error: unknown) =>
 export function createExportQueue<Item>(
   options: ExportQueueOptions<Item>,
 ): ExportQueue<Item> {
-  const { platform, onLoadFailure, open } = options;
+  const { platform, onLoadFailure, open, secrets } = options;
   let target: OtelSettings | undefined;
   let decided = false;
   let closed = false;
@@ -95,13 +105,16 @@ export function createExportQueue<Item>(
   };
 
   const sendBatch = async (to: OtelSettings): Promise<boolean> => {
+    const resolved = resolveHeaders(to.headers, secrets);
+    // The items wait in the queue, and the next try reads the Vault again.
+    if (!resolved.ok) return false;
     const batch = queue.splice(0, BATCH_MAX_LINES);
     try {
       sender ??= open(to).catch((error: unknown) => {
         onLoadFailure(error);
         throw error;
       });
-      await (await sender).send(batch);
+      await (await sender).send(batch, resolved.headers);
       return true;
     } catch (error) {
       // Back in front, unless the export was turned off meanwhile.

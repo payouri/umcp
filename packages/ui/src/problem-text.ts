@@ -150,7 +150,24 @@ const DETAILED: Partial<
         `les instructions du Profil dépassent ${limit} caractères : elles sont coupées`,
     ],
   ],
+  otel_secret_unusable: [
+    [
+      /^the Secret (.*) of settings\.otel\.headers is absent or empty/,
+      ([, names = '']) =>
+        `${names.includes(',') ? 'les Secrets' : 'le Secret'} ${names}, ${names.includes(',') ? 'cités par des en-têtes' : 'cité par un en-tête'} du Collecteur, ${names.includes(',') ? 'sont absents ou vides' : 'est absent ou vide'} : rien n’est envoyé au Collecteur`,
+    ],
+    [
+      /^the Secret (.*) of settings\.otel\.headers holds/,
+      ([, names = '']) =>
+        `${names.includes(',') ? 'les Secrets' : 'le Secret'} ${names} ${names.includes(',') ? 'contiennent' : 'contient'} un saut de ligne ou un caractère hors Latin-1, qu’un en-tête n’accepte pas : rien n’est envoyé au Collecteur`,
+    ],
+  ],
   secret_plaintext: [
+    [
+      /^settings\.otel\.headers\.(\S+) looks like a secret/,
+      ([, header = '']) =>
+        `l’en-tête ${header} du Collecteur ressemble à un secret écrit en clair : créez un Secret, puis citez-le par \${secret:<nom>} dans la Config`,
+    ],
     [
       /^(.*?) looks? like a secret/,
       ([, names = '']) =>

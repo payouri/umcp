@@ -39,6 +39,8 @@ export interface SecretsAdminDeps {
   servers(): readonly ServerSpec[];
   /** Every entry of the Config now in service, disabled and invalid included. */
   entries(): readonly EntryOutcome[];
+  /** The headers of the collector that cite a Secret, in the Config now in service. */
+  otelSecretHeaders(): ReadonlyArray<{ header: string; secret: string }>;
   /** "Relancer" without Discovery: each entry drops its instance and re-reads the Vault. */
   restart(entries: readonly string[]): void;
   /** The queue every write of the Config file goes through. */
@@ -85,13 +87,18 @@ export function createSecretsAdmin(deps: SecretsAdminDeps): SecretsAdmin {
     updatedAt: Date;
   }): SecretInfo => {
     const entries = entriesOf(entry.name);
+    const otelHeaders = deps
+      .otelSecretHeaders()
+      .filter(({ secret }) => secret === entry.name)
+      .map(({ header }) => header);
+    const unused = entries.length === 0 && otelHeaders.length === 0;
     return {
       name: entry.name,
       created_at: entry.createdAt.toISOString(),
       updated_at: entry.updatedAt.toISOString(),
       entries,
-      state:
-        entry.value === '' ? 'empty' : entries.length === 0 ? 'orphan' : 'ok',
+      otel_headers: otelHeaders,
+      state: entry.value === '' ? 'empty' : unused ? 'orphan' : 'ok',
     };
   };
 

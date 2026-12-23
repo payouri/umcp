@@ -92,10 +92,41 @@ export function secretUseFaults(entry: {
   return faults;
 }
 
+/** What `node:http` takes in a header value: a tab, or a printable Latin-1 character. */
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
+export function isHeaderValue(value: string): boolean {
+  return HEADER_VALUE.test(value);
+}
+
+/**
+ * What is wrong with the value of a header of `settings.otel.headers` (spec
+ * section 10.2): plain text, or a whole Secret reference as in `env`. The
+ * reason never quotes the value.
+ */
+export function headerValueFault(value: string): string | undefined {
+  if (ENV_REFERENCE.test(value)) {
+    return 'environment reference not supported, use ${secret:…}';
+  }
+  if (usesSecretSyntax(value)) {
+    return secretRefName(value) === undefined
+      ? 'a secret reference must be the whole value and name a valid Secret'
+      : undefined;
+  }
+  return isHeaderValue(value)
+    ? undefined
+    : 'must hold no line break and no character outside Latin-1';
+}
+
 /** Variable names that suggest a Secret (spec section 10.3), in any case. */
 const SECRET_LIKE =
   /KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|URI|CONNECTION_STRING|DSN/i;
 
 export function looksLikeSecretName(variable: string): boolean {
   return SECRET_LIKE.test(variable);
+}
+
+/** `Authorization` and `Cookie` carry a credential under a name the list above misses. */
+export function looksLikeSecretHeader(header: string): boolean {
+  return looksLikeSecretName(header) || /auth|cookie/i.test(header);
 }

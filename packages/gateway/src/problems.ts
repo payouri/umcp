@@ -8,6 +8,7 @@ import type { ParsedConfig } from './config/parse.ts';
 import { dockerOverrides, planLaunch } from './launch/plan.ts';
 import type { ToolIssue } from './mcp/relay.ts';
 import type { CeilingStatus } from './memory-ceiling.ts';
+import { plaintextHeaders } from './otel/headers.ts';
 import { plaintextSecrets } from './secrets/env.ts';
 import { secretVariablesInCommandLine } from './servers/launch.ts';
 
@@ -40,6 +41,8 @@ export interface ProblemInput {
   payloadsLogged: boolean;
   /** Whether the log lines also go to a collector (`settings.otel`). */
   logsExported: boolean;
+  /** The Secrets that keep the headers of the collector from being built. */
+  otelSecrets: { missing: readonly string[]; unusable: readonly string[] };
   /** What became of the ceiling of the Gateway's own leaf. */
   memoryCeiling?: CeilingStatus;
 }
@@ -80,6 +83,36 @@ function gatewayMemoryProblems(input: ProblemInput): Problem[] {
         'settings.gatewayMemoryMax is ignored in process-group mode',
       ),
     );
+  }
+  return problems;
+}
+
+function otelProblems({ config, otelSecrets }: ProblemInput): Problem[] {
+  const problems: Problem[] = [];
+  const suspended = (message: string) =>
+    problems.push({
+      code: 'otel_secret_unusable',
+      severity: 'error',
+      carrier: { kind: 'gateway' },
+      message: `${message}: nothing is sent to the collector`,
+    });
+  if (otelSecrets.missing.length > 0) {
+    suspended(
+      `the Secret ${otelSecrets.missing.join(', ')} of settings.otel.headers is absent or empty`,
+    );
+  }
+  if (otelSecrets.unusable.length > 0) {
+    suspended(
+      `the Secret ${otelSecrets.unusable.join(', ')} of settings.otel.headers holds a line break or a character outside Latin-1`,
+    );
+  }
+  for (const { header } of plaintextHeaders(config.settings.otel?.headers)) {
+    problems.push({
+      code: 'secret_plaintext',
+      severity: 'warning',
+      carrier: { kind: 'config' },
+      message: `settings.otel.headers.${header} looks like a secret written in plain text: move it to the Vault`,
+    });
   }
   return problems;
 }
@@ -209,6 +242,7 @@ export function collectProblems(input: ProblemInput): Problem[] {
     });
   }
 
+  problems.push(...otelProblems(input));
   problems.push(...gatewayMemoryProblems(input));
 
   for (const issue of input.toolIssues) {

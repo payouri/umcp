@@ -52,37 +52,52 @@ async function start(options: Parameters<typeof startBinary>[0]) {
   return binary;
 }
 
-const config = (endpoint: string, mcpServers: Record<string, unknown>) =>
-  JSON.stringify({ mcpServers, settings: { otel: { endpoint } } });
+const config = (
+  endpoint: string,
+  mcpServers: Record<string, unknown>,
+  headers?: Record<string, string>,
+) => JSON.stringify({ mcpServers, settings: { otel: { endpoint, headers } } });
 
-test('the lines of the binary reach a collector, the Secret masked', async () => {
+const AUTHORIZATION = 'Bearer sk-e2e-otel-collector-9876543210';
+
+test('the lines and spans of the binary reach a collector that requires Authorization, the Secrets masked', async () => {
   let received = '';
   let traces = '';
   const endpoint = await listen((request, response) => {
+    const authorized = request.headers.authorization === AUTHORIZATION;
     request.on('data', (chunk: Buffer) => {
+      if (!authorized) return;
       if (request.url === '/v1/logs') received += chunk.toString();
       if (request.url === '/v1/traces') traces += chunk.toString();
     });
     request.on('end', () => {
-      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+      response
+        .writeHead(authorized ? 200 : 401, {
+          'content-type': 'application/json',
+        })
+        .end('{}');
     });
   });
   const { command, args } = echoMcpServers.echo;
   const binary = await start({
-    secrets: { witness: WITNESS },
-    configText: config(endpoint, {
-      // Prints the Secret of its env on stderr, then is the echo server.
-      echo: {
-        command: 'sh',
-        args: [
-          '-c',
-          'echo "witness is $WITNESS" >&2; exec "$0" "$@"',
-          command,
-          ...args,
-        ],
-        env: { WITNESS: '${secret:witness}' },
+    secrets: { witness: WITNESS, 'otel/authorization': AUTHORIZATION },
+    configText: config(
+      endpoint,
+      {
+        // Prints the Secret of its env on stderr, then is the echo server.
+        echo: {
+          command: 'sh',
+          args: [
+            '-c',
+            'echo "witness is $WITNESS" >&2; exec "$0" "$@"',
+            command,
+            ...args,
+          ],
+          env: { WITNESS: '${secret:witness}' },
+        },
       },
-    }),
+      { Authorization: '${secret:otel/authorization}' },
+    ),
   });
 
   const client = new Client(
@@ -121,6 +136,9 @@ test('the lines of the binary reach a collector, the Secret masked', async () =>
   expect(received).not.toContain(WITNESS);
   expect(traces).not.toContain(WITNESS);
   expect(binary.output()).not.toContain(WITNESS);
+  expect(received).not.toContain(AUTHORIZATION);
+  expect(traces).not.toContain(AUTHORIZATION);
+  expect(binary.output()).not.toContain(AUTHORIZATION);
 });
 
 const silent: RequestListener = () => {};

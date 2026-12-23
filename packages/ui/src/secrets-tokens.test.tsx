@@ -17,6 +17,7 @@ import {
   listTokensRoute,
   putSecretRoute,
   deleteTokenRoute,
+  patchSettingsRoute,
 } from '@umcp/contracts';
 import { Router } from 'wouter';
 import { INSTANT_CLOCK } from '../test/clock.ts';
@@ -196,6 +197,43 @@ test('deleting a referenced Secret lists the entries that become config_missing'
   );
   const { secrets } = await api().call(listSecretsRoute);
   expect(secrets.map(({ name }) => name)).toEqual(['old/KEY']);
+});
+
+test('a Secret that a header of the collector cites is used, and its deletion says so', async () => {
+  const polls = fakePolls();
+  const started = await openOn('Secrets');
+  await screen.findByRole('heading', { name: 'old/KEY' });
+  const timers = started.platform.pendingTimers;
+  await api().call(patchSettingsRoute, {
+    body: {
+      otel: {
+        endpoint: 'http://127.0.0.1:9',
+        headers: { Authorization: `\${secret:old/KEY}` },
+      },
+    },
+  });
+  // As above: the clock moves once the reload has armed its debounce.
+  await waitFor(() =>
+    expect(started.platform.pendingTimers).toBeGreaterThan(timers),
+  );
+  await started.platform.advance(200);
+  await started.gateway.settled();
+  polls.next();
+  await screen.findByRole('heading', { name: 'old/KEY' });
+  await waitFor(() =>
+    expect(secretRow('old/KEY').queryByText('Inutilisé')).toBeNull(),
+  );
+  const row = document.getElementById('secret-old/KEY');
+  expect(row?.textContent).toContain(
+    'Envoyé avec les logs et les traces dans l’en-tête Authorization du Collecteur.',
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Supprimer old/KEY' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent).toContain(
+    'L’export des logs et des traces s’arrêtera : ce Secret remplit l’en-tête Authorization du Collecteur.',
+  );
+  expect(dialog.textContent).not.toContain('config_missing');
 });
 
 test('cancelling the confirmation keeps the Secret', async () => {

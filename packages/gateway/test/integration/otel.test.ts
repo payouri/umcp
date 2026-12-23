@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { createServer } from 'node:http';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
@@ -73,16 +73,30 @@ const flat = (attributes: z.infer<typeof Attribute>[]) =>
     ]),
   );
 
-/** A fake collector: the OTLP/HTTP requests it took, decoded. */
-async function startCollector() {
+/**
+ * A fake collector: the OTLP/HTTP requests it took, decoded. With `expected`,
+ * it takes only those that carry that `Authorization`.
+ */
+async function startCollector(expected?: { authorization: string }) {
   const paths: string[] = [];
   const bodies: string[] = [];
+  const authorizations: Array<string | undefined> = [];
+  const refused: Array<string | undefined> = [];
+  const headers: IncomingHttpHeaders[] = [];
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => {
       body += chunk.toString();
     });
     request.on('end', () => {
+      const { authorization } = request.headers;
+      if (expected !== undefined && authorization !== expected.authorization) {
+        refused.push(authorization);
+        response.writeHead(401).end();
+        return;
+      }
+      authorizations.push(authorization);
+      headers.push(request.headers);
       paths.push(request.url ?? '');
       bodies.push(body);
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
@@ -100,6 +114,11 @@ async function startCollector() {
   return {
     endpoint: `http://127.0.0.1:${address.port}`,
     paths,
+    authorizations,
+    refused,
+    headers,
+    headersTo: (path: string) =>
+      headers.filter((_headers, index) => paths[index] === path),
     text: () => bodies.join(''),
     resources: () => payloads().map((p) => flat(p.resource.attributes)),
     records: () =>
@@ -139,8 +158,8 @@ afterEach(async () => {
 
 const ours = () => harness as Harness;
 
-async function collector() {
-  const made = await startCollector();
+async function collector(expected?: { authorization: string }) {
+  const made = await startCollector(expected);
   collectors.push(made);
   return made;
 }
@@ -508,5 +527,249 @@ describe('the span of a tool call', () => {
       expect(line).not.toHaveProperty('spanId');
     }
     expect(callLines()).toHaveLength(1);
+  });
+});
+
+const api = async (method: string, path: string, body?: unknown) => {
+  const response = await ours().gateway.fetch(
+    new Request(`http://127.0.0.1:${PORT}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        'content-type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  return response.text();
+};
+
+const putAuthorization = (value: string) =>
+  api('PUT', `/api/secrets/${encodeURIComponent('otel/authorization')}`, {
+    value,
+  });
+
+const suspended = () =>
+  ours()
+    .gateway.problems()
+    .filter((p) => p.code === 'otel_secret_unusable');
+
+describe('settings.otel.headers', () => {
+  const FIRST = 'Bearer sk-otel-canary-first-0123';
+  const SECOND = 'Bearer sk-otel-canary-second-456';
+  const authorized = (endpoint: string) => ({
+    otel: {
+      endpoint,
+      headers: { Authorization: '${secret:otel/authorization}' },
+    },
+  });
+
+  test('waits for the Secret, then follows its value, which shows nowhere', async () => {
+    const expected = { authorization: FIRST };
+    const otel = await collector(expected);
+    harness = await startHarness({ echo }, undefined, {
+      logPayloads: true,
+      settings: { ...authorized(otel.endpoint), logLevel: 'debug' },
+    });
+
+    // The Secret is absent: nothing leaves, and the rest goes on.
+    await call('hi');
+    await ours().platform.advance(10 * SEND_DELAY_MS);
+    await sleep(50);
+    expect([...otel.paths, ...otel.refused]).toEqual([]);
+    expect(suspended()).toMatchObject([
+      { severity: 'error', carrier: { kind: 'gateway' } },
+    ]);
+    expect(suspended()[0]?.message).toContain('otel/authorization');
+
+    await putAuthorization(FIRST);
+    expect(suspended()).toEqual([]);
+    await until(() => events(otel).includes('tool.call'));
+    expect(events(otel)).toContain('gateway.started');
+    expect(new Set(otel.authorizations)).toEqual(new Set([FIRST]));
+
+    expected.authorization = SECOND;
+    await putAuthorization(SECOND);
+    await call(`${FIRST} ${SECOND}`);
+    await until(() => otel.authorizations.includes(SECOND));
+    await until(() =>
+      otel.records().some((r) => r.fields.args?.toString().includes('«secret')),
+    );
+    expect(otel.refused).toEqual([]);
+
+    const seen = [
+      otel.text(),
+      ours().rawLines.join(''),
+      await api('GET', '/api/secrets'),
+      await api('GET', '/api/settings'),
+      await api('GET', '/api/state'),
+      await api('GET', '/health'),
+    ].join('');
+    expect(seen).not.toContain('sk-otel-canary');
+    expect(JSON.parse(await api('GET', '/api/secrets'))).toMatchObject({
+      secrets: [
+        {
+          name: 'otel/authorization',
+          entries: [],
+          otel_headers: ['Authorization'],
+          state: 'ok',
+        },
+      ],
+    });
+
+    // Deleted: suspended again.
+    await api(
+      'DELETE',
+      `/api/secrets/${encodeURIComponent('otel/authorization')}`,
+    );
+    expect(suspended()).toHaveLength(1);
+  });
+
+  test('the spans leave under the same headers, and wait for the same Secret', async () => {
+    const expected = { authorization: FIRST };
+    const otel = await collector(expected);
+    harness = await startHarness({ echo }, undefined, {
+      logPayloads: true,
+      settings: { ...authorized(otel.endpoint), logLevel: 'debug' },
+    });
+    const settle = async () => {
+      await ours().platform.advance(10 * SEND_DELAY_MS);
+      await sleep(50);
+    };
+    const authorizedAs = () =>
+      otel.headersTo('/v1/traces').map((headers) => headers.authorization);
+
+    // Absent, then with a value no header can hold: neither signal leaves.
+    await call('hi');
+    await settle();
+    await putAuthorization(`${FIRST}\n`);
+    await call('hi');
+    await settle();
+    expect(suspended()).toHaveLength(1);
+    expect([...otel.paths, ...otel.refused]).toEqual([]);
+
+    await putAuthorization(FIRST);
+    await until(() => otel.spans().length === 2);
+    expect(new Set(authorizedAs())).toEqual(new Set([FIRST]));
+
+    await settle();
+    expected.authorization = SECOND;
+    await putAuthorization(SECOND);
+    const session = await ours().connect();
+    await session
+      .callTool({ name: `echo_${SECOND}`, arguments: { text: FIRST } })
+      .catch(() => {});
+    await until(() => otel.spans().length === 3);
+    expect(authorizedAs().at(-1)).toBe(SECOND);
+    expect(otel.refused).toEqual([]);
+    expect(otel.spans().at(-1)?.name).toBe(
+      'tools/call echo_«secret:otel/authorization»',
+    );
+    const seen = [
+      otel.text(),
+      ours().rawLines.join(''),
+      await api('GET', '/api/secrets'),
+      await api('GET', '/api/settings'),
+      await api('GET', '/api/state'),
+      await api('GET', '/health'),
+    ].join('');
+    expect(seen).not.toContain('sk-otel-canary');
+
+    await settle();
+    await api(
+      'DELETE',
+      `/api/secrets/${encodeURIComponent('otel/authorization')}`,
+    );
+    const sent = otel.paths.length;
+    await call('hi');
+    await settle();
+    expect(otel.paths).toHaveLength(sent);
+    expect(otel.refused).toEqual([]);
+  });
+
+  test('a Secret cited by a discarded otel is still used', async () => {
+    harness = await startHarness({ echo }, undefined, {
+      settings: {
+        otel: {
+          endpoint: 'not a URL',
+          headers: { Authorization: '${secret:otel/authorization}' },
+        },
+      },
+    });
+    await putAuthorization(FIRST);
+    expect(await api('GET', '/api/secrets')).toContain('"state":"ok"');
+  });
+
+  test('a plaintext value under a secret name raises a Problem and is masked', async () => {
+    const otel = await collector({ authorization: FIRST });
+    harness = await startHarness({ echo }, undefined, {
+      logPayloads: true,
+      settings: {
+        otel: { endpoint: otel.endpoint, headers: { Authorization: FIRST } },
+        logLevel: 'debug',
+      },
+    });
+    await call(FIRST);
+    await until(() => events(otel).includes('tool.call'));
+    expect(otel.text()).not.toContain('sk-otel-canary');
+    expect(ours().rawLines.join('')).not.toContain('sk-otel-canary');
+    expect(
+      ours()
+        .gateway.problems()
+        .filter((p) => p.code === 'secret_plaintext'),
+    ).toMatchObject([{ carrier: { kind: 'config' } }]);
+  });
+
+  test('sends nothing from the OTEL_ variables of the environment', async () => {
+    const foreign = {
+      OTEL_EXPORTER_OTLP_HEADERS: 'authorization=Bearer foreign,x-foreign=1',
+      OTEL_EXPORTER_OTLP_LOGS_HEADERS: 'x-foreign-logs=1',
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: 'x-foreign-traces=1',
+      OTEL_EXPORTER_OTLP_COMPRESSION: 'gzip',
+      OTEL_EXPORTER_OTLP_LOGS_COMPRESSION: 'gzip',
+      OTEL_EXPORTER_OTLP_TRACES_COMPRESSION: 'gzip',
+    };
+    Object.assign(process.env, foreign);
+    try {
+      const otel = await collector();
+      harness = await startHarness({ echo }, undefined, {
+        settings: {
+          otel: { endpoint: otel.endpoint, headers: { 'X-Ours': 'team' } },
+        },
+      });
+      await call('hi');
+      await until(() => new Set(otel.paths).size === 2);
+      for (const headers of otel.headers) {
+        expect(headers).toMatchObject({ 'x-ours': 'team' });
+        expect(Object.keys(headers)).not.toContainAnyValues([
+          'authorization',
+          'x-foreign',
+          'x-foreign-logs',
+          'x-foreign-traces',
+          'content-encoding',
+        ]);
+      }
+      // Read by the exporter only: the rest of the process keeps them.
+      expect(process.env).toMatchObject(foreign);
+    } finally {
+      for (const name of Object.keys(foreign)) delete process.env[name];
+    }
+  });
+
+  test('discards a reference inside a longer value, without quoting it', async () => {
+    harness = await startHarness({ echo }, undefined, {
+      settings: {
+        otel: {
+          endpoint: 'http://127.0.0.1:4318',
+          headers: { Authorization: 'Bearer ${secret:otel/token}' },
+        },
+      },
+    });
+    const problem = ours()
+      .gateway.problems()
+      .find((p) => p.code === 'setting_discarded');
+    expect(problem?.message).toStartWith(
+      'settings.otel: headers.Authorization: a secret reference must be',
+    );
   });
 });
