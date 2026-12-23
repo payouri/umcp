@@ -59,7 +59,7 @@ Les cinq critères de succès. La recette de la V1 (section 15.2) les prouve un 
 - **Les APIs internes au-delà de la pilote** : elles s'ajouteront comme Modules, sans décision d'architecture.
 - **Les gains rapides sans Gateway** (installation sans wrapper `npm exec`, retrait du `mongodb-mcp-server` 1.10 du scope user) : une action ponctuelle hors de ce projet. Le « avant » reste la baseline mesurée.
 - **Flux SSE et notifications bureau ou push de l'UI** : un effort futur.
-- **Une version publique de l'outil** : un effort futur, qui nettoiera la Config d'exemple. Celle de ce spec porte des noms d'exemple.
+- **Une version publique de l'outil** : elle arrive en V1.6 (section 15.8).
 
 ## 2. Construire le Gateway (livrable 1)
 
@@ -1670,7 +1670,24 @@ L'apparence de l'UI suit `docs/design.md` (décision de la V1.5). Les parcours d
 
 ### 15.8 V1.6 : repo public
 
-Un repo public pour partager le projet, après le scrubbing des données sensibles et personnelles. Le contenu détaillé et la recette restent à écrire.
+Le projet se partage dans le repo `payouri/umcp`, sous licence MIT, sans donnée du poste où il est né.
+
+**Contenu**
+
+- **Historique** : celui du repo privé d'origine, réécrit commit par commit. Les noms propres au poste, les liens vers les issues privées et les adresses personnelles en sont retirés, dans les fichiers comme dans les messages. Les dates d'auteur n'ont pas changé.
+- **Exemples** : la Config d'exemple, les tests et les tâches du benchmark portent des noms inventés. Le Module fs montre comment lire une API HTTP (section 12), sans viser un serveur précis.
+- **Doc** : le README présente le projet et son installation. Les ADR résument les recherches dont ils sont issus, et la spec se lit sans autre source.
+- **Secrets** : `.gitleaks.toml` reprend les règles par défaut de gitleaks et écarte trois valeurs inventées par les tests.
+
+**Hors du projet** : le repo d'origine reste privé. Ses issues ne sont pas transférées, celles qui servent encore sont réécrites ici.
+
+**Recette**
+
+Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`.
+
+- Les commits de `main` et ceux que GitHub crée pour les PR ne portent que des adresses noreply.
+- gitleaks ne trouve rien sur tout l'historique. La recherche des noms propres au poste ne trouve rien dans les fichiers, leurs noms et les messages.
+- La CI passe sur `main`, avec ses sept jobs. Huit commits anciens passent aussi le lint, le typecheck et une partie des tests unitaires : la réécriture n'a pas cassé le code qu'elle a touché.
 
 ### 15.9 V1.7 : portabilité
 

@@ -38,7 +38,7 @@ Un seul binaire local, sans dépendance externe, qui écoute sur `127.0.0.1` der
 - Langue : français et anglais, au choix de l'utilisateur (spec, §11.7). Tous les écrans sont dans les deux langues. Un texte s'ajoute dans `packages/ui/src/i18n/fr` et `packages/ui/src/i18n/en`, jamais dans un composant : le lint le refuse. Les libellés doivent supporter des chaînes plus longues, sans largeur figée sur le texte.
 - Vocabulaire : celui de `CONTEXT.md` à la racine du repo (Gateway, Serveur agrégé, Profil, Coffre, Secret, Jeton, En échec, Problème…), y compris dans les libellés de l'UI.
 - Thème : l'UI suit `prefers-color-scheme`, sans sélecteur manuel. Les deux thèmes, clair et sombre, sont complets.
-- Ouvert : la licence du repo public n'est pas choisie. Tout asset embarqué doit rester compatible avec une licence open source quelconque. Les polices embarquées, Spline Sans et Spline Sans Mono, sont sous SIL Open Font License 1.1, et leur `OFL.txt` est livré avec elles.
+- Le repo est sous licence MIT. Tout asset embarqué doit être compatible avec elle. Les polices embarquées, Spline Sans et Spline Sans Mono, sont sous SIL Open Font License 1.1, et leur `OFL.txt` est livré avec elles.
 
 ## Brand Commitments
 
