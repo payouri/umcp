@@ -65,7 +65,10 @@
     "umcp/no-mock-module": "error"
   },
   "ignorePatterns": ["dist", "node_modules", "docs"],
-  "jsPlugins": ["./tools/lint/no-mock-module.ts"],
+  "jsPlugins": [
+    "./tools/lint/no-mock-module.ts",
+    "./tools/lint/no-raw-text.ts"
+  ],
   "overrides": [
     {
       "files": ["packages/platform/**"],
@@ -146,6 +149,17 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": ["packages/ui/src/**"],
+      "excludeFiles": [
+        "packages/ui/src/i18n/**",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "rules": {
+        "umcp-ui/no-raw-text": "error"
       }
     },
     {

@@ -11,6 +11,8 @@ export const common = {
   },
   configNotReloaded:
     "L'écriture est faite, mais la Config ne s'est pas rechargée à temps.",
+  /** The region of the toasts, for a screen reader. */
+  notifications: 'Notifications',
   copy: 'Copier',
   copyFailed: 'Impossible de copier.',
   /** What a screen says when the Gateway answers 503 for the Secrets. */

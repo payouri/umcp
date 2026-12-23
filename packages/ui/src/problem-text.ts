@@ -222,6 +222,23 @@ const issues = (t: Texts, reasons: string) =>
 const QUOTED: Partial<
   Record<ProblemCode, (t: Texts, message: string) => string>
 > = {
+  config_unreadable: (t, message) => {
+    if (message === 'the root must be an object') {
+      return t.problems.rootNotObject;
+    }
+    if (message === 'mcpServers must be an object') {
+      return t.problems.serversNotObject;
+    }
+    const reserved =
+      /^a Profile cannot be named (.*): the name is reserved$/.exec(
+        message,
+      )?.[1];
+    if (reserved !== undefined) return t.problems.profileReserved(reserved);
+    // The parser names a syntax error by a code, such as `ColonExpected`.
+    return /^[A-Za-z]+$/.test(message)
+      ? t.problems.configSyntax(message)
+      : message;
+  },
   entry_invalid: issues,
   entry_failed: describeCause,
   setting_discarded: (t, message) => {

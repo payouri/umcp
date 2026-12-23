@@ -35,7 +35,7 @@ Un seul binaire local, sans dépendance externe, qui écoute sur `127.0.0.1` der
 - Front React, Tailwind 4 et shadcn/ui (primitives Radix) copiés dans `packages/ui/src/components/ui/`, icônes `lucide-react`. Embarqué dans le binaire compilé par Bun.
 - CSP `default-src 'self'` : aucun asset externe, ni police ni script depuis un CDN, et aucun `<style>` injecté à l'exécution. Tout ce que l'UI charge est servi par le Gateway.
 - Les retours d'action suivent un cycle unique, fixé par la spec (§11.6, « Retours d'action ») : blocage par ressource, indicateur après un délai, durée minimale, pas de squelette ni de mise à jour optimiste.
-- Langue : français et anglais, au choix de l'utilisateur (spec, §11.7). Les écrans passent en anglais un par un, et restent en français d'ici là. Les libellés doivent supporter des chaînes plus longues, sans largeur figée sur le texte.
+- Langue : français et anglais, au choix de l'utilisateur (spec, §11.7). Tous les écrans sont dans les deux langues. Un texte s'ajoute dans `packages/ui/src/i18n/fr` et `packages/ui/src/i18n/en`, jamais dans un composant : le lint le refuse. Les libellés doivent supporter des chaînes plus longues, sans largeur figée sur le texte.
 - Vocabulaire : celui de `CONTEXT.md` à la racine du repo (Gateway, Serveur agrégé, Profil, Coffre, Secret, Jeton, En échec, Problème…), y compris dans les libellés de l'UI.
 - Thème : l'UI suit `prefers-color-scheme`, sans sélecteur manuel. Les deux thèmes, clair et sombre, sont complets.
 - Ouvert : la licence du repo public n'est pas choisie. Tout asset embarqué doit rester compatible avec une licence open source quelconque. Les polices embarquées, Spline Sans et Spline Sans Mono, sont sous SIL Open Font License 1.1, et leur `OFL.txt` est livré avec elles.

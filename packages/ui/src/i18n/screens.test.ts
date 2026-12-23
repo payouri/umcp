@@ -171,6 +171,11 @@ const PAYLOADS =
 
 test.each<[Problem['code'], string, string]>([
   [
+    'config_unreadable',
+    'ColonExpected',
+    'unreadable Config file: invalid JSON syntax (ColonExpected)',
+  ],
+  [
     'discovery_failed',
     `Discovery failed, no tool exposed: ${TWICE}`,
     `discovery failed, no tool exposed: ${TWICE}`,

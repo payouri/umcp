@@ -14,6 +14,7 @@
     "@umcp/contracts": "workspace:*",
     "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
+    "happy-dom": "catalog:",
     "zod": "catalog:"
   }
 }

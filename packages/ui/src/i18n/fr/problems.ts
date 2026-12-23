@@ -117,6 +117,11 @@ export const problems = {
     `le nom exposé ${name} est déjà pris : le tool n’est pas exposé`,
   nameTooLong: (name: string, length: string, limit: string) =>
     `le nom exposé ${name} fait ${length} caractères, au-delà de la limite de ${limit}`,
+  rootNotObject: 'la racine doit être un objet',
+  serversNotObject: 'mcpServers doit être un objet',
+  profileReserved: (name: string) =>
+    `un Profil ne peut pas s’appeler ${name} : ce nom est réservé`,
+  configSyntax: (code: string) => `syntaxe JSON incorrecte (${code})`,
   settingsNotObject:
     'settings doit être un objet : les valeurs par défaut s’appliquent.',
   settingDiscarded: (field: string, faults: string) =>

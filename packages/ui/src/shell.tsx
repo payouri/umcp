@@ -93,7 +93,7 @@ export function Shell({
           unseen={seen.unseen}
           unreachable={unreachable}
         />
-        <Toaster theme="system" />
+        <Toaster theme="system" containerAriaLabel={t.common.notifications} />
         {typeof children === 'function'
           ? children({ state, seen, unreachable })
           : children}

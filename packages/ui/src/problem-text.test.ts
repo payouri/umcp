@@ -208,3 +208,18 @@ test('an unreachable collector reads in French, with the address and the cause',
   expect(text('HTTP 503')).toBe(`${lead}code HTTP 503`);
   expect(text('ENOTFOUND')).toBe(`${lead}ENOTFOUND`);
 });
+
+test.each([
+  ['ColonExpected', 'syntaxe JSON incorrecte (ColonExpected)'],
+  ['the root must be an object', 'la racine doit être un objet'],
+  ['mcpServers must be an object', 'mcpServers doit être un objet'],
+  [
+    'a Profile cannot be named all: the name is reserved',
+    'un Profil ne peut pas s’appeler all : ce nom est réservé',
+  ],
+  ['Error: EACCES: permission denied', 'Error: EACCES: permission denied'],
+])('an unreadable Config says why in French: %s', (message, french) => {
+  expect(problemText(problem('config_unreadable', message))).toBe(
+    `fichier de Config illisible : ${french}`,
+  );
+});

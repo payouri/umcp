@@ -109,6 +109,11 @@ export const problems: typeof french = {
     `the exposed name ${name} is already taken: the tool is not exposed`,
   nameTooLong: (name, length, limit) =>
     `the exposed name ${name} has ${length} characters, over the limit of ${limit}`,
+  rootNotObject: 'the root must be an object',
+  serversNotObject: 'mcpServers must be an object',
+  profileReserved: (name) =>
+    `a Profile cannot be named ${name}: the name is reserved`,
+  configSyntax: (code) => `invalid JSON syntax (${code})`,
   settingsNotObject: 'settings must be an object: the defaults apply.',
   settingDiscarded: (field, faults) =>
     `settings.${field}: ${faults} The default applies.`,
