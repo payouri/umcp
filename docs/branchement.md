@@ -81,6 +81,27 @@ Les drapeaux :
 
 Relancer `install` sert de mise à jour : le binaire est remplacé, l'unit réécrite, le service redémarré. Les Jetons, la Config et le Coffre ne bougent pas.
 
+### Ajouter un premier serveur
+
+Après une première installation, la Config est vide et le Gateway n'expose aucun tool.
+
+1. Ouvrez l'UI sur <http://127.0.0.1:7337/ui/>.
+2. Collez la valeur du Jeton `claude-code`. `install` l'affiche à sa création et la range par défaut dans la clé `env.UMCP_TOKEN` de `~/.claude/settings.json` (les autres rangements sont au 2).
+3. Choisissez « Ajouter un serveur », collez un bloc `mcpServers`, puis importez-le. Par exemple, avec un serveur d'essai lancé par `npx` :
+
+```json
+{
+  "mcpServers": {
+    "everything": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    }
+  }
+}
+```
+
+Ouvrez ensuite une Session Claude Code et demandez-lui d'appeler le tool `everything_echo`.
+
 ## 2. L'entrée user et le Jeton
 
 L'entrée que `install` ajoute à Claude Code ressemble à ceci :

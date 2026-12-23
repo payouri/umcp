@@ -40,6 +40,8 @@ docker compose up -d
 
 La cinquième commande crée le premier Jeton (voir plus bas) et l'affiche. Sans lui, le Gateway refuse toutes les requêtes.
 
+La Config est vide au départ, donc le Gateway n'expose aucun tool. Ouvrez l'UI sur <http://127.0.0.1:7337/ui/> (ou le port donné par `UMCP_PORT`), collez le Jeton affiché par `umcp token`, puis suivez [« Ajouter un premier serveur »](branchement.md#ajouter-un-premier-serveur) à partir de l'étape 3. Pour que Claude Code se connecte, posez aussi son entrée MCP (voir « Le premier Jeton »).
+
 Le compose monte trois volumes (`/config`, `/data`, `/state`, qui sont `XDG_CONFIG_HOME`, `XDG_DATA_HOME` et `XDG_STATE_HOME`) et la clé maître en secret, lue dans `/run/secrets/master_key` par `UMCP_MASTER_KEY_FILE`. Ces volumes sont nommés par défaut. `UMCP_CONFIG_DIR`, `UMCP_DATA_DIR` et `UMCP_STATE_DIR` les remplacent par des dossiers de l'hôte, et `UMCP_MASTER_KEY_FILE` change le fichier du secret.
 
 Le conteneur tourne sous `UMCP_UID:UMCP_GID` (1000 par défaut), qui doit pouvoir lire la clé et écrire dans les volumes.
