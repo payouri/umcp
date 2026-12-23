@@ -14,3 +14,11 @@ export const TraceparentSchema = z
     const [, , traceId = '', parentSpanId = ''] = TRACEPARENT.exec(text) ?? [];
     return { traceId, parentSpanId };
   });
+
+/** The `_meta.tracestate` of a request: opaque to the Gateway. */
+export const TracestateSchema = z.string();
+
+/** What a server's own log carries when it names the trace it belongs to. */
+export const TracedDataSchema = z.object({
+  trace_id: z.string().regex(/^[0-9a-f]{32}$/),
+});

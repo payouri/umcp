@@ -14,12 +14,17 @@ import {
   type Tool,
 } from '@modelcontextprotocol/client';
 import type { Snapshot } from '@umcp/contracts';
-import { memoryMaxBytes, SNAPSHOT_FORMAT } from '@umcp/contracts';
+import {
+  memoryMaxBytes,
+  SNAPSHOT_FORMAT,
+  TracedDataSchema,
+} from '@umcp/contracts';
 import type { ExitStatus, Platform, Timer } from '@umcp/platform';
 import type { ServerSpec } from '../config/parse.ts';
 import { containerMemoryBytes, killContainer } from '../launch/containers.ts';
 import type { Logger } from '../log/logger.ts';
 import { createStderrRelay } from '../log/stderr-relay.ts';
+import type { TraceContext } from '../otel/otel-export.ts';
 import { GATEWAY_VERSION } from '../version.ts';
 import { PlatformStdioTransport } from './stdio-transport.ts';
 
@@ -124,6 +129,8 @@ export interface CallOptions {
    * `notifications/message` for a request that carries one. `error` by default.
    */
   logLevel?: LoggingLevel;
+  /** Sent to the server in `_meta`, when the call has a span. */
+  trace?: TraceContext;
   /**
    * The `elicitation` capability of the Session, when it declares one. Only a
    * `2026-07-28` server is told, in the `_meta` of the request: it may then
@@ -575,11 +582,13 @@ export async function startRunningServer(
       // (C7).
       source.setNotificationHandler('notifications/message', (notification) => {
         const { level, logger, data } = notification.params;
+        const traceId = TracedDataSchema.safeParse(data).data?.trace_id;
         log[LOG_LEVEL_OF[level]]('server.message', {
           server: spec.name,
           serverLevel: level,
           ...(logger !== undefined && { logger }),
           message: typeof data === 'string' ? data : JSON.stringify(data),
+          ...(traceId !== undefined && { trace_id: traceId }),
         });
         hooks.onServerMessage?.({
           level,
@@ -747,6 +756,7 @@ export async function startRunningServer(
                 }),
               _meta: {
                 [CALL_KEY]: key,
+                ...options.trace,
                 ...(modern && {
                   [LOG_LEVEL_META_KEY]: options.logLevel ?? DEFAULT_LOG_LEVEL,
                   ...(options.elicitation !== undefined && {

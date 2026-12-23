@@ -275,7 +275,7 @@ export function createRelay(
       };
       const span = startCall?.(
         `tools/call ${request.params.name}`,
-        ctx.mcpReq._meta?.traceparent,
+        ctx.mcpReq._meta,
       );
       const traceIds = span && { traceId: span.traceId, spanId: span.spanId };
       log.debug('tool.call.start', {
@@ -356,6 +356,7 @@ export function createRelay(
             signal: ctx.mcpReq.signal,
             ...(tokenName !== undefined && { token: tokenName }),
             logLevel: sessionLogLevel(ctx.mcpReq.envelope),
+            ...(span && { trace: span.context }),
             ...(needsConfirmation && { needsConfirmation }),
             ...(elicitation !== undefined && { elicitation }),
             ...(ctx.mcpReq.inputResponses !== undefined && {

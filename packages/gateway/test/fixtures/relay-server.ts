@@ -21,6 +21,8 @@ export interface RelayServerSpy {
   tokens: unknown[];
   /** The `_meta` keys of each `tools/call` it received. */
   metaKeys: string[][];
+  /** The trace context of each `tools/call` it received, in `_meta`. */
+  traces: { traceparent: unknown; tracestate: unknown }[];
   /** The `logLevel` of each `tools/call` it received, in `_meta`. */
   logLevels: unknown[];
   /** The reason of each call that was cancelled while it ran. */
@@ -50,6 +52,7 @@ export function createRelaySpy(): RelayServerSpy {
   return {
     tokens: [],
     metaKeys: [],
+    traces: [],
     logLevels: [],
     cancelled: [],
     setLevels: [],
@@ -97,10 +100,21 @@ export function createRelayServer(spy: RelayServerSpy): McpServer {
   arm();
 
   const observe = (ctx: {
-    mcpReq: { _meta?: { progressToken?: unknown }; envelope?: unknown };
+    mcpReq: {
+      _meta?: {
+        progressToken?: unknown;
+        traceparent?: unknown;
+        tracestate?: unknown;
+      };
+      envelope?: unknown;
+    };
   }) => {
     spy.tokens.push(ctx.mcpReq._meta?.progressToken);
     spy.metaKeys.push(Object.keys(ctx.mcpReq._meta ?? {}));
+    spy.traces.push({
+      traceparent: ctx.mcpReq._meta?.traceparent,
+      tracestate: ctx.mcpReq._meta?.tracestate,
+    });
     const envelope = ctx.mcpReq.envelope;
     const read = (key: string): unknown =>
       typeof envelope === 'object' && envelope !== null

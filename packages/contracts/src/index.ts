@@ -257,7 +257,11 @@ export {
   ProblemSeveritySchema,
 } from './problem.ts';
 export { SNAPSHOT_FORMAT, type Snapshot, SnapshotSchema } from './snapshot.ts';
-export { TraceparentSchema } from './traceparent.ts';
+export {
+  TracedDataSchema,
+  TraceparentSchema,
+  TracestateSchema,
+} from './traceparent.ts';
 export {
   MIN_RELIABLE_SECRET_LENGTH,
   type VaultFile,

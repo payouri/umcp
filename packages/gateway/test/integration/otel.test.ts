@@ -2,9 +2,17 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { findModule } from '@umcp/modules';
+import type { FakeProgram } from '@umcp/platform';
 import { z } from 'zod';
 import { RETRY_DELAY_MS, SEND_DELAY_MS } from '../../src/otel/export-queue.ts';
 import { GATEWAY_VERSION } from '../../src/version.ts';
+import {
+  createRelaySpy,
+  type RelayServerSpy,
+  relayProgram,
+} from '../fixtures/relay-server.ts';
 import {
   editConfig,
   type Harness,
@@ -947,4 +955,137 @@ describe('an unreachable collector', () => {
     expect(outageProblems()).toEqual([]);
     expect(logged('otel.reachable')).toEqual([]);
   }, 20_000);
+});
+
+const relay = { command: 'relay-server', args: [] };
+
+describe('the trace past the Gateway', () => {
+  async function relayHarness(
+    era: 'legacy' | 'modern',
+    settings?: Record<string, unknown>,
+  ): Promise<RelayServerSpy> {
+    const spy = createRelaySpy();
+    harness = await startHarness(
+      { relay },
+      { 'relay-server': relayProgram(() => spy, era) },
+      { settings },
+    );
+    return spy;
+  }
+
+  const steps = async (meta: Record<string, unknown>) => {
+    const session = await ours().connect();
+    return session.callTool({
+      name: 'relay_steps',
+      arguments: {},
+      _meta: meta,
+    });
+  };
+
+  describe.each(['legacy', 'modern'] as const)('to a %s server', (era) => {
+    test('names the span of the call as the parent, tracestate as it came', async () => {
+      const otel = await collector();
+      const spy = await relayHarness(era, settingsOf(otel.endpoint));
+      const result = await steps({
+        traceparent: TRACEPARENT,
+        tracestate: 'vendor=1,other=2',
+      });
+      await until(() => otel.spans().length > 0);
+      const [span] = otel.spans();
+      expect(spy.traces).toEqual([
+        {
+          traceparent: `00-${TRACE_ID}-${span?.spanId}-01`,
+          tracestate: 'vendor=1,other=2',
+        },
+      ]);
+      // The server ignores the trace context, and answers as before.
+      expect(result.content).toEqual([{ type: 'text', text: 'done' }]);
+    });
+
+    test('adds nothing while the export is off', async () => {
+      const spy = await relayHarness(era);
+      await steps({ traceparent: TRACEPARENT, tracestate: 'vendor=1' });
+      expect(spy.metaKeys).toHaveLength(1);
+      expect(spy.metaKeys[0]).not.toContain('traceparent');
+      expect(spy.metaKeys[0]).not.toContain('tracestate');
+    });
+  });
+
+  test.each([
+    ['no traceparent', { tracestate: 'vendor=1' }],
+    ['a traceparent that is none', { traceparent: 'x', tracestate: 'v=1' }],
+    [
+      'a tracestate that is no string',
+      { traceparent: TRACEPARENT, tracestate: 12 },
+    ],
+  ])('passes no tracestate on %s', async (_name, meta) => {
+    const otel = await collector();
+    const spy = await relayHarness('modern', settingsOf(otel.endpoint));
+    await steps(meta);
+    await until(() => otel.spans().length > 0);
+    const [span] = otel.spans();
+    expect(spy.traces).toEqual([
+      {
+        traceparent: `00-${span?.traceId}-${span?.spanId}-01`,
+        tracestate: undefined,
+      },
+    ]);
+  });
+
+  test('reaches the API of the fs Module, and the lines of the Module', async () => {
+    const received: unknown[] = [];
+    let status = 200;
+    const api = createServer((request, response) => {
+      received.push(request.headers.traceparent);
+      response
+        .writeHead(status, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ files: [], total: 0, page: 1 }));
+    });
+    await new Promise<void>((done) => api.listen(0, '127.0.0.1', done));
+    const address = api.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('port');
+    const fsProgram: FakeProgram = ({ stdin, stdout }) =>
+      findModule('fs')
+        ?.create({
+          FS_BASE_URL: `http://127.0.0.1:${address.port}`,
+          FS_API_KEY: 'k',
+        })
+        .connect(new StdioServerTransport(stdin, stdout));
+    try {
+      const otel = await collector();
+      harness = await startHarness(
+        { fs: { command: 'fs-module', args: [] } },
+        { 'fs-module': fsProgram },
+        { settings: settingsOf(otel.endpoint) },
+      );
+      const session = await ours().connect();
+      const list = () =>
+        session.callTool({
+          name: 'fs_list_directory',
+          arguments: { path: '/' },
+        });
+      await list();
+      await until(() => otel.spans().length === 1);
+      const [span] = otel.spans();
+      expect(received).toEqual([`00-${span?.traceId}-${span?.spanId}-01`]);
+
+      status = 503;
+      await list();
+      await until(() => otel.spans().length === 2);
+      const failed = otel.spans()[1];
+      expect(
+        ours().logs.find((line) => line.event === 'server.message'),
+      ).toMatchObject({ server: 'fs', trace_id: failed?.traceId });
+
+      await editConfig(ours(), {
+        mcpServers: { fs: { command: 'fs-module', args: [] } },
+      });
+      await list();
+      expect(received[2]).toBeUndefined();
+    } finally {
+      api.closeAllConnections();
+      api.close();
+    }
+  });
 });

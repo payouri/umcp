@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import { callTrace } from '../trace.ts';
 
 /** The four codes that every Module shares and that raise an alert (spec 12.3). */
 export type CommonReason =
@@ -81,6 +82,7 @@ export function createHttpClient(config: HttpClientConfig): HttpClient {
         url.searchParams.set(key, value);
       }
       const headers: Record<string, string> = {
+        ...callTrace(),
         accept: 'application/json',
         [config.auth.header]: config.auth.value,
       };

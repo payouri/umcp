@@ -21,6 +21,8 @@ interface Seen {
   method: string;
   url: string;
   apiKey: string | undefined;
+  traceparent: unknown;
+  tracestate: unknown;
   body: string;
 }
 
@@ -51,6 +53,8 @@ beforeAll(async () => {
         method: request.method ?? '',
         url: request.url ?? '',
         apiKey: request.headers['x-api-key'] as string | undefined,
+        traceparent: request.headers.traceparent,
+        tracestate: request.headers.tracestate,
         body: Buffer.concat(chunks).toString('utf8'),
       };
       seen.push(entry);
@@ -351,6 +355,117 @@ describe('failures', () => {
         reason: 'contract_mismatch',
         tool: 'fs_list_directory',
       });
+    });
+  });
+});
+
+describe('the trace of a call', () => {
+  const traceparentOf = (traceId: string) =>
+    `00-${traceId}-${'b'.repeat(16)}-01`;
+  const FIRST = 'a'.repeat(32);
+  const SECOND = 'c'.repeat(32);
+  const list = (path: string, meta?: Record<string, unknown>) => ({
+    name: 'fs_list_directory',
+    arguments: { path },
+    ...(meta !== undefined && { _meta: meta }),
+  });
+  const empty = { files: [], total: 0, page: 1 };
+
+  test('goes on to the API, with the tracestate', async () => {
+    handler = (_, response) => json(response, 200, empty);
+    await withModule(async ({ client }) => {
+      await client.callTool(
+        list('/', {
+          traceparent: traceparentOf(FIRST),
+          tracestate: 'vendor=1,other=2',
+        }),
+      );
+      expect(seen[0]?.traceparent).toBe(traceparentOf(FIRST));
+      expect(seen[0]?.tracestate).toBe('vendor=1,other=2');
+    });
+  });
+
+  test.each([
+    ['no _meta', undefined],
+    ['a traceparent that is none', { traceparent: 'nope' }],
+    ['a tracestate alone', { tracestate: 'vendor=1' }],
+  ])('adds no header on %s', async (_name, meta) => {
+    handler = (_, response) => json(response, 200, empty);
+    await withModule(async ({ client }) => {
+      const result = await client.callTool(list('/', meta));
+      expect(result.isError).toBeFalsy();
+      expect(seen[0]?.traceparent).toBeUndefined();
+      expect(seen[0]?.tracestate).toBeUndefined();
+    });
+  });
+
+  test('keeps a tab, which the W3C allows in a tracestate', async () => {
+    handler = (_, response) => json(response, 200, empty);
+    await withModule(async ({ client }) => {
+      await client.callTool(
+        list('/', {
+          traceparent: traceparentOf(FIRST),
+          tracestate: 'vendor=1,\tother=2',
+        }),
+      );
+      expect(seen[0]?.tracestate).toBe('vendor=1,\tother=2');
+    });
+  });
+
+  test.each([
+    ['holds a line break', 'vendor=1\r\nx-api-key: other'],
+    ['is not ASCII', 'vendor=é€'],
+    ['is not a string', 12],
+  ])('drops a tracestate that %s, and calls the API', async (_name, state) => {
+    handler = (_, response) => json(response, 200, empty);
+    await withModule(async ({ client }) => {
+      const result = await client.callTool(
+        list('/', { traceparent: traceparentOf(FIRST), tracestate: state }),
+      );
+      expect(result.isError).toBeFalsy();
+      expect(seen[0]?.traceparent).toBe(traceparentOf(FIRST));
+      expect(seen[0]?.tracestate).toBeUndefined();
+    });
+  });
+
+  test('stays with its call when two run at once', async () => {
+    const held = new Map<string | undefined, ServerResponse>();
+    const both = Promise.withResolvers<void>();
+    handler = (request, response) => {
+      held.set(request.url, response);
+      if (held.size === 2) both.resolve();
+    };
+    const reject = (path: string) => {
+      const response = held.get(`/api/fs/local/list-directory${path}`);
+      if (response === undefined) throw new Error(`no request for ${path}`);
+      json(response, 401, {});
+    };
+    await withModule(async ({ client, alerts }) => {
+      const first = client.callTool(
+        list('/one', { traceparent: traceparentOf(FIRST) }),
+      );
+      const second = client.callTool(
+        list('/two', { traceparent: traceparentOf(SECOND) }),
+      );
+      await both.promise;
+      reject('/two');
+      await second;
+      reject('/one');
+      await first;
+      await settle();
+      expect(
+        Object.fromEntries(
+          seen.map((request) => [request.url, request.traceparent]),
+        ),
+      ).toEqual({
+        '/api/fs/local/list-directory/one': traceparentOf(FIRST),
+        '/api/fs/local/list-directory/two': traceparentOf(SECOND),
+      });
+      // The alert of the second call, answered first, names its own trace.
+      expect(alerts.map((alert) => alert.data)).toEqual([
+        { module: 'fs', reason: 'auth_rejected', trace_id: SECOND },
+        { module: 'fs', reason: 'auth_rejected', trace_id: FIRST },
+      ]);
     });
   });
 });

@@ -7,6 +7,7 @@ import {
   type HttpClientConfig,
   ToolFailure,
 } from './http/client.ts';
+import { callTrace, traceIdOf, withCallTrace } from './trace.ts';
 
 /** What the Gateway knows of a Module before launching it (spec 12.1). */
 export interface ModuleDefinition {
@@ -35,7 +36,9 @@ export function createModuleServer(options: {
     { name: `umcp-${options.name}`, version: '1.0.0' },
     { capabilities: { logging: {} }, instructions: options.instructions },
   );
-  const alert = async (data: Alert): Promise<void> => {
+  const alert = async (failure: Alert): Promise<void> => {
+    const trace = callTrace();
+    const data = trace ? { ...failure, trace_id: traceIdOf(trace) } : failure;
     // A peer that is gone must not hide the failure the tool reports.
     await server
       .sendLoggingMessage({ level: 'error', logger: options.name, data })
@@ -62,24 +65,25 @@ export function registerReadOnlyTool(
       outputSchema: spec.outputSchema,
       annotations: { readOnlyHint: true },
     },
-    async (input) => {
-      try {
-        const output: Record<string, unknown> = spec.outputSchema.parse(
-          await spec.run(spec.inputSchema.parse(input)),
-        );
-        return {
-          structuredContent: output,
-          content: [{ type: 'text' as const, text: JSON.stringify(output) }],
-        };
-      } catch (error) {
-        if (error instanceof ToolFailure) {
+    async (input, ctx) =>
+      withCallTrace(ctx.mcpReq._meta, async () => {
+        try {
+          const output: Record<string, unknown> = spec.outputSchema.parse(
+            await spec.run(spec.inputSchema.parse(input)),
+          );
           return {
-            isError: true,
-            content: [{ type: 'text' as const, text: error.message }],
+            structuredContent: output,
+            content: [{ type: 'text' as const, text: JSON.stringify(output) }],
           };
+        } catch (error) {
+          if (error instanceof ToolFailure) {
+            return {
+              isError: true,
+              content: [{ type: 'text' as const, text: error.message }],
+            };
+          }
+          throw error;
         }
-        throw error;
-      }
-    },
+      }),
   );
 }

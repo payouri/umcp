@@ -13,6 +13,7 @@ import {
   startBinary,
   waitFor,
 } from './harness.ts';
+import { umcpBin } from './umcp-bin.ts';
 
 // Needs `bun run build` first (test:e2e does it), or UMCP_BIN. Under
 // `--compile` a module that the SDK loads by its name is not found: only the
@@ -141,6 +142,57 @@ test('the lines and spans of the binary reach a collector that requires Authoriz
   expect(traces).not.toContain(AUTHORIZATION);
   expect(binary.output()).not.toContain(AUTHORIZATION);
 });
+
+test('the trace of a call reaches the API of a Module of the binary', async () => {
+  let traces = '';
+  const endpoint = await listen((request, response) => {
+    request.on('data', (chunk: Buffer) => {
+      if (request.url === '/v1/traces') traces += chunk.toString();
+    });
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+  const received: unknown[] = [];
+  const api = await listen((request, response) => {
+    received.push(request.headers.traceparent);
+    response
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end('{"files":[],"total":0,"page":1}');
+  });
+  const binary = await start({
+    configText: config(endpoint, {
+      ...echoMcpServers,
+      fs: {
+        command: umcpBin(),
+        args: ['modules', 'fs'],
+        env: { FS_BASE_URL: api, FS_API_KEY: 'k' },
+      },
+    }),
+  });
+
+  const client = new Client(
+    { name: 'e2e', version: '1.0.0' },
+    SESSION_REVISION,
+  );
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${binary.token}` } },
+    }),
+  );
+  await client.callTool({
+    name: 'fs_list_directory',
+    arguments: { path: '/' },
+  });
+  await client.close();
+  await binary.stop();
+
+  const sent = /^00-([0-9a-f]{32})-([0-9a-f]{16})-01$/.exec(
+    String(received[0]),
+  );
+  expect(traces).toContain(`"traceId":"${sent?.[1]}"`);
+  expect(traces).toContain(`"spanId":"${sent?.[2]}"`);
+}, 20_000);
 
 const silent: RequestListener = () => {};
 /** Answers at once, with a body that never ends. */
