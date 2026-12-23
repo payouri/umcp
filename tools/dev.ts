@@ -27,8 +27,14 @@ export function parseDevPort(args: string[]): number {
   return port;
 }
 
+// The page and the sheet of the UI sit beside its src/, and the build reads both.
+const UI_FILES = ['ui/index.html', 'ui/styles.css'].map((file) =>
+  file.replaceAll('/', sep),
+);
+
 /** Whether a path under packages/ is a source compiled into dist/umcp. */
 export function needsRebuild(path: string): boolean {
+  if (UI_FILES.includes(path)) return true;
   const parts = path.split(sep);
   if (parts.includes('node_modules') || !parts.includes('src')) return false;
   if (/\.test\.tsx?$/.test(path)) return false;

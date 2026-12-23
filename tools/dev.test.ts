@@ -26,6 +26,11 @@ describe('needsRebuild', () => {
     expect(needsRebuild('ui/src/index.html')).toBe(true);
   });
 
+  test('the page and the sheet of the UI call for one too', () => {
+    expect(needsRebuild('ui/index.html')).toBe(true);
+    expect(needsRebuild('ui/styles.css')).toBe(true);
+  });
+
   test('tests, dependencies and manifests do not', () => {
     expect(needsRebuild('gateway/src/gateway.test.ts')).toBe(false);
     expect(needsRebuild('ui/src/app.test.tsx')).toBe(false);
