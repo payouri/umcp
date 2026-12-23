@@ -30,7 +30,6 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run check
-      # Builds dist/umcp for the runner's own platform, then tests that file.
       - run: bun run test:e2e
       - name: Collect the binary and the licenses
         env:
@@ -64,21 +63,30 @@ jobs:
           path: parts
       - name: Gather the assets and their checksums
         run: |
-          # The one license file attached has to hold for the three binaries.
-          for target in linux-arm64 darwin-arm64; do
-            cmp parts/umcp-linux-x64/THIRD_PARTY_LICENSES.txt \
-              "parts/umcp-$target/THIRD_PARTY_LICENSES.txt"
-          done
           mkdir assets
           cp parts/umcp-linux-x64/THIRD_PARTY_LICENSES.txt \
             parts/umcp-linux-x64/LICENSE-bun.md assets/
-          for target in linux-x64 linux-arm64 darwin-arm64; do
-            cp "parts/umcp-$target/umcp-$target" assets/
+          for part in parts/umcp-*; do
+            # The one license file attached has to hold for every binary.
+            cmp parts/umcp-linux-x64/THIRD_PARTY_LICENSES.txt \
+              "$part/THIRD_PARTY_LICENSES.txt"
+            cp "$part"/umcp-* assets/
           done
           cd assets
-          sha256sum umcp-linux-x64 umcp-linux-arm64 umcp-darwin-arm64 > SHA256SUMS
+          sha256sum umcp-* > SHA256SUMS
       - name: Attach them to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          # A published binary is never replaced: users hold its hash. The
+          # checksums go last, so an upload that stopped halfway can be rerun.
+          names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name')
+          if printf '%s\n' "$names" | grep -qx SHA256SUMS; then
+            echo "::error::$TAG already has its SHA256SUMS, nothing is replaced"
+            exit 1
+          fi
+          gh release upload "$TAG" assets/umcp-* assets/THIRD_PARTY_LICENSES.txt \
+            assets/LICENSE-bun.md --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" assets/SHA256SUMS --repo "$GITHUB_REPOSITORY"

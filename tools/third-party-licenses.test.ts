@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { thirdPartyLicenses } from './third-party-licenses.ts';
+import { bundleInputs, thirdPartyLicenses } from './third-party-licenses.ts';
 
 let root: string;
 
@@ -32,6 +32,24 @@ beforeAll(async () => {
     'node_modules/unstated/package.json',
     manifest('unstated', 'Apache-2.0'),
   );
+  await file(
+    'node_modules/legacy/package.json',
+    JSON.stringify({
+      name: 'legacy',
+      version: '1.2.3',
+      license: { type: 'MIT' },
+    }),
+  );
+  await file('node_modules/legacy/LICENSE', 'legacy license text');
+  await file(
+    'node_modules/unversioned/package.json',
+    JSON.stringify({ name: 'unversioned', license: 'MIT' }),
+  );
+  await file(
+    'node_modules/unlicensed/package.json',
+    JSON.stringify({ name: 'unlicensed', version: '1.2.3' }),
+  );
+  await file('node_modules/unlicensed/LICENSE', 'some text');
 });
 
 afterAll(() => rm(root, { recursive: true, force: true }));
@@ -62,5 +80,33 @@ describe('thirdPartyLicenses', () => {
     await expect(
       thirdPartyLicenses(root, ['node_modules/unstated/index.js']),
     ).rejects.toThrow('unstated');
+  });
+
+  test('reads the license given in the legacy object form', async () => {
+    const text = await thirdPartyLicenses(root, [
+      'node_modules/legacy/index.js',
+    ]);
+    expect(text).toContain('legacy 1.2.3 (MIT)');
+  });
+
+  test('refuses a manifest without a version or a license', async () => {
+    for (const name of ['unversioned', 'unlicensed']) {
+      await expect(
+        thirdPartyLicenses(root, [`node_modules/${name}/index.js`]),
+      ).rejects.toThrow(name);
+    }
+  });
+});
+
+describe('bundleInputs', () => {
+  test('lists the files the bundle was made of', () => {
+    expect(bundleInputs({ inputs: { 'a.ts': {}, 'b.ts': {} } })).toEqual([
+      'a.ts',
+      'b.ts',
+    ]);
+  });
+
+  test('refuses a build that returned no metafile', () => {
+    expect(() => bundleInputs(undefined)).toThrow('metafile');
   });
 });

@@ -8,7 +8,7 @@ import {
   assertTailwindVersion,
   installedTailwindVersions,
 } from './tailwind-version.ts';
-import { thirdPartyLicenses } from './third-party-licenses.ts';
+import { bundleInputs, thirdPartyLicenses } from './third-party-licenses.ts';
 
 const root = resolve(import.meta.dir, '..');
 
@@ -112,7 +112,7 @@ for (const target of dev
   }
   // For the binary of this machine, the one a release takes from here.
   if (!dev && target === host)
-    await writeLicenses(Object.keys(result.metafile?.inputs ?? {}));
+    await writeLicenses(bundleInputs(result.metafile));
 }
 
 // What a release attaches beside the binary. Bun's own license comes from its

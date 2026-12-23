@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { NpmLicenseManifestSchema } from '../packages/contracts/src/npm.ts';
 
 const LICENSE_FILE = /^(licen[cs]e|notice|copying)/i;
 
@@ -35,21 +36,20 @@ SOFTWARE.
 /** `node_modules/<name>` or `node_modules/@<scope>/<name>`, the deepest one. */
 const PACKAGE_DIR = /^.*node_modules\/(?:@[^/]+\/)?[^/]+/;
 
-function field(record: unknown, key: string): unknown {
-  return Reflect.get(Object(record), key);
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
 async function section(dir: string): Promise<[string, string]> {
-  const manifest: unknown = JSON.parse(
-    await readFile(join(dir, 'package.json'), 'utf8'),
+  const manifest = NpmLicenseManifestSchema.safeParse(
+    JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')),
   );
-  const name = text(field(manifest, 'name')) ?? dir;
-  const version = text(field(manifest, 'version')) ?? '';
-  const license = text(field(manifest, 'license')) ?? 'no license stated';
+  if (!manifest.success) {
+    throw new Error(
+      `${dir}: package.json without a readable name, version or license: ${manifest.error.message}`,
+    );
+  }
+  const { name, version, author } = manifest.data;
+  const license =
+    typeof manifest.data.license === 'string'
+      ? manifest.data.license
+      : manifest.data.license.type;
   const files = (await readdir(dir))
     .filter((file) => LICENSE_FILE.test(file))
     .toSorted();
@@ -64,10 +64,10 @@ async function section(dir: string): Promise<[string, string]> {
         `${name} ${version}: no license file and no standard text for ${license}, add one to tools/third-party-licenses.ts`,
       );
     }
-    const author = field(manifest, 'author');
     texts.push(
       standard(
-        text(author) ?? text(field(author, 'name')) ?? `the authors of ${name}`,
+        (typeof author === 'string' ? author : author?.name) ??
+          `the authors of ${name}`,
       ),
     );
   }
@@ -76,6 +76,18 @@ async function section(dir: string): Promise<[string, string]> {
     title,
     `${'='.repeat(78)}\n${title}\n${'='.repeat(78)}\n\n${texts.map((text) => text.trim()).join('\n\n')}\n`,
   ];
+}
+
+/** The files a build put in its bundle, from the metafile it returned. */
+export function bundleInputs(
+  metafile: { inputs: object } | undefined,
+): string[] {
+  if (metafile === undefined) {
+    throw new Error(
+      'the build returned no metafile, so the licenses of what it bundled are unknown: keep `metafile: true`',
+    );
+  }
+  return Object.keys(metafile.inputs);
 }
 
 /**
