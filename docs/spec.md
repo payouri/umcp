@@ -1593,6 +1593,8 @@ Passée sur des units transitoires `systemd --user` lancées sous les directives
 
 Les logs du Gateway et les appels de tools se lisent dans Grafana, ou dans tout autre backend derrière un Collecteur. L'export est une fonction du Gateway, éteinte par défaut, et marche de la même façon avec le binaire et l'image docker.
 
+Livrée, recette passée le 2026-12-23, sauf le lien de Loki vers Tempo dans Grafana, à corriger côté Grafana.
+
 **Contenu**
 
 - **Activation** : `settings.otel.endpoint` dans la Config, rechargé à chaud. Sans cette clé, rien ne part. Il n'y a ni drapeau ni variable d'environnement : `umcp install` réécrit l'unit, et un drapeau ajouté à la main y serait perdu.
@@ -1608,11 +1610,15 @@ Les logs du Gateway et les appels de tools se lisent dans Grafana, ou dans tout 
 
 **Recette**
 
-- Un appel depuis une vraie Session apparaît en log et en trace, et Grafana passe de l'un à l'autre. Un appel au Module fs donne une trace qui va jusqu'à son API.
-- Un `tool_error`, un `gateway_error` et un `timeout` apparaissent avec leur `outcome` et leur `errorCode`.
-- Aucune valeur du Coffre n'apparaît dans le backend.
-- Collecteur arrêté, le Gateway sert toujours les Sessions, et le Problème apparaît puis disparaît.
-- Le plafond RAM au repos tient, export éteint (section 16.3).
+Passée avec le binaire installé du poste et le Collecteur d'exemple (`docs/otel.md`), qui reçoit sur `127.0.0.1:4318` et relaie à un Grafana distant par un réseau privé, en gRPC. Les erreurs et les fuites ont été provoquées sur un second Gateway, isolé, servi par le même binaire avec le fixture `echo` de `packages/e2e`.
+
+- Un appel depuis une vraie Session apparaît dans Loki et dans Tempo sous le même `trace_id`, avec les attributs de `docs/otel.md`. `mcp.session.id` manque sur ces appels, comme `docs/otel.md` l'annonce. Dans Grafana, le passage de Tempo à Loki est réglé, et une requête équivalente (service et `trace_id`), passée par l'API, trouve les lignes de l'appel. Le passage de Loki à Tempo ne marche pas : la source Loki provisionnée a une `url` vide, car Grafana lit `${__value.raw}` comme une variable d'environnement. Écrit `$${__value.raw}`, le champ garde sa valeur, vérifié sur un Grafana 13.3.1 jetable. Les liens n'ont pas été cliqués dans l'interface.
+- Un `tool_error`, un `gateway_error` (`crashed`) et un `timeout` (`gateway_error` aussi) apparaissent dans les deux backends avec leur `outcome` et leur `errorCode`. Le `tool_error` n'a pas d'`errorCode`, car le tool n'en donne pas.
+- Un appel à `fs_list_directory` donne une trace qui va du Gateway à l'API de fichiers : le span `GET /fs/:driveId/list-directory*path` a pour parent celui du Gateway. L'API lit donc `traceparent`.
+- Aucune valeur du Coffre n'apparaît dans Loki ni dans Tempo. Un Secret témoin, écrit sur stderr en texte et en JSON, passé en argument et renvoyé par le tool, arrive dans Loki toujours sous la forme `«secret:temoin»`. Pour ce test, `--log-payloads` était actif et le Collecteur gardait les payloads et ne masquait rien. Les vraies valeurs n'ont pas été comparées une à une : une recherche des formes connues (clés Heroku, Grafana et Coolify, URI Mongo, `Bearer`) sur les lignes du poste n'a rien trouvé.
+- Collecteur arrêté, les appels passent en 69 à 221 ms. `otel.unreachable` sort environ 3 s après l'arrêt, le Problème `collector_unreachable` apparaît dans `/api/state`, puis disparaît au retour, sans ligne ni span perdu.
+- L'image docker envoie aussi ses logs et ses traces, avec la même clé `settings.otel` et l'adresse `http://host.docker.internal:4318`, comme le dit `docs/otel.md` pour Docker Desktop. Sa Config de test ne servait que `server-everything`. Le moteur Docker de Linux n'a pas été essayé.
+- Export éteint, le MainPID du Gateway installé pèse 63,2 Mio de PSS au repos (`measure.py`, cinq relevés à 30 s, Config réelle, aucun serveur lancé), sous le plafond de 100 Mio (section 16.3). Cinq Sessions étaient ouvertes. `test:e2e:ram` passe aussi.
 
 ### 15.6 V1.4 : docker complet
 
