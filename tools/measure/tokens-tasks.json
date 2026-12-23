@@ -1,14 +1,39 @@
 [
   {
     "id": "loki-errors",
-    "prompt": "In Loki (through Grafana), find the error lines logged by the service demo-app over the last 24 hours and summarize them in a few bullet points."
+    "prompt": "In Loki (through Grafana), find the error lines logged by the service demo-app over the last 24 hours and summarize them in a few bullet points.",
+    "read": [
+      "grafana_list_datasources",
+      "grafana_list_loki_label_names",
+      "grafana_list_loki_label_values",
+      "grafana_query_loki_logs",
+      "grafana_query_loki_stats",
+      "grafana_query_loki_patterns"
+    ]
   },
   {
     "id": "mongo-recent",
-    "prompt": "In the MongoDB connection main, database app, collection notes: how many documents were created in the last 30 days, and what are the _id and creation date of the 5 most recent ones? Do not print any other field."
+    "prompt": "In the MongoDB connection main, database app, collection notes: how many documents were created in the last 30 days, and what are the _id and creation date of the 5 most recent ones? Do not print any other field.",
+    "read": [
+      "mongo_list-connections",
+      "mongo_list-databases",
+      "mongo_list-collections",
+      "mongo_collection-schema",
+      "mongo_collection-indexes",
+      "mongo_count",
+      "mongo_find",
+      "mongo_aggregate"
+    ]
   },
   {
     "id": "coolify-deploy",
-    "prompt": "On Coolify, what is the status of the latest deployment of the application demo-app:prod, and when did it finish?"
+    "prompt": "On Coolify, what is the status of the latest deployment of the application demo-app:prod, and when did it finish?",
+    "read": [
+      "coolify_list_applications",
+      "coolify_get_application",
+      "coolify_list_deployments",
+      "coolify_list_deployments_by_application",
+      "coolify_get_deployment"
+    ]
   }
 ]

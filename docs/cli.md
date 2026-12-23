@@ -1,6 +1,6 @@
 # Les entrées en CLI, par mcp2cli
 
-Une entrée de la Config peut aussi se piloter comme une commande shell. L'Agent lance `grafana --list` puis `grafana <tool> --help` quand il en a besoin, au lieu de charger les schémas des tools dans son contexte. La mesure de base est dans [docs/research/tokens-cli.md](research/tokens-cli.md). Le vocabulaire (Gateway, Session, Profil, Masque, Jeton, Agent, Nom exposé) est défini dans [CONTEXT.md](../CONTEXT.md).
+Une entrée de la Config peut aussi se piloter comme une commande shell. L'Agent lance `grafana --list` puis `grafana <tool> --help` quand il en a besoin, au lieu de charger les schémas des tools dans son contexte. La comparaison des tokens entre les deux voies est dans [docs/research/tokens-cli.md](research/tokens-cli.md). Le vocabulaire (Gateway, Session, Profil, Masque, Jeton, Agent, Nom exposé) est défini dans [CONTEXT.md](../CONTEXT.md).
 
 La commande passe par [mcp2cli](https://github.com/knowsuchagency/mcp2cli), qui parle `2026-07-28` depuis sa version 4.3.0. Les sections 1 à 5 branchent une première entrée, `grafana`. La section 6 donne ce qui change pour `coolify`, `heroku`, `mongo` et `react-render-profile`.
 
