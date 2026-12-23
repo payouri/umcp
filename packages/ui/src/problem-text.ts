@@ -42,6 +42,13 @@ const LEAD: Partial<Record<ProblemCode, string>> = {
   default_profile_discarded: 'defaultProfile écarté',
 };
 
+/** The causes the Gateway names itself: any other is quoted as it is. */
+function collectorCause(cause: string): string {
+  if (cause === 'connection refused') return 'connexion refusée';
+  if (cause === 'timeout') return 'délai dépassé';
+  return cause.replace(/^HTTP (\d+)$/, 'code HTTP $1');
+}
+
 /**
  * The Gateway writes `message` in English and sends no structured field, so
  * the names a text needs are read back from the message it builds.
@@ -49,6 +56,13 @@ const LEAD: Partial<Record<ProblemCode, string>> = {
 const DETAILED: Partial<
   Record<ProblemCode, ReadonlyArray<[RegExp, (match: string[]) => string]>>
 > = {
+  collector_unreachable: [
+    [
+      /^the collector at (.*) is unreachable: ([\s\S]*)$/,
+      ([, endpoint = '', cause = '']) =>
+        `Collecteur injoignable à ${endpoint} : ${collectorCause(cause)}`,
+    ],
+  ],
   payloads_logged: [
     [
       / and sent to the collector,/,

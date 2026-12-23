@@ -164,7 +164,7 @@ Le Gateway écrit son journal sur stdout. Il peut aussi l'envoyer en OTLP/HTTP �
 "settings": { "otel": { "endpoint": "http://127.0.0.1:4318" } }
 ```
 
-`endpoint` est l'adresse de base du Collecteur, et le Gateway poste sur `/v1/logs` et `/v1/traces`. Le réglage s'applique sans redémarrage, et rien ne part sans lui. Toutes les lignes partent, stderr des serveurs compris, au niveau de `settings.logLevel`, et chaque appel de tool donne un span, dont le `traceId` figure sur les lignes de l'appel. Les valeurs du Coffre sont masquées dans les deux. Le reste n'est pas nettoyé : à filtrer dans le Collecteur. Avec un Collecteur lent ou arrêté, le Gateway garde en mémoire les 2 048 dernières lignes et les 2 048 derniers spans, et perd les plus anciens. Pour le conteneur, voir [docs/docker.md](docs/docker.md).
+`endpoint` est l'adresse de base du Collecteur, et le Gateway poste sur `/v1/logs` et `/v1/traces`. Le réglage s'applique sans redémarrage, et rien ne part sans lui. Toutes les lignes partent, stderr des serveurs compris, au niveau de `settings.logLevel`, et chaque appel de tool donne un span, dont le `traceId` figure sur les lignes de l'appel. Les valeurs du Coffre sont masquées dans les deux. Le reste n'est pas nettoyé : à filtrer dans le Collecteur. Avec un Collecteur lent ou arrêté, le Gateway garde en mémoire les 2 048 dernières lignes et les 2 048 derniers spans, et perd les plus anciens. Tant qu'il ne prend pas les envois, l'UI affiche le Problème « Collecteur injoignable », avec la cause. Pour le conteneur, voir [docs/docker.md](docs/docker.md).
 
 Un Collecteur protégé ou un service hébergé demande en général une clé. `settings.otel.headers` ajoute des en-têtes HTTP aux envois, et la clé reste dans le Coffre :
 

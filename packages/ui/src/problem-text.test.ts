@@ -190,3 +190,18 @@ test.each([
     }),
   ).toBe(expected);
 });
+
+test('an unreachable collector reads in French, with the address and the cause', () => {
+  const text = (cause: string) =>
+    problemText(
+      problem(
+        'collector_unreachable',
+        `the collector at http://127.0.0.1:4318 is unreachable: ${cause}`,
+      ),
+    );
+  const lead = 'Collecteur injoignable à http://127.0.0.1:4318 : ';
+  expect(text('connection refused')).toBe(`${lead}connexion refusée`);
+  expect(text('timeout')).toBe(`${lead}délai dépassé`);
+  expect(text('HTTP 503')).toBe(`${lead}code HTTP 503`);
+  expect(text('ENOTFOUND')).toBe(`${lead}ENOTFOUND`);
+});

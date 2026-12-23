@@ -8,6 +8,7 @@ import type { ParsedConfig } from './config/parse.ts';
 import { dockerOverrides, planLaunch } from './launch/plan.ts';
 import type { ToolIssue } from './mcp/relay.ts';
 import type { CeilingStatus } from './memory-ceiling.ts';
+import type { Outage } from './otel/collector-outage.ts';
 import { plaintextHeaders } from './otel/headers.ts';
 import { plaintextSecrets } from './secrets/env.ts';
 import { secretVariablesInCommandLine } from './servers/launch.ts';
@@ -43,6 +44,8 @@ export interface ProblemInput {
   logsExported: boolean;
   /** The Secrets that keep the headers of the collector from being built. */
   otelSecrets: { missing: readonly string[]; unusable: readonly string[] };
+  /** Set while the collector does not take the lines or the spans. */
+  collectorOutage?: Outage;
   /** What became of the ceiling of the Gateway's own leaf. */
   memoryCeiling?: CeilingStatus;
 }
@@ -87,7 +90,8 @@ function gatewayMemoryProblems(input: ProblemInput): Problem[] {
   return problems;
 }
 
-function otelProblems({ config, otelSecrets }: ProblemInput): Problem[] {
+function otelProblems(input: ProblemInput): Problem[] {
+  const { config, otelSecrets, collectorOutage } = input;
   const problems: Problem[] = [];
   const suspended = (message: string) =>
     problems.push({
@@ -112,6 +116,15 @@ function otelProblems({ config, otelSecrets }: ProblemInput): Problem[] {
       severity: 'warning',
       carrier: { kind: 'config' },
       message: `settings.otel.headers.${header} looks like a secret written in plain text: move it to the Vault`,
+    });
+  }
+  if (collectorOutage !== undefined) {
+    const { endpoint, cause } = collectorOutage;
+    problems.push({
+      code: 'collector_unreachable',
+      severity: 'warning',
+      carrier: { kind: 'gateway' },
+      message: `the collector at ${endpoint} is unreachable: ${cause}`,
     });
   }
   return problems;

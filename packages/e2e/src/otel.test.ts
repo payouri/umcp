@@ -4,6 +4,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import { createClient, stateRoute } from '@umcp/contracts';
 import {
   echoMcpServers,
   type RunningBinary,
@@ -178,6 +179,40 @@ test.each([
     const stopping = performance.now();
     await binary.stop();
     expect(performance.now() - stopping).toBeLessThan(6000);
+  },
+  20_000,
+);
+
+const refusing: RequestListener = (request, response) => {
+  request.resume();
+  request.on('end', () => response.writeHead(503).end());
+};
+
+// What tells the causes apart reads the answers of `node:http`: only the binary
+// tells whether it still does once compiled.
+test.each([
+  ['answers 503', refusing, 'HTTP 503'],
+  ['never answers', silent, 'timeout'],
+  ['never ends its answer', endless, 'timeout'],
+])(
+  'the Problem of a collector that %s names it',
+  async (_name, handler, cause) => {
+    const endpoint = await listen(handler);
+    const binary = await start({
+      configText: config(endpoint, echoMcpServers),
+    });
+    await waitFor(
+      () =>
+        binary.output().includes('"event":"otel.unreachable"')
+          ? true
+          : undefined,
+      'the warn line of the outage',
+    );
+    const api = createClient({ baseUrl: binary.origin, token: binary.token });
+    const { problems } = await api.call(stateRoute);
+    expect(
+      problems.find((p) => p.code === 'collector_unreachable')?.message,
+    ).toBe(`the collector at ${endpoint} is unreachable: ${cause}`);
   },
   20_000,
 );

@@ -1,6 +1,7 @@
 import type { OtelSettings } from '@umcp/contracts';
 import type { Platform, Timer } from '@umcp/platform';
 import type { SecretLookup } from '../secrets/env.ts';
+import type { SignalReport } from './collector-outage.ts';
 import { resolveHeaders } from './headers.ts';
 
 /** What may wait for the collector, per signal: past it, the oldest is lost. */
@@ -16,8 +17,19 @@ export const RETRY_DELAY_MS = 5000;
  */
 export const STOP_FLUSH_MS = 2000;
 
+/** Why the collector did not take a batch. */
+export class SendError extends Error {
+  /** The collector answered that it will not take these items. */
+  readonly refused: boolean;
+
+  constructor(reason: string, { refused = false } = {}) {
+    super(reason);
+    this.refused = refused;
+  }
+}
+
 export interface ExportSender<Item> {
-  /** Rejects when the collector did not take the items. */
+  /** Rejects with a `SendError` when the collector did not take the items. */
   send(
     items: readonly Item[],
     headers: Readonly<Record<string, string>>,
@@ -51,16 +63,14 @@ export interface ExportQueueOptions<Item> {
    * one. While a header cites a Secret that cannot be sent, nothing leaves.
    */
   secrets: SecretLookup;
+  /** What is told of the sends, for the outage the two signals share. */
+  report: SignalReport;
 }
-
-/** A collector that answered with a refusal would refuse the same lines again. */
-const isRefusal = (error: unknown) =>
-  error instanceof Error && 'code' in error && typeof error.code === 'number';
 
 export function createExportQueue<Item>(
   options: ExportQueueOptions<Item>,
 ): ExportQueue<Item> {
-  const { platform, onLoadFailure, open, secrets } = options;
+  const { platform, onLoadFailure, open, secrets, report } = options;
   let target: OtelSettings | undefined;
   let decided = false;
   let closed = false;
@@ -72,7 +82,7 @@ export function createExportQueue<Item>(
 
   const trim = () => {
     if (queue.length > QUEUE_MAX_LINES) {
-      queue.splice(0, queue.length - QUEUE_MAX_LINES);
+      report.lost(queue.splice(0, queue.length - QUEUE_MAX_LINES).length);
     }
   };
 
@@ -117,10 +127,19 @@ export function createExportQueue<Item>(
       await (await sender).send(batch, resolved.headers);
       return true;
     } catch (error) {
-      // Back in front, unless the export was turned off meanwhile.
-      if (target !== undefined && !isRefusal(error)) {
-        queue = batch.concat(queue);
-        trim();
+      const sendError = error instanceof SendError ? error : undefined;
+      if (target !== undefined) {
+        // A collector that refused would refuse the same items again.
+        if (sendError?.refused === true) report.lost(batch.length);
+        else {
+          // Back in front, unless the export was turned off meanwhile.
+          queue = batch.concat(queue);
+          trim();
+        }
+      }
+      // A send to the collector that was replaced says nothing of the new one.
+      if (sendError !== undefined && to === target) {
+        report.failed(to, sendError.message);
       }
       return false;
     }
@@ -136,8 +155,9 @@ export function createExportQueue<Item>(
     const to = target;
     sending = sendBatch(to).then((sent) => {
       sending = undefined;
-      // A send to the collector that was replaced says nothing of the new one.
       failing = !sent && to === target;
+      // After `failing`: the line this writes is queued like any other.
+      if (sent && to === target) report.passed(to);
       schedule();
       return sent;
     });
@@ -161,8 +181,12 @@ export function createExportQueue<Item>(
       failing = false;
       stopTimer();
       closeSender();
-      if (next === undefined) queue = [];
-      else schedule();
+      if (next !== undefined) {
+        schedule();
+        return;
+      }
+      queue = [];
+      report.off();
     },
 
     async close() {

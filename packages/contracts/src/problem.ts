@@ -43,6 +43,7 @@ export const ProblemCodeSchema = z.enum([
   'gateway_memory_max_too_low',
   'gateway_memory_max_ignored',
   'otel_secret_unusable',
+  'collector_unreachable',
 ]);
 export type ProblemCode = z.infer<typeof ProblemCodeSchema>;
 

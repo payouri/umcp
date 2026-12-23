@@ -144,6 +144,17 @@ export function createGateway(deps: GatewayDeps): Gateway {
     onLoadFailure: (error) =>
       log.error('otel.load_failed', { message: messageOf(error) }),
     secrets: secretValue,
+    // Only an error is worth a line at the default level: an outage has its own.
+    onSdkMessage: (severity, message) =>
+      log[severity === 'error' ? 'error' : 'debug']('otel.sdk', { message }),
+    onUnreachable: ({ endpoint, cause }) =>
+      log.warn('otel.unreachable', { endpoint, cause }),
+    onReachable: ({ endpoint, lost }) =>
+      log.info('otel.reachable', {
+        endpoint,
+        lost_lines: lost.lines,
+        lost_spans: lost.spans,
+      }),
   });
   const log: Logger = createLogger({
     write: deps.write ?? ((line) => void process.stdout.write(line)),
@@ -433,6 +444,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       logsExported: store.config.settings.otel !== undefined,
       otelSecrets: otelSecrets(),
       memoryCeiling: memoryCeiling.status(),
+      collectorOutage: otel.outage(),
     }).map((problem) => ({
       ...problem,
       message: masker.mask(problem.message),

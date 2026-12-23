@@ -2,7 +2,13 @@ import { type OtelSettings, TraceparentSchema } from '@umcp/contracts';
 import type { Platform } from '@umcp/platform';
 import type { LogFields, LogLine } from '../log/logger.ts';
 import type { SecretLookup } from '../secrets/env.ts';
-import { createExportQueue, type OpenExportSender } from './export-queue.ts';
+import {
+  createOutageTracker,
+  type Outage,
+  type OutageListeners,
+} from './collector-outage.ts';
+import { createExportQueue } from './export-queue.ts';
+import type { SdkMessageListener } from './sdk.ts';
 
 /** A span that ended, as it waits for the collector. */
 export interface EndedSpan {
@@ -39,16 +45,20 @@ export interface OtelExport {
   startCall: (name: string, traceparent: unknown) => CallSpan | undefined;
   /** See `ExportQueue.configure`. */
   configure(target: OtelSettings | undefined): void;
+  /** Set while the collector does not take the lines or the spans. */
+  outage: () => Outage | undefined;
   close(): Promise<void>;
 }
 
-export interface OtelExportOptions {
+export interface OtelExportOptions extends OutageListeners {
   platform: Pick<Platform, 'setTimer'>;
   /** The mask of the logger: the spans leave under the same one. */
   mask: <T>(value: T) => T;
   onLoadFailure: (error: unknown) => void;
   /** The Vault, for the headers of both queues (`ExportQueueOptions.secrets`). */
   secrets: SecretLookup;
+  /** What the SDK has to say, which it would otherwise keep or print. */
+  onSdkMessage: SdkMessageListener;
 }
 
 const FAILED_OUTCOMES: ReadonlySet<string> = new Set([
@@ -58,27 +68,29 @@ const FAILED_OUTCOMES: ReadonlySet<string> = new Set([
 ]);
 
 // The one way to the SDK: with no `settings.otel`, none of it is evaluated.
-const openLogSender: OpenExportSender<LogLine> = async (target) =>
-  (await import('./sdk.ts')).createLogSender(target);
-const openSpanSender: OpenExportSender<EndedSpan> = async (target) =>
-  (await import('./sdk.ts')).createSpanSender(target);
+const loadSdk = () => import('./sdk.ts');
 
 const randomId = (bytes: number) =>
   crypto.getRandomValues(Buffer.alloc(bytes)).toString('hex');
 
 export function createOtelExport(options: OtelExportOptions): OtelExport {
-  const { platform, mask, onLoadFailure, secrets } = options;
-  const lines = createExportQueue({
+  const { platform, mask, onLoadFailure, secrets, onSdkMessage } = options;
+  const outages = createOutageTracker(options);
+  const lines = createExportQueue<LogLine>({
     platform,
     onLoadFailure,
-    open: openLogSender,
+    open: async (target) =>
+      (await loadSdk()).createLogSender(target, onSdkMessage),
     secrets,
+    report: outages.of('lines'),
   });
-  const spans = createExportQueue({
+  const spans = createExportQueue<EndedSpan>({
     platform,
     onLoadFailure,
-    open: openSpanSender,
+    open: async (target) =>
+      (await loadSdk()).createSpanSender(target, onSdkMessage),
     secrets,
+    report: outages.of('spans'),
   });
   let on = false;
 
@@ -114,6 +126,8 @@ export function createOtelExport(options: OtelExportOptions): OtelExport {
       lines.configure(target);
       spans.configure(target);
     },
+
+    outage: outages.current,
 
     async close() {
       await Promise.all([lines.close(), spans.close()]);

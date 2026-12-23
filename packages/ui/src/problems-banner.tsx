@@ -110,7 +110,7 @@ function ProblemItem({
     </>
   );
   return (
-    <li className="border-t border-(color:--border)">
+    <li className="border-t border-(color:--border) wrap-anywhere">
       {canOpen(problem) ? (
         <button
           type="button"
