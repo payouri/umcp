@@ -17,8 +17,8 @@ case $url in
   https://auth.docker.io/*)
     [ -z "$AUTH_FAILS" ] || exit 22
     printf '%s' "$ANSWER" ;;
-  */manifests/v1.2.3) printf '%s' "$STATUS_VERSION" ;;
-  *) printf '%s' "$STATUS_SHA" ;;
+  */manifests/v1.2.3) printf '%s %s' "$STATUS_VERSION" "$DIGEST_VERSION" ;;
+  *) printf '%s ' "$STATUS_SHA" ;;
 esac
 `,
 );
@@ -33,8 +33,12 @@ function check(hub: {
   authFails?: boolean;
   token?: string;
   answer?: string;
+  versionDigest?: string;
+  allow?: string;
 }) {
-  return spawnSync('sh', [script, 'owner/repo', 'abc123', 'v1.2.3'], {
+  const allow = hub.allow === undefined ? [] : ['--allow-digest', hub.allow];
+  const args = [script, ...allow, 'owner/repo', 'abc123', 'v1.2.3'];
+  return spawnSync('sh', args, {
     encoding: 'utf8',
     env: {
       PATH: `${bin}:${process.env['PATH']}`,
@@ -42,6 +46,7 @@ function check(hub: {
       DOCKERHUB_TOKEN: hub.token ?? 'secret',
       STATUS_VERSION: hub.version ?? '404',
       STATUS_SHA: hub.sha ?? '404',
+      DIGEST_VERSION: hub.versionDigest ?? '',
       AUTH_FAILS: hub.authFails ? '1' : '',
       ANSWER: hub.answer ?? '{"token":"t"}',
     },
@@ -50,13 +55,31 @@ function check(hub: {
 
 describe('check-image-tags', () => {
   test('passes when Docker Hub has neither tag', () => {
-    expect(check({}).status).toBe(0);
+    const result = check({});
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('abc123\nv1.2.3\n');
   });
 
   test('refuses a tag that already exists', () => {
     for (const result of [check({ sha: '200' }), check({ version: '200' })]) {
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('already exists');
+    }
+  });
+
+  test('lets a tag that names the allowed digest be, and lists the other', () => {
+    const published = { version: '200', versionDigest: 'sha256:a' };
+    const result = check({ ...published, allow: 'sha256:a' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('abc123\n');
+
+    expect(check(published).status).not.toBe(0);
+    for (const hub of [
+      { ...published, allow: 'sha256:b' },
+      { version: '200', allow: 'sha256:a' },
+      { ...published, allow: '' },
+    ]) {
+      expect(check(hub).status).not.toBe(0);
     }
   });
 

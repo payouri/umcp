@@ -77,7 +77,7 @@ claude mcp add --transport http --scope user umcp http://127.0.0.1:7337/mcp \
 
 ## Publier l'image
 
-Le workflow `.github/workflows/release-image.yml` part quand une release GitHub est publiée, sur un tag `vX.Y.Z`. Il lance `bun run check` et l'e2e sur amd64 et sur arm64, construit l'image sur les deux, les réunit sous un seul manifeste et ajoute son digest aux notes de la release. Si un de ces tags existe déjà sur Docker Hub, il échoue sans rien pousser.
+Le workflow `.github/workflows/release-image.yml` part quand une release GitHub est publiée, sur un tag `vX.Y.Z`. Il lance `bun run check` et l'e2e sur amd64 et sur arm64, construit l'image sur les deux, les réunit sous un seul manifeste et ajoute son digest aux notes de la release. Si un de ces tags existe déjà sur Docker Hub, il échoue sans rien pousser. Si seul un des deux tags a pu être posé, relancer les jobs en échec (« Re-run failed jobs ») ajoute l'autre.
 
 Deux réglages se font à la main, avant la première release :
 

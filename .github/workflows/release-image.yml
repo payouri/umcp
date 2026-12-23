@@ -124,23 +124,29 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      # Asked again: the tests and the builds left time for a tag to appear.
-      - run: sh tools/check-image-tags.sh "$IMAGE" "$SHA" "$VERSION"
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      # Last step of the job: once a tag exists, the check above refuses a rerun,
-      # so nothing that can fail on its own may follow.
+      # A push can stop between the two tags, and a rerun of this job has to
+      # finish it: a tag that already names this very manifest is left alone,
+      # since the registry refuses to push an immutable tag twice. The dry run
+      # prints the bytes the push would send, which gives their digest first.
       - name: Tag the multi-arch manifest
         run: |
           amd64=$(cat "$RUNNER_TEMP/digest/amd64")
           arm64=$(cat "$RUNNER_TEMP/digest/arm64")
-          docker buildx imagetools create \
-            --tag "$IMAGE:$SHA" --tag "$IMAGE:$VERSION" \
-            "$IMAGE@$amd64" "$IMAGE@$arm64"
+          sources=("$IMAGE@$amd64" "$IMAGE@$arm64")
+          manifest=$(docker buildx imagetools create --dry-run "${sources[@]}")
+          digest="sha256:$(printf '%s' "$manifest" | sha256sum | cut -d ' ' -f 1)"
+          free=$(sh tools/check-image-tags.sh --allow-digest "$digest" "$IMAGE" "$SHA" "$VERSION")
+          tags=()
+          for tag in $free; do tags+=(--tag "$IMAGE:$tag"); done
+          if [ -n "$free" ]; then
+            docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          fi
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   # Its own job: a failure here, the digest read included, is rerun without
-  # pushing the tags again, which would be refused.
+  # going back to the tags.
   notes:
     needs: publish
     runs-on: ubuntu-latest

@@ -1,12 +1,19 @@
 #!/bin/sh
-# Usage: check-image-tags.sh <namespace/repo> <tag>...
+# Usage: check-image-tags.sh [--allow-digest <digest>] <namespace/repo> <tag>...
 #
 # A published tag is immutable (docs/spec.md, section 15.9), so the release
-# workflow has to know about it before it pushes. Only a 404 counts as free,
-# because an outage or a refused login says nothing about the tag.
+# workflow has to know about it before it pushes. --allow-digest is for the
+# rerun of a push that stopped halfway: the tag it did write already names the
+# manifest to publish. Only a 404 counts as free, because an outage or a refused
+# login says nothing about the tag.
 set -eu
 : "${DOCKERHUB_USERNAME:?the repository secret is missing}"
 : "${DOCKERHUB_TOKEN:?the repository secret is missing}"
+allowed=
+if [ "$1" = --allow-digest ]; then
+  allowed=${2:?no digest after --allow-digest}
+  shift 2
+fi
 repo=$1
 shift
 
@@ -22,16 +29,19 @@ if [ -z "$bearer" ]; then
 fi
 
 for tag; do
-  status=$(printf 'header = "Authorization: Bearer %s"\n' "$bearer" |
-    curl -sS -K - -I -o /dev/null -w '%{http_code}' \
+  answer=$(printf 'header = "Authorization: Bearer %s"\n' "$bearer" |
+    curl -sS -K - -I -o /dev/null -w '%{http_code} %header{docker-content-digest}' \
       -H 'Accept: application/vnd.oci.image.index.v1+json' \
       -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
       -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
       -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
       "https://registry-1.docker.io/v2/$repo/manifests/$tag")
+  status=${answer%% *}
+  digest=${answer#* }
   case $status in
-    404) ;;
+    404) echo "$tag" ;;
     200)
+      if [ -n "$allowed" ] && [ "$digest" = "$allowed" ]; then continue; fi
       echo "$repo:$tag already exists on Docker Hub, nothing is pushed" >&2
       exit 1
       ;;
