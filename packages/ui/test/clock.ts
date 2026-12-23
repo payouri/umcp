@@ -11,6 +11,8 @@ export const INSTANT_CLOCK: Clock = {
 export interface FakeClock extends Clock {
   /** Moves time forward, firing each timer that falls due on the way, in order. */
   advance(ms: number): void;
+  /** Whether a timer is set to fire in exactly `ms`: `advance` misses one that is armed after it. */
+  isArmed(ms: number): boolean;
   readonly now: number;
 }
 
@@ -37,6 +39,7 @@ export function createFakeClock(
     clearTimeout(handle) {
       timers.delete(handle);
     },
+    isArmed: (ms) => [...timers.values()].some(({ at }) => at === now + ms),
     advance(ms) {
       const target = now + ms;
       for (;;) {

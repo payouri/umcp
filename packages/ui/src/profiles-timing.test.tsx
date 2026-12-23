@@ -219,21 +219,12 @@ test('the default Profile stays blocked on its old value until the state shows t
 
 test('a default Profile the Config does not reload within 10 s shows an error in the section', async () => {
   const clock = createFakeClock();
-  const { started } = await openProfiles(clock, {
-    workspace: ['echo'],
-    coolify: [],
-  });
+  await openProfiles(clock, { workspace: ['echo'], coolify: [] });
   await waitFor(() => expect(defaultSelect().textContent).toBe('workspace'));
-  const timers = started.platform.pendingTimers;
 
   await chooseOption(defaultSelect(), 'coolify');
-  await waitFor(() =>
-    expect(started.requests).toContain('PUT /api/default-profile'),
-  );
-  await waitFor(() =>
-    expect(started.platform.pendingTimers).toBeGreaterThan(timers),
-  );
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The 10 s start once the PUT has answered, not when it is sent.
+  await waitFor(() => expect(clock.isArmed(10_000)).toBe(true));
   act(() => clock.advance(10_000));
 
   const alert = await screen.findByRole('alert');

@@ -234,16 +234,11 @@ test('an accepted row stays blocked until the reloaded Config stops offering it'
 
 test('an accept the Config does not reload within 10 s shows an error on its row', async () => {
   const clock = createFakeClock();
-  const { started } = await openUpdates(clock);
-  const before = posts();
-  const timers = started.platform.pendingTimers;
+  await openUpdates(clock);
 
   fireEvent.click(acceptButton('one'));
-  await waitFor(() => expect(posts()).toBe(before + 1));
-  await waitFor(() =>
-    expect(started.platform.pendingTimers).toBeGreaterThan(timers),
-  );
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The 10 s start once the POST has answered, not when it is sent.
+  await waitFor(() => expect(clock.isArmed(10_000)).toBe(true));
   act(() => clock.advance(10_000));
 
   const alert = await screen.findByRole('alert');
