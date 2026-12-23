@@ -173,6 +173,29 @@ test.skipIf(!available)(
 );
 
 test.skipIf(!available)(
+  'the image carries the licenses of what umcp embeds',
+  () => {
+    const read = (file: string) =>
+      compose(
+        'run',
+        '--rm',
+        '--no-deps',
+        '--entrypoint',
+        'cat',
+        'umcp',
+        `/usr/share/doc/umcp/${file}`,
+      );
+    const packages = read('THIRD_PARTY_LICENSES.txt');
+    expect(packages.status).toBe(0);
+    expect(packages.stdout).toContain('SIL OPEN FONT LICENSE');
+    const bun = read('LICENSE-bun.md');
+    expect(bun.status).toBe(0);
+    expect(bun.stdout).toContain('JavaScriptCore');
+  },
+  60_000,
+);
+
+test.skipIf(!available)(
   'without the docker socket mounted, a docker entry fails with a Problem that says what to mount',
   async () => {
     const api = createClient({ baseUrl: origin, token: TOKEN });

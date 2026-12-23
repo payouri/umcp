@@ -6,6 +6,8 @@ FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a904
 WORKDIR /src
 COPY . .
 RUN bun install --frozen-lockfile && bun run build
+# Bun's license, for the runtime inside umcp, from the tag of the Bun that built it.
+RUN bun -e 'const r = await fetch(`https://raw.githubusercontent.com/oven-sh/bun/bun-v${Bun.version}/LICENSE.md`); if (!r.ok) throw new Error(`Bun license: HTTP ${r.status}`); await Bun.write("dist/LICENSE-bun.md", r)'
 
 FROM docker:29.10.1-cli@sha256:960ff7847fdf81be967b26b92fb38d89a2c887452d9c4e235e82b39737183967 AS docker-cli
 
@@ -15,6 +17,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/dist/umcp /usr/local/bin/umcp
+COPY --from=build /src/dist/THIRD_PARTY_LICENSES.txt /src/dist/LICENSE-bun.md /usr/share/doc/umcp/
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 ENV XDG_CONFIG_HOME=/config \
