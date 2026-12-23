@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import tailwind from 'bun-plugin-tailwind';
 import { hostTarget, selectTargets } from './build-host.ts';
 import { assertNoLiveMode, devIndex } from './live-mode.ts';
@@ -7,6 +8,7 @@ import {
   assertTailwindVersion,
   installedTailwindVersions,
 } from './tailwind-version.ts';
+import { thirdPartyLicenses } from './third-party-licenses.ts';
 
 const root = resolve(import.meta.dir, '..');
 
@@ -108,6 +110,33 @@ for (const target of dev
     }
     process.exit(1);
   }
+  // For the binary of this machine, the one a release takes from here.
+  if (!dev && target === host)
+    await writeLicenses(Object.keys(result.metafile?.inputs ?? {}));
+}
+
+// What a release attaches beside the binary. Bun's own license comes from its
+// repo, see .github/workflows/release-binaries.yml.
+async function writeLicenses(inputs: string[]) {
+  // The Tailwind rules of the sheet are not among the inputs.
+  const tailwindcss = fileURLToPath(
+    import.meta.resolve('tailwindcss/package.json'),
+  );
+  const packages = await thirdPartyLicenses(process.cwd(), [
+    ...inputs,
+    tailwindcss,
+  ]);
+  const fonts = resolve(root, 'packages/ui/fonts');
+  const fontLicenses = await Promise.all(
+    (await readdir(fonts))
+      .filter((file) => file.startsWith('OFL-'))
+      .toSorted()
+      .map((file) => readFile(resolve(fonts, file), 'utf8')),
+  );
+  await writeFile(
+    resolve(root, 'dist/THIRD_PARTY_LICENSES.txt'),
+    [packages, ...fontLicenses].join('\n'),
+  );
 }
 
 function outfile(target: Target): string {
@@ -126,6 +155,7 @@ function build(target: Target) {
     ],
     // Without these the UI bundle ships React's development build.
     minify: true,
+    metafile: true,
     define: { 'process.env.NODE_ENV': '"production"' },
     compile: {
       target: `bun-${target}`,
