@@ -1,0 +1,141 @@
+# Collecteur d'exemple pour le Gateway universal-mcp. La table de correspondance
+# et la commande de lancement sont dans docs/otel.md.
+#
+# Il reçoit en OTLP/HTTP, traduit les champs du Gateway vers les conventions
+# sémantiques d'OpenTelemetry (semantic-conventions-genai v0.1.0, sur
+# semantic-conventions v1.45.0), retire ce qui ne doit pas aller plus loin, puis
+# relaie en OTLP/gRPC à un autre Collecteur.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: ${env:OTEL_LISTEN:-127.0.0.1:4318}
+
+processors:
+  resource/tags:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env:OTEL_ENVIRONMENT:-dev}
+        action: upsert
+
+  transform/conventions:
+    error_mode: ignore
+    # Sans la clause where, set crée un attribut vide quand le champ manque.
+    trace_statements:
+      - set(span.attributes["mcp.method.name"], "tools/call")
+      - set(span.attributes["gen_ai.operation.name"], "execute_tool")
+
+      - set(span.attributes["jsonrpc.request.id"], span.attributes["requestId"]) where span.attributes["requestId"] != nil
+      - delete_key(span.attributes, "requestId")
+      - set(span.attributes["mcp.session.id"], span.attributes["session"]) where span.attributes["session"] != nil
+      - delete_key(span.attributes, "session")
+      - set(span.attributes["gen_ai.tool.name"], span.attributes["tool"]) where span.attributes["tool"] != nil
+      - delete_key(span.attributes, "tool")
+
+      - set(span.attributes["error.type"], "tool_error") where span.attributes["outcome"] == "tool_error"
+      - set(span.attributes["error.type"], span.attributes["errorCode"]) where span.attributes["outcome"] == "gateway_error" or span.attributes["outcome"] == "protocol_error"
+
+      - set(span.attributes["umcp.token"], span.attributes["token"]) where span.attributes["token"] != nil
+      - delete_key(span.attributes, "token")
+      - set(span.attributes["umcp.profile"], span.attributes["profile"]) where span.attributes["profile"] != nil
+      - delete_key(span.attributes, "profile")
+      - set(span.attributes["umcp.server"], span.attributes["server"]) where span.attributes["server"] != nil
+      - delete_key(span.attributes, "server")
+      - set(span.attributes["umcp.duration_ms"], span.attributes["durationMs"]) where span.attributes["durationMs"] != nil
+      - delete_key(span.attributes, "durationMs")
+      - set(span.attributes["umcp.outcome"], span.attributes["outcome"]) where span.attributes["outcome"] != nil
+      - delete_key(span.attributes, "outcome")
+      - set(span.attributes["umcp.error_code"], span.attributes["errorCode"]) where span.attributes["errorCode"] != nil
+      - delete_key(span.attributes, "errorCode")
+      - set(span.attributes["umcp.args_bytes"], span.attributes["argsBytes"]) where span.attributes["argsBytes"] != nil
+      - delete_key(span.attributes, "argsBytes")
+      - set(span.attributes["umcp.result_bytes"], span.attributes["resultBytes"]) where span.attributes["resultBytes"] != nil
+      - delete_key(span.attributes, "resultBytes")
+
+    log_statements:
+      # La date, le niveau et l'événement ont leur champ dans l'enregistrement.
+      - delete_key(log.attributes, "ts")
+      - delete_key(log.attributes, "level")
+      - set(log.event_name, log.attributes["event"])
+      - delete_key(log.attributes, "event")
+      - delete_key(log.attributes, "traceId") where log.trace_id.string != "00000000000000000000000000000000"
+      - delete_key(log.attributes, "spanId") where log.span_id.string != "0000000000000000"
+
+      - set(log.attributes["mcp.method.name"], "tools/call") where IsMatch(log.event_name, "^tool[.]call([.]|$$)")
+      - set(log.attributes["gen_ai.operation.name"], "execute_tool") where IsMatch(log.event_name, "^tool[.]call([.]|$$)")
+
+      - set(log.attributes["jsonrpc.request.id"], log.attributes["requestId"]) where log.attributes["requestId"] != nil
+      - delete_key(log.attributes, "requestId")
+      - set(log.attributes["mcp.session.id"], log.attributes["session"]) where log.attributes["session"] != nil
+      - delete_key(log.attributes, "session")
+      - set(log.attributes["gen_ai.tool.name"], log.attributes["tool"]) where log.attributes["tool"] != nil
+      - delete_key(log.attributes, "tool")
+      - set(log.attributes["log.iostream"], log.attributes["source"]) where log.attributes["source"] == "stderr"
+      - delete_key(log.attributes, "source") where log.attributes["source"] == "stderr"
+
+      - set(log.attributes["error.type"], "tool_error") where log.attributes["outcome"] == "tool_error"
+      - set(log.attributes["error.type"], log.attributes["errorCode"]) where log.attributes["outcome"] == "gateway_error" or log.attributes["outcome"] == "protocol_error"
+
+      # Sur une ligne de stderr, token vient du serveur et peut être une vraie
+      # valeur, pas le nom d'un Jeton : il est supprimé sans être renommé.
+      - set(log.attributes["umcp.token"], log.attributes["token"]) where log.attributes["token"] != nil and log.attributes["log.iostream"] != "stderr"
+      - delete_key(log.attributes, "token")
+      - set(log.attributes["umcp.profile"], log.attributes["profile"]) where log.attributes["profile"] != nil
+      - delete_key(log.attributes, "profile")
+      - set(log.attributes["umcp.server"], log.attributes["server"]) where log.attributes["server"] != nil
+      - delete_key(log.attributes, "server")
+      - set(log.attributes["umcp.duration_ms"], log.attributes["durationMs"]) where log.attributes["durationMs"] != nil
+      - delete_key(log.attributes, "durationMs")
+      - set(log.attributes["umcp.outcome"], log.attributes["outcome"]) where log.attributes["outcome"] != nil
+      - delete_key(log.attributes, "outcome")
+      - set(log.attributes["umcp.error_code"], log.attributes["errorCode"]) where log.attributes["errorCode"] != nil
+      - delete_key(log.attributes, "errorCode")
+      - set(log.attributes["umcp.args_bytes"], log.attributes["argsBytes"]) where log.attributes["argsBytes"] != nil
+      - delete_key(log.attributes, "argsBytes")
+      - set(log.attributes["umcp.result_bytes"], log.attributes["resultBytes"]) where log.attributes["resultBytes"] != nil
+      - delete_key(log.attributes, "resultBytes")
+
+  # Le Gateway ne masque que les valeurs du Coffre.
+  transform/sensitive:
+    error_mode: ignore
+    log_statements:
+      # Les payloads de --log-payloads ne sortent pas de ce Collecteur. Pour les
+      # garder, les renommer en gen_ai.tool.call.arguments et
+      # gen_ai.tool.call.result au lieu de les supprimer.
+      - delete_key(log.attributes, "args") where log.event_name == "tool.call.start"
+      - delete_key(log.attributes, "result") where log.event_name == "tool.call.result"
+      # Les dernières lignes de stderr d'un serveur en échec (server.failed).
+      # Elles sont déjà parties une à une en server.stderr.
+      - delete_key(log.attributes, "stderrTail")
+      # Texte libre : stderr des serveurs et messages d'erreur. Ces motifs
+      # attrapent les formes courantes, pas toutes.
+      - replace_pattern(log.attributes["message"], "(?i)(bearer|basic) +[a-z0-9._~+/=-]+", "$$1 ***")
+      - replace_pattern(log.attributes["message"], "(?i)((?:password|passwd|secret|token|api[_-]?key)[\"']?\\s*[=:]\\s*[\"']?)[^\\s\"',;&]+", "$$1***")
+      - replace_pattern(log.attributes["message"], "([a-zA-Z][a-zA-Z0-9+.-]*://)[^\\s/@]+@", "$$1***@")
+      - replace_pattern(log.attributes["message"], "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}", "***@***")
+
+  # Pour ne rien laisser sortir du stderr des serveurs, ajouter filter/stderr aux
+  # processors du pipeline logs, après transform/conventions.
+  filter/stderr:
+    error_mode: ignore
+    logs:
+      log_record:
+        - log.attributes["log.iostream"] == "stderr"
+
+exporters:
+  otlp_grpc:
+    endpoint: ${env:OTEL_UPSTREAM_ENDPOINT}
+    tls:
+      insecure: ${env:OTEL_UPSTREAM_INSECURE:-false}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource/tags, transform/conventions]
+      exporters: [otlp_grpc]
+    logs:
+      receivers: [otlp]
+      processors: [resource/tags, transform/conventions, transform/sensitive]
+      exporters: [otlp_grpc]
