@@ -105,6 +105,7 @@ describe('the schema documents itself', () => {
     const paths = all.map((field) => field.path);
     for (const expected of [
       'settings.idleTimeout',
+      'settings.gatewayMemoryMax',
       'defaultProfile.name',
       'defaultVersions.npm',
       'mcpServers.*.memoryMax',
@@ -144,6 +145,22 @@ describe('SettingsSchema', () => {
       expect(SettingsSchema.safeParse({ idleTimeout: value }).success).toBe(
         false,
       );
+    },
+  );
+
+  test.each(['256M', '1536M', '2G'])('accepts gatewayMemoryMax %s', (value) => {
+    expect(SettingsSchema.safeParse({ gatewayMemoryMax: value }).success).toBe(
+      true,
+    );
+  });
+
+  test.each(['lots', '0', '255M', '1.5G', ''])(
+    'refuses gatewayMemoryMax "%s" and says what to write',
+    (value) => {
+      const parsed = SettingsSchema.safeParse({ gatewayMemoryMax: value });
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+        'write a number followed by M or G, at least 256M, like 1536M or 2G',
+      ]);
     },
   );
 

@@ -7,6 +7,7 @@ import type { ConfigStatus } from './config/load.ts';
 import type { ParsedConfig } from './config/parse.ts';
 import { dockerOverrides, planLaunch } from './launch/plan.ts';
 import type { ToolIssue } from './mcp/relay.ts';
+import type { CeilingStatus } from './memory-ceiling.ts';
 import { plaintextSecrets } from './secrets/env.ts';
 import { secretVariablesInCommandLine } from './servers/launch.ts';
 
@@ -39,8 +40,48 @@ export interface ProblemInput {
   payloadsLogged: boolean;
   /** Whether the log lines also go to a collector (`settings.otel`). */
   logsExported: boolean;
-  /** Why the `memory.max` of the Gateway's leaf could not be written. */
-  memoryLimitError?: string;
+  /** What became of the ceiling of the Gateway's own leaf. */
+  memoryCeiling?: CeilingStatus;
+}
+
+/** The Problems of `settings.gatewayMemoryMax` and of the write it leads to. */
+function gatewayMemoryProblems(input: ProblemInput): Problem[] {
+  const warning = (code: Problem['code'], message: string): Problem => ({
+    code,
+    severity: 'warning',
+    carrier: { kind: 'gateway' },
+    message,
+  });
+  const problems: Problem[] = [];
+  const { error, tooLow, inForce } = input.memoryCeiling ?? {};
+  const kept =
+    inForce === undefined ? undefined : `the ceiling stays at ${inForce}`;
+  if (error !== undefined) {
+    problems.push(
+      warning(
+        'gateway_memory_limit_failed',
+        `the memory.max of the gateway cgroup could not be written, so ${kept ?? 'a leak is not capped'}: ${error}`,
+      ),
+    );
+  }
+  if (tooLow !== undefined) {
+    problems.push(
+      warning(
+        'gateway_memory_max_too_low',
+        `settings.gatewayMemoryMax ${tooLow.asked} is under the ${tooLow.used} the Gateway uses: ${kept ?? 'no ceiling is written'}`,
+      ),
+    );
+  }
+  // `memory.max` needs a cgroup of its own, like the `memoryMax` of an entry.
+  if (!input.memoryMaxApplied && input.config.gatewayMemoryMax !== undefined) {
+    problems.push(
+      warning(
+        'gateway_memory_max_ignored',
+        'settings.gatewayMemoryMax is ignored in process-group mode',
+      ),
+    );
+  }
+  return problems;
 }
 
 /**
@@ -168,14 +209,7 @@ export function collectProblems(input: ProblemInput): Problem[] {
     });
   }
 
-  if (input.memoryLimitError !== undefined) {
-    problems.push({
-      code: 'gateway_memory_limit_failed',
-      severity: 'warning',
-      carrier: { kind: 'gateway' },
-      message: `the memory.max of the gateway cgroup could not be written, so a leak is not capped: ${input.memoryLimitError}`,
-    });
-  }
+  problems.push(...gatewayMemoryProblems(input));
 
   for (const issue of input.toolIssues) {
     problems.push({

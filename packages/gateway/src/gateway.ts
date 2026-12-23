@@ -46,6 +46,7 @@ import {
   restrictTable,
   type ToolTable,
 } from './mcp/relay.ts';
+import { createMemoryCeiling } from './memory-ceiling.ts';
 import { createLogExport } from './otel/log-export.ts';
 import {
   configDir,
@@ -61,7 +62,6 @@ import {
   createAggregatedServer,
 } from './servers/aggregated-server.ts';
 import { baseEnv, type Launcher } from './servers/launch.ts';
-import { memoryMaxBytes } from './servers/memory.ts';
 import {
   createRuntimeErrorLog,
   type RuntimeErrorLog,
@@ -77,20 +77,6 @@ import { startWatchdog, type WatchdogBeat } from './watchdog.ts';
 
 /** How long the Gateway waits for the calls in flight when it stops (spec section 9.5). */
 export const DRAIN_CAP_MS = 10_000;
-
-/** The ceiling written to the `memory.max` of the `gateway` leaf (spec section 9.11). */
-export const GATEWAY_MEMORY_MAX_BYTES = 1024 ** 3;
-
-/**
- * `UMCP_GATEWAY_MEMORY_MAX` (`"192M"`, the `memoryMax` syntax) replaces the
- * ceiling. Only the e2e sets it, to meet the OOM without leaking a gibibyte.
- */
-function gatewayMemoryMax(
-  env: Readonly<Record<string, string | undefined>>,
-): number {
-  const bytes = memoryMaxBytes(env.UMCP_GATEWAY_MEMORY_MAX);
-  return bytes !== undefined && bytes > 0 ? bytes : GATEWAY_MEMORY_MAX_BYTES;
-}
 
 /** The level of a Config that sets none: a setting removed from the file goes back to it. */
 const DEFAULT_LOG_LEVEL = 'info';
@@ -185,7 +171,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
   let stopped = false;
   let vault: Vault | undefined;
   let vaultError: string | undefined;
-  let memoryLimitError: string | undefined;
+  const memoryCeiling = createMemoryCeiling({ platform: deps.platform, log });
   const store: ConfigStore = createConfigStore(configPath(deps.env), log);
 
   const serverNamed = (name: string) =>
@@ -427,7 +413,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
         .map(({ name }) => name),
       payloadsLogged: deps.logPayloads === true,
       logsExported: store.config.settings.otel !== undefined,
-      memoryLimitError,
+      memoryCeiling: memoryCeiling.status(),
     }).map((problem) => ({
       ...problem,
       message: masker.mask(problem.message),
@@ -641,6 +627,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
   /** Applies a valid Config over the previous one, entry by entry (spec section 6.8). */
   const apply = async (before: ParsedConfig, after: ParsedConfig) => {
     const diff = diffConfigs(before, after);
+    // Before the Discoveries below: their installs count under the ceiling.
+    await memoryCeiling.apply(after.gatewayMemoryMax);
     const current = new Map(servers.map((server) => [server.name, server]));
 
     for (const name of [...diff.removed, ...diff.modified]) {
@@ -740,13 +728,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       log.setLevel(config.logLevel ?? DEFAULT_LOG_LEVEL);
       logExport.configure(config.settings.otel);
 
-      // A failed write is a Problem, not a crash: the Gateway runs without its net.
-      try {
-        await deps.platform.limitGatewayMemory(gatewayMemoryMax(deps.env));
-      } catch (error) {
-        memoryLimitError = messageOf(error);
-        log.warn('gateway.memory_limit_failed', { message: memoryLimitError });
-      }
+      await memoryCeiling.apply(config.gatewayMemoryMax);
 
       try {
         vault = await openVault({

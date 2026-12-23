@@ -1,5 +1,6 @@
 import {
   DEFAULT_CALL_TIMEOUT,
+  DEFAULT_GATEWAY_MEMORY_MAX,
   DEFAULT_IDLE_TIMEOUT,
   DEFAULT_STARTUP_TIMEOUT,
   DefaultProfileSchema,
@@ -82,6 +83,8 @@ export type ParsedSettings = Required<Omit<Settings, 'otel'>> & {
 export interface ParsedConfig {
   /** `logLevel` only when the file sets it: the log level of the flags stays otherwise. */
   logLevel?: LogLevel;
+  /** Only when the file sets a valid one: process-group mode warns about a key that is set. */
+  gatewayMemoryMax?: string;
   /**
    * Every setting, the default standing in for a missing or invalid one.
    * `otel` has none: absent, nothing is exported.
@@ -113,6 +116,7 @@ export const EMPTY_PARSED: ParsedConfig = {
     idleTimeout: DEFAULT_IDLE_TIMEOUT,
     openapi: false,
     logLevel: 'info',
+    gatewayMemoryMax: DEFAULT_GATEWAY_MEMORY_MAX,
   },
   profiles: {},
   defaultVersions: { npm: {}, pypi: {}, docker: {} },
@@ -247,6 +251,7 @@ export function parseConfig(text: string): ParseResult {
 
   const settings: ParsedSettings = { ...EMPTY_PARSED.settings };
   let logLevel: LogLevel | undefined;
+  let gatewayMemoryMax: string | undefined;
   if (raw.settings !== undefined) {
     if (!isObject(raw.settings)) {
       warn(
@@ -285,6 +290,9 @@ export function parseConfig(text: string): ParseResult {
           );
         }
         if (key === 'logLevel') logLevel = settings.logLevel;
+        if (key === 'gatewayMemoryMax') {
+          gatewayMemoryMax = settings.gatewayMemoryMax;
+        }
       }
     }
   }
@@ -479,6 +487,7 @@ export function parseConfig(text: string): ParseResult {
     ok: true,
     config: {
       logLevel,
+      gatewayMemoryMax,
       settings,
       defaultProfile,
       profiles,

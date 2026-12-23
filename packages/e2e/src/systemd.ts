@@ -113,6 +113,7 @@ export interface TransientUnit {
 export async function startTransientUnit(options: {
   unit: string;
   mcpServers?: Record<string, unknown>;
+  settings?: Record<string, unknown>;
   properties: string[];
   shippedSandbox?: boolean;
   env?: Record<string, string>;
@@ -133,7 +134,10 @@ export async function startTransientUnit(options: {
     await mkdir(join(dir, 'universal-mcp'), { recursive: true });
     await writeFile(
       join(dir, 'universal-mcp', 'config.jsonc'),
-      JSON.stringify({ mcpServers: options.mcpServers ?? {} }),
+      JSON.stringify({
+        mcpServers: options.mcpServers ?? {},
+        settings: options.settings,
+      }),
     );
     await seedVault(dir, {}, { e2e: TOKEN });
     const port = await freePort();

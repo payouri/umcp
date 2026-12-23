@@ -195,6 +195,12 @@ export interface Platform {
    * process-group mode, where there is no leaf. Rejects when the write fails.
    */
   limitGatewayMemory(bytes: number): Promise<void>;
+  /**
+   * What the `gateway` leaf holds that the kernel cannot take back before an
+   * OOM: `memory.current` minus the `inactive_file` of `memory.stat`.
+   * Undefined in process-group mode, or when it cannot be read.
+   */
+  gatewayUsedMemoryBytes(): Promise<number | undefined>;
   /** The PSS of the Gateway's own process, or undefined where it cannot be read. */
   gatewayPssBytes(): Promise<number | undefined>;
   /**

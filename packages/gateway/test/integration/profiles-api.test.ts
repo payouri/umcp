@@ -613,9 +613,30 @@ describe('PATCH /api/settings', () => {
     expect(await readFile(file(harness), 'utf8')).toContain('// keep me');
   });
 
+  test('writes gatewayMemoryMax', async () => {
+    harness = await start();
+    const response = await call(harness, 'PATCH', '/api/settings', {
+      body: { gatewayMemoryMax: '1536M' },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      logLevel: 'info',
+      gatewayMemoryMax: '1536M',
+    });
+  });
+
+  test('a body with no setting is told gatewayMemoryMax is one', async () => {
+    harness = await start();
+    const response = await call(harness, 'PATCH', '/api/settings', {
+      body: {},
+    });
+    expect(await response.text()).toContain('gatewayMemoryMax');
+  });
+
   test.each([
     ['a bad level', { logLevel: 'loud' }],
     ['a bad duration', { idleTimeout: '5 minutes' }],
+    ['a ceiling under 256M', { gatewayMemoryMax: '255M' }],
     ['an unknown setting', { colour: 'red' }],
     ['nothing', {}],
   ])('422 for %s', async (_label, body) => {

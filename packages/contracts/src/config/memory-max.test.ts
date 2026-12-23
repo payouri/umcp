@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { memoryMaxBytes } from './memory.ts';
+import { memoryMaxBytes } from './schema.ts';
 
 test('memoryMax is read in base 1024', () => {
   expect(memoryMaxBytes('512M')).toBe(512 * 1024 * 1024);

@@ -83,6 +83,29 @@ export async function limitLeafMemory(
   }
 }
 
+/**
+ * `memory.current` of the `gateway` leaf, minus the page cache that the kernel
+ * drops before it kills: a finished install leaves a lot of it behind.
+ */
+export async function leafUsedMemoryBytes(
+  parent: string,
+): Promise<number | undefined> {
+  const leaf = join(parent, GATEWAY_LEAF);
+  try {
+    const current = Number.parseInt(
+      await readFile(join(leaf, 'memory.current'), 'utf8'),
+      10,
+    );
+    const stat = await readFile(join(leaf, 'memory.stat'), 'utf8');
+    const inactive = Number(/^inactive_file (\d+)$/m.exec(stat)?.[1] ?? 0);
+    return Number.isFinite(current)
+      ? Math.max(0, current - inactive)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A sub-cgroup of one server, made before its process is exec'd. */
 export interface ServerCgroup {
   readonly dir: string;

@@ -54,6 +54,8 @@ export interface FakePlatformOptions {
   gatewayPssBytes?: number;
   /** The message `limitGatewayMemory` rejects with: it succeeds by default. */
   gatewayMemoryLimitError?: string;
+  /** What `gatewayUsedMemoryBytes` reports at first: nothing by default. */
+  gatewayUsedMemoryBytes?: number;
   /** What `cgroupMemoryOfPid` reports per pid: nothing by default. */
   containerMemory?: Readonly<Record<string, number>>;
   /** What `run` does: succeeds with no output by default. */
@@ -84,6 +86,8 @@ export interface FakePlatform extends Platform {
   readonly downloads: DownloadOptions[];
   /** The bytes of each `limitGatewayMemory` that was applied, in order. */
   readonly gatewayMemoryLimits: number[];
+  /** What `gatewayUsedMemoryBytes` reports in cgroup mode. Tests set it. */
+  gatewayUsed: number | undefined;
   /** What `cgroupMemoryOfPid` reports, by pid. Tests set it. */
   readonly containerMemory: Record<string, number>;
   /** Number of fake processes that have not ended. */
@@ -197,6 +201,11 @@ export function createFakePlatform(
       return Promise.resolve();
     },
     gatewayMemoryLimits,
+    gatewayUsed: settings.gatewayUsedMemoryBytes,
+    gatewayUsedMemoryBytes: () =>
+      Promise.resolve(
+        platform.isolation === 'cgroup' ? platform.gatewayUsed : undefined,
+      ),
     gatewayPssBytes: () => Promise.resolve(settings.gatewayPssBytes),
     cgroupMemoryOfPid: (pid) =>
       Promise.resolve(

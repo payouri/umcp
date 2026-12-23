@@ -131,3 +131,35 @@ test('the logged payloads say when they also go to the collector', () => {
     'envoyés au Collecteur',
   );
 });
+
+test('the three Problems of the Gateway memory ceiling read in French', () => {
+  const of = (code: Problem['code'], message: string) =>
+    problemText({
+      code,
+      severity: 'warning',
+      carrier: { kind: 'gateway' },
+      message,
+    });
+  expect(
+    of(
+      'gateway_memory_max_too_low',
+      'settings.gatewayMemoryMax 256M is under the 310M the Gateway uses: the ceiling stays at 1G',
+    ),
+  ).toBe(
+    'gatewayMemoryMax 256M est sous les 310M que le Gateway utilise : le plafond reste à 1G',
+  );
+  expect(
+    of(
+      'gateway_memory_max_ignored',
+      'settings.gatewayMemoryMax is ignored in process-group mode',
+    ),
+  ).toBe('gatewayMemoryMax est ignoré en mode groupe de processus');
+  expect(
+    of(
+      'gateway_memory_limit_failed',
+      'the memory.max of the gateway cgroup could not be written, so a leak is not capped: EACCES',
+    ),
+  ).toBe(
+    'le memory.max du Gateway n’a pas pu être écrit, une fuite n’est donc pas plafonnée : EACCES',
+  );
+});

@@ -168,6 +168,21 @@ describe('the memory ceiling of the gateway leaf', () => {
     expect(existsSync(join(leaf(), 'memory.max'))).toBe(false);
   });
 
+  test('the memory used is memory.current without the inactive file cache', async () => {
+    writeFileSync(join(leaf(), 'memory.current'), '130000\n');
+    writeFileSync(
+      join(leaf(), 'memory.stat'),
+      'anon 80000\nactive_file 4000\ninactive_file 46000\n',
+    );
+    const platform = createBunPlatform({ cgroup: delegated() });
+    expect(await platform.gatewayUsedMemoryBytes()).toBe(84000);
+  });
+
+  test('the memory used is unknown when the leaf cannot be read', async () => {
+    const platform = createBunPlatform({ cgroup: delegated() });
+    expect(await platform.gatewayUsedMemoryBytes()).toBeUndefined();
+  });
+
   test('a write that fails rejects', async () => {
     const platform = createBunPlatform({ cgroup: delegated() });
     rmSync(leaf(), { recursive: true });

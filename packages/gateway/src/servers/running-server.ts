@@ -14,14 +14,13 @@ import {
   type Tool,
 } from '@modelcontextprotocol/client';
 import type { Snapshot } from '@umcp/contracts';
-import { SNAPSHOT_FORMAT } from '@umcp/contracts';
+import { memoryMaxBytes, SNAPSHOT_FORMAT } from '@umcp/contracts';
 import type { ExitStatus, Platform, Timer } from '@umcp/platform';
 import type { ServerSpec } from '../config/parse.ts';
 import { containerMemoryBytes, killContainer } from '../launch/containers.ts';
 import type { Logger } from '../log/logger.ts';
 import { createStderrRelay } from '../log/stderr-relay.ts';
 import { GATEWAY_VERSION } from '../version.ts';
-import { memoryMaxBytes } from './memory.ts';
 import { PlatformStdioTransport } from './stdio-transport.ts';
 
 /** The `errorCode` values of the `tool.call` log line that a server causes. */

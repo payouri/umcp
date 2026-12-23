@@ -75,8 +75,9 @@ const api = () => {
 async function openOn(
   screenName: 'Secrets' | 'Jetons' | 'Réglages',
   refuses: (body: string) => boolean = () => false,
+  options: Parameters<typeof startGateway>[2] = {},
 ) {
-  gateway = await startGateway(servers);
+  gateway = await startGateway(servers, undefined, options);
   const { fetch: toGateway } = gateway;
   const doFetch = Object.assign(
     (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
@@ -529,6 +530,90 @@ test('saving sends the changed settings only, and the delay is checked before it
       started.requests.filter((r) => r === 'PATCH /api/settings').length,
     ).toBe(2),
   );
+}, 15_000);
+
+test('the memory ceiling shows 1G, blocks a refused value and saves a new one', async () => {
+  await openOn('Réglages');
+  const input = await screen.findByLabelText<HTMLInputElement>(
+    'Mémoire maximale du Gateway',
+  );
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
+  expect(input.value).toBe('1G');
+  expect(input.getAttribute('aria-describedby')).toBe('gateway-memory-help');
+
+  fireEvent.change(input, { target: { value: '255M' } });
+  const reason = await screen.findByText(/Il faut un nombre/);
+  expect(input.getAttribute('aria-describedby')).toBe(reason.id);
+  fireEvent.click(save);
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect((await api().call(getSettingsRoute)).gatewayMemoryMax).toBeUndefined();
+
+  fireEvent.change(input, { target: { value: '1536M' } });
+  fireEvent.click(save);
+  expect(await screen.findByText('Réglages enregistrés.')).toBeDefined();
+  expect((await api().call(getSettingsRoute)).gatewayMemoryMax).toBe('1536M');
+}, 15_000);
+
+test('a ceiling saved but not applied shows under the field, in French', async () => {
+  const started = await openOn('Réglages');
+  const input = await screen.findByLabelText<HTMLInputElement>(
+    'Mémoire maximale du Gateway',
+  );
+  await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
+  const timers = started.platform.pendingTimers;
+  fireEvent.change(input, { target: { value: '2G' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  await waitFor(() =>
+    expect(started.platform.pendingTimers).toBeGreaterThan(timers),
+  );
+  await started.platform.advance(200);
+  await started.gateway.settled();
+
+  // The fake Gateway runs in process-group mode: the key is ignored.
+  await waitFor(
+    () =>
+      expect(input.getAttribute('aria-describedby')).toContain(
+        'gateway-memory-problems',
+      ),
+    { timeout: 8000 },
+  );
+  expect(document.getElementById('gateway-memory-problems')?.textContent).toBe(
+    'gatewayMemoryMax est ignoré en mode groupe de processus',
+  );
+}, 15_000);
+
+test('a ceiling too low and a failed write show under the field and in the banner', async () => {
+  await openOn('Réglages', undefined, {
+    config: { settings: { gatewayMemoryMax: '256M' } },
+    platform: {
+      isolation: 'cgroup',
+      gatewayUsedMemoryBytes: 300 * 1024 ** 2,
+      gatewayMemoryLimitError: 'EACCES',
+    },
+  });
+  await screen.findByLabelText('Mémoire maximale du Gateway');
+  const texts = [
+    'le memory.max du Gateway n’a pas pu être écrit, une fuite n’est donc pas plafonnée : EACCES',
+    'gatewayMemoryMax 256M est sous les 300M que le Gateway utilise : aucun plafond n’est écrit',
+  ];
+  const under = await waitFor(() => {
+    const list = document.getElementById('gateway-memory-problems');
+    if (list === null) throw new Error('no Problem yet');
+    return list;
+  });
+  expect(
+    [...under.querySelectorAll('li')].map((item) => item.textContent),
+  ).toEqual(texts);
+  const toggle = document.querySelector('[aria-controls="problems-warnings"]');
+  if (toggle?.getAttribute('aria-expanded') === 'false') {
+    fireEvent.click(toggle);
+  }
+  for (const text of texts) {
+    await waitFor(() =>
+      expect(screen.getAllByText(text, { exact: false })).toHaveLength(2),
+    );
+  }
 }, 15_000);
 
 test('a setting that does not go through is named, and the others are saved', async () => {

@@ -8,7 +8,7 @@ export const PatchSettingsSchema = SettingsSchema.strict().refine(
   (body) => Object.keys(body).length > 0,
   {
     message:
-      'name at least one setting: idleTimeout, openapi, logLevel or otel',
+      'name at least one setting: idleTimeout, gatewayMemoryMax, openapi, logLevel or otel',
   },
 );
 

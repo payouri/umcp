@@ -1,9 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   type Client,
+  DEFAULT_GATEWAY_MEMORY_MAX,
   DEFAULT_IDLE_TIMEOUT,
   IDLE_NEVER,
   LogLevelSchema,
+  MIN_GATEWAY_MEMORY_MAX,
+  type Problem,
+  type ProblemCode,
   type Settings,
   SettingsSchema,
 } from '@umcp/contracts';
@@ -28,17 +32,26 @@ import { CopyButton } from './copy-button.tsx';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { PageTitle } from './page-title.tsx';
+import { problemText } from './problem-text.ts';
 import { settingsResource } from './resource-keys.ts';
 import { Shell } from './shell.tsx';
 
 const OPENAPI_PATH = '/api/openapi.json';
 const LOG_LEVEL_DEFAULT = 'info';
 
-type SettingName = 'openapi' | 'idleTimeout' | 'logLevel';
+/** The Problems that say the memory ceiling in the file is not the one applied. */
+const MEMORY_PROBLEMS: ReadonlySet<ProblemCode> = new Set([
+  'gateway_memory_max_too_low',
+  'gateway_memory_max_ignored',
+  'gateway_memory_limit_failed',
+]);
+
+type SettingName = 'openapi' | 'idleTimeout' | 'gatewayMemoryMax' | 'logLevel';
 
 const SETTING_LABEL: Record<SettingName, string> = {
   openapi: 'Document OpenAPI',
   idleTimeout: "Délai d'inactivité",
+  gatewayMemoryMax: 'Mémoire maximale du Gateway',
   logLevel: 'Niveau de journal',
 };
 
@@ -46,21 +59,25 @@ const SETTING_LABEL: Record<SettingName, string> = {
 interface Draft {
   openapi?: boolean;
   idleTimeout?: string;
+  gatewayMemoryMax?: string;
   logLevel?: string;
 }
 
 /**
- * The three global settings are one form and one resource: one button saves
+ * The global settings are one form and one resource: one button saves
  * the fields that differ from the Gateway's value, each through its own write.
  */
 function SettingsForm({
   client,
   settings,
   openapi,
+  problems,
 }: {
   client: Client;
   settings: Settings;
   openapi: boolean;
+  /** The Problems of the Gateway's last state, as the banner shows them. */
+  problems: readonly Problem[];
 }) {
   const setOpenapi = useSetOpenapi(client);
   const setSettings = useSetSettings(client);
@@ -70,18 +87,33 @@ function SettingsForm({
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   const idle = settings.idleTimeout ?? DEFAULT_IDLE_TIMEOUT;
+  const memory = settings.gatewayMemoryMax ?? DEFAULT_GATEWAY_MEMORY_MAX;
   const level = settings.logLevel ?? LOG_LEVEL_DEFAULT;
   const shownOpenapi = draft.openapi ?? openapi;
   const shownIdle = draft.idleTimeout ?? idle;
+  const shownMemory = draft.gatewayMemoryMax ?? memory;
   const shownLevel = draft.logLevel ?? level;
 
   const idleParsed = SettingsSchema.shape.idleTimeout.safeParse(
     shownIdle.trim(),
   );
   const idleInvalid = draft.idleTimeout !== undefined && !idleParsed.success;
+  const memoryParsed = SettingsSchema.shape.gatewayMemoryMax.safeParse(
+    shownMemory.trim(),
+  );
+  const memoryInvalid =
+    draft.gatewayMemoryMax !== undefined && !memoryParsed.success;
+  const memoryProblems = problems.filter(({ code }) =>
+    MEMORY_PROBLEMS.has(code),
+  );
+  const memoryHelp = [
+    'gateway-memory-help',
+    ...(memoryProblems.length > 0 ? ['gateway-memory-problems'] : []),
+  ].join(' ');
   const changed: SettingName[] = [
     ...(shownOpenapi !== openapi ? (['openapi'] as const) : []),
     ...(shownIdle !== idle ? (['idleTimeout'] as const) : []),
+    ...(shownMemory !== memory ? (['gatewayMemoryMax'] as const) : []),
     ...(shownLevel !== level ? (['logLevel'] as const) : []),
   ];
 
@@ -90,6 +122,12 @@ function SettingsForm({
     if (name === 'idleTimeout') {
       const idleTimeout = idleParsed.success ? idleParsed.data : undefined;
       return () => setSettings.mutateAsync({ idleTimeout });
+    }
+    if (name === 'gatewayMemoryMax') {
+      const gatewayMemoryMax = memoryParsed.success
+        ? memoryParsed.data
+        : undefined;
+      return () => setSettings.mutateAsync({ gatewayMemoryMax });
     }
     const logLevel = LogLevelSchema.safeParse(shownLevel);
     return () =>
@@ -100,7 +138,7 @@ function SettingsForm({
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (idleInvalid) {
+    if (idleInvalid || memoryInvalid) {
       focusError();
       return;
     }
@@ -223,6 +261,48 @@ function SettingsForm({
           </FieldError>
         </div>
         <div className="flex flex-col gap-1.5">
+          <Label htmlFor="gateway-memory">
+            {SETTING_LABEL.gatewayMemoryMax}
+          </Label>
+          <Input
+            id="gateway-memory"
+            className="mono-inline"
+            value={shownMemory}
+            {...errorProps('gateway-memory-error', memoryInvalid, memoryHelp)}
+            onChange={(event) => {
+              const { value } = event.target;
+              setDraft((current) => ({ ...current, gatewayMemoryMax: value }));
+            }}
+          />
+          <p
+            id="gateway-memory-help"
+            className="text-sm text-(color:--muted-foreground)"
+          >
+            Un nombre suivi de M ou G, comme <code>1536M</code> ou{' '}
+            <code>2G</code>, {MIN_GATEWAY_MEMORY_MAX} au moins. Les
+            installations npm et uv comptent dans ce plafond. S'il est dépassé,
+            le Gateway est arrêté puis relancé.
+          </p>
+          <FieldError id="gateway-memory-error">
+            {memoryInvalid ? (
+              <>
+                Il faut un nombre suivi de M ou G, {MIN_GATEWAY_MEMORY_MAX} au
+                moins.
+              </>
+            ) : undefined}
+          </FieldError>
+          {memoryProblems.length > 0 && (
+            <ul
+              id="gateway-memory-problems"
+              className="text-sm break-words text-(color:--warning-foreground)"
+            >
+              {memoryProblems.map((problem) => (
+                <li key={problem.code}>{problemText(problem)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor="log-level">{SETTING_LABEL.logLevel}</Label>
           <Select
             id="log-level"
@@ -270,40 +350,43 @@ export function SettingsPage({
 
   return (
     <Shell client={client} onLogout={onLogout}>
-      <section
-        aria-labelledby="settings-title"
-        aria-busy={load.busy}
-        className="flex flex-col gap-3"
-      >
-        <PageTitle id="settings-title" title="Réglages" />
-        <p className="text-sm text-(color:--muted-foreground)">
-          Les réglages du Gateway. Un seul bouton les enregistre.
-        </p>
-        {load.spinner && (
-          <div className="flex justify-center py-8">
-            <Spinner className="size-6" />
-          </div>
-        )}
-        {!load.busy && openapi.isError && (
-          <Alert variant="destructive" role="alert">
-            Impossible de lire l’état du document OpenAPI.
-          </Alert>
-        )}
-        {!load.busy && settings.isError && (
-          <Alert variant="destructive" role="alert">
-            Impossible de lire les réglages.
-          </Alert>
-        )}
-        {!load.busy &&
-          openapi.data !== undefined &&
-          settings.data !== undefined && (
-            <SettingsForm
-              client={client}
-              settings={settings.data}
-              openapi={openapi.data}
-            />
+      {({ state }) => (
+        <section
+          aria-labelledby="settings-title"
+          aria-busy={load.busy}
+          className="flex flex-col gap-3"
+        >
+          <PageTitle id="settings-title" title="Réglages" />
+          <p className="text-sm text-(color:--muted-foreground)">
+            Les réglages du Gateway. Un seul bouton les enregistre.
+          </p>
+          {load.spinner && (
+            <div className="flex justify-center py-8">
+              <Spinner className="size-6" />
+            </div>
           )}
-      </section>
+          {!load.busy && openapi.isError && (
+            <Alert variant="destructive" role="alert">
+              Impossible de lire l’état du document OpenAPI.
+            </Alert>
+          )}
+          {!load.busy && settings.isError && (
+            <Alert variant="destructive" role="alert">
+              Impossible de lire les réglages.
+            </Alert>
+          )}
+          {!load.busy &&
+            openapi.data !== undefined &&
+            settings.data !== undefined && (
+              <SettingsForm
+                client={client}
+                settings={settings.data}
+                openapi={openapi.data}
+                problems={state.data?.problems ?? []}
+              />
+            )}
+        </section>
+      )}
     </Shell>
   );
 }

@@ -237,7 +237,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
   - `test:e2e` = `bun run build && bun run --filter @umcp/e2e test`. Le paquet lit `UMCP_BIN`, ce qui permet de tester un binaire déjà construit. Il couvre le smoke test (`/health`, `umcp modules fs`, un appel MCP, l'index de `/ui/` avec sa feuille Tailwind) dans le mode de repli en groupe de process, et le téléchargement de node et uv par les runtimes gérés pour l'archive de la machine (section 8.4), qui demande le réseau ;
   - `test:e2e:cgroup` est à part, parce qu'il passe par `sudo systemd-run -p Delegate=yes` ;
   - `test:e2e:ram` est à part : il lit le PSS du MainPID, et le PSS partage les pages communes entre les process qui les mappent. D'autres binaires `umcp` lancés à côté feraient baisser la mesure, donc son job tourne seul ;
-  - `test:e2e:oom` est à part aussi : il demande au manager `systemd --user` une unit transitoire avec `Restart=on-failure`, baisse le plafond de la feuille `gateway` par `UMCP_GATEWAY_MEMORY_MAX`, pousse le Gateway au-delà, et constate l'OOM, la relance et l'absence d'OOM dans les sous-cgroups des serveurs (section 9.11) ;
+  - `test:e2e:oom` est à part aussi : il demande au manager `systemd --user` une unit transitoire avec `Restart=on-failure`, baisse le plafond de la feuille `gateway` à 256 Mio par `settings.gatewayMemoryMax`, pousse le Gateway au-delà, et constate l'OOM, la relance et l'absence d'OOM dans les sous-cgroups des serveurs (section 9.11) ;
   - `test:e2e:sandbox` est à part aussi : il lance un shell sous les directives de l'unit livrée, par une unit transitoire `systemd --user`, et constate qu'une écriture passe dans un `ReadWritePaths=` et échoue dans le home et sous `/run/user` (section 14.2) ;
   - `test:e2e:watchdog` est à part pour la même raison : il demande une unit transitoire `systemd --user` avec `WatchdogSec`, fige le Gateway par `SIGSTOP` et attend la relance par `SIGABRT` (section 14.2) ;
   - `test` lance le smoke test de `src`, rien de ce qui touche au manager `systemd` de l'utilisateur.
@@ -434,7 +434,7 @@ Toutes les clés sont facultatives.
 ```jsonc
 {
   "$schema": "./config.schema.json",
-  "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info", "otel": { "endpoint": "http://127.0.0.1:4318" } },
+  "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info", "gatewayMemoryMax": "1G", "otel": { "endpoint": "http://127.0.0.1:4318" } },
   "defaultProfile": { "name": "dev", "enabled": false },
   "profiles": { "dev": ["mongo", "mongo-write", "heroku"] },
   "defaultVersions": { "npm": { "mongodb-mcp-server": "3.4.0" }, "pypi": {} },
@@ -445,6 +445,7 @@ Toutes les clés sont facultatives.
 - **`settings`** : réglages globaux rechargés à chaud, que vise `PATCH /api/settings`. En V1 :
   - `idleTimeout` : 10 min par défaut, ou `"never"` (section 9.6) ;
   - `openapi` : `false` par défaut (section 11.2) ;
+  - `gatewayMemoryMax` : le plafond mémoire du Gateway lui-même, `1G` par défaut et `256M` au moins, avec la syntaxe du `memoryMax` d'une entrée (section 9.11) ;
   - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13) ;
   - `otel` (V1.3) : `{ "endpoint": "<URL>" }`, l'adresse de base d'un Collecteur qui parle OTLP/HTTP (`http` ou `https`). Le Gateway poste sur `<endpoint>/v1/logs`. Absent par défaut : rien ne part (section 13). Une valeur invalide est écartée avec son Problème, comme les autres réglages.
 - **`defaultProfile`** : `{ name, enabled }`. L'objet garde le nom quand l'interrupteur est coupé. Clé absente : pas de Profil par défaut. Un `name` inconnu lève un Problème, et `/mcp` expose tout. `all` est accepté.
@@ -533,7 +534,7 @@ C'est la Config d'exemple de la V1. Elle couvre deux serveurs tiers et le Serveu
   "$schema": "./config.schema.json",
 
   // Réglages rechargés à chaud. Absents, ils prennent leur valeur par défaut :
-  // "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info" },
+  // "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info", "gatewayMemoryMax": "1G" },
 
   "profiles": {
     "dev": ["mongo", "mongo-write", "heroku"],
@@ -956,10 +957,13 @@ Deux routes de l'API d'admin, protégées par le bearer, sans bouton dans l'UI. 
 
 - Aucune limite par défaut.
 - `memoryMax` par entrée s'écrit dans le `memory.max` de la sous-cgroup. Un dépassement tue ce serveur seul et compte comme un crash. En mode groupe de process, le réglage est ignoré et un Problème le signale. Une entrée docker fait exception : `memoryMax` passe en `-m` (section 8.8), que dockerd applique dans les deux modes, sans Problème.
-- **Filet sur le Gateway lui-même** : au démarrage, en mode cgroup, le Gateway écrit `1073741824` (1 Gio) dans le `memory.max` de sa feuille `gateway` (`packages/platform`, `cgroup.ts`), et `0` dans `memory.swap.max`, pour qu'une fuite finisse en OOM au lieu de partir en swap. Les Serveurs agrégés sont dans des sous-cgroups voisines : le plafond ne les touche pas. Une fuite du Gateway finit en OOM du MainPID, puis en relance par systemd (`Restart=on-failure`, section 9.10). Un `MemoryMax=` dans l'unit couvrirait aussi les serveurs, et un `MemoryHigh=` ralentirait la fuite sans l'arrêter : ni l'un ni l'autre n'est utilisé.
-- En mode groupe de process, il n'y a pas de feuille : rien n'est écrit, et `/health` indique `isolation: "process-group"`.
+- **Filet sur le Gateway lui-même** : en mode cgroup, le Gateway écrit un plafond dans le `memory.max` de sa feuille `gateway` (`packages/platform`, `cgroup.ts`), et `0` dans `memory.swap.max`, pour qu'une fuite finisse en OOM au lieu de partir en swap. Les Serveurs agrégés sont dans des sous-cgroups voisines : le plafond ne les touche pas. Une fuite du Gateway finit en OOM du MainPID, puis en relance par systemd (`Restart=on-failure`, section 9.10). Un `MemoryMax=` dans l'unit couvrirait aussi les serveurs, et un `MemoryHigh=` ralentirait la fuite sans l'arrêter : ni l'un ni l'autre n'est utilisé.
+- **Valeur du plafond** : la clé `settings.gatewayMemoryMax`, avec la syntaxe du `memoryMax` d'une entrée (`1536M`, `2G`), `1G` (1073741824) par défaut. Sous `256M`, ou illisible, elle est refusée : 422 par l'API, et dans le fichier le réglage est écarté (`setting_discarded`) et 1 Gio s'applique. 256M fait environ trois fois le pic mesuré sur un Gateway installé (84 Mio). Cette clé remplace la variable d'environnement `UMCP_GATEWAY_MEMORY_MAX`, qui n'est plus lue.
+- **Les enfants de `Platform.run` comptent dans ce plafond** : les installations npm et uv, tar et le CLI docker restent dans la feuille `gateway`. Une grosse installation peut donc faire tuer le Gateway sans qu'il fuie lui-même, et relever la clé y répond.
+- **Écriture** : au démarrage, puis à chaque rechargement de la Config où la valeur voulue diffère de celle en vigueur. Retirer la clé ramène à 1 Gio.
+- **Mesure comparée** : avant d'écrire, le Gateway lit ce qu'occupe sa feuille, `memory.current` moins l'`inactive_file` de `memory.stat`, que le noyau reprend avant de tuer. Une valeur sous cette mesure n'est pas écrite et lève `gateway_memory_max_too_low` : à chaud, l'ancien plafond reste ; au démarrage, la feuille est neuve et reçoit 1 Gio.
+- En mode groupe de process, il n'y a pas de feuille : rien n'est écrit, et `/health` indique `isolation: "process-group"`. Si la clé est posée, le Problème `gateway_memory_max_ignored` le dit, comme pour le `memoryMax` d'une entrée.
 - Une écriture qui échoue lève le Problème `gateway_memory_limit_failed` (avertissement, porté par le Gateway) et n'empêche pas le démarrage.
-- La variable `UMCP_GATEWAY_MEMORY_MAX` remplace le plafond. Seul l'e2e `test:e2e:oom` s'en sert, pour atteindre l'OOM sans fuir un gibioctet.
 - Pas de `pids.max`.
 
 ## 10. Coffre, Secrets et Jetons
@@ -1059,6 +1063,9 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
 | `-m` écrit ignoré au profit de `memoryMax` (entrée docker) | avertissement | entrée |
 | Secret trop court pour un masquage fiable | avertissement | Secret |
 | Payloads journalisés (`--log-payloads`) ; le texte dit qu'ils vont au Collecteur quand l'export est actif | avertissement | Gateway |
+| `memory.max` du Gateway non écrit (`gateway_memory_limit_failed`) | avertissement | Gateway |
+| `gatewayMemoryMax` sous la mémoire utilisée, donc pas appliqué (`gateway_memory_max_too_low`) | avertissement | Gateway |
+| `gatewayMemoryMax` ignoré en mode groupe de process (`gateway_memory_max_ignored`) | avertissement | Gateway |
 
 *Précision du spec* : la colonne « Sévérité » suit la répartition du ticket UI (erreurs, avertissements) pour les cas qu'il nomme ; les cas ajoutés ensuite sont classés en avertissement, puisque le service continue.
 
@@ -1095,7 +1102,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 | `GET` / `POST` | `/api/profiles` | Lister, créer |
 | `GET` / `PUT` / `DELETE` | `/api/profiles/:name` | Lire, modifier, supprimer. Le `PUT` refuse en 422 des `instructions` de plus de 4 096 caractères, sauf si elles sont identiques à celles stockées (section 7.4). Il lit et écrit `hide` et `only`, et refuse en 422 un doublon, une clé de `only` qui n'est pas un serveur du Profil, ou une nouvelle ligne de `hide` sur un serveur en Sélection (section 7.1) |
 | `PUT` | `/api/default-profile` | Profil par défaut et son interrupteur |
-| `GET` / `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `logLevel`) |
+| `GET` / `PATCH` | `/api/settings` | Réglages globaux exposés par l'UI (`openapi`, `idleTimeout`, `gatewayMemoryMax`, `logLevel`) |
 | `GET` | `/api/secrets` | Lister, jamais de valeur |
 | `PUT` / `DELETE` | `/api/secrets/:name` | Écrire la valeur, supprimer |
 | `POST` | `/api/secrets/import-plaintext` | « Déplacer dans le Coffre » |
@@ -1106,7 +1113,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 | `POST` | `/api/backup/restore` | Restaurer, avec les choix |
 | `GET` | `/api/openapi.json` | Document OpenAPI, s'il est activé |
 
-- *Précision du spec* : deux routes manquent au tableau du ticket UI, alors que l'UI en a besoin pour les versions (section 8.2). Elles prennent la forme `POST /api/versions/check` (vérification à la demande) et `POST /api/versions/:registry/:package` (accepter une mise à jour, avec la version visée dans le corps). De même, `PATCH /api/settings` couvre `idleTimeout` et `logLevel` en plus d'`openapi`.
+- *Précision du spec* : deux routes manquent au tableau du ticket UI, alors que l'UI en a besoin pour les versions (section 8.2). Elles prennent la forme `POST /api/versions/check` (vérification à la demande) et `POST /api/versions/:registry/:package` (accepter une mise à jour, avec la version visée dans le corps). De même, `PATCH /api/settings` couvre `idleTimeout`, `gatewayMemoryMax` et `logLevel` en plus d'`openapi`.
 - **Document OpenAPI** : généré par `@hono/zod-openapi` à partir des routes de `contracts` ; servi à `GET /api/openapi.json`, derrière le bearer ; 404 quand `settings.openapi` vaut `false` (le défaut). Il couvre `/api/*` et `/health`, pas `/mcp`. Aucune visionneuse embarquée : on importe l'URL dans un outil externe (Bruno, Scalar, Insomnia).
 
 ### 11.3 Écrans
@@ -1127,7 +1134,7 @@ L'UI est en français. Les états s'affichent par leur terme français (section 
 - **Secrets** : la liste (nom, dates, entrées qui le référencent, état), l'écriture d'une valeur, la suppression avec confirmation.
 - **Jetons** : la liste avec la date de dernière utilisation, la création, la révocation. Toute révocation demande une confirmation, qui nomme le Jeton, donne sa dernière utilisation et dit que les Sessions qui l'utilisent perdront l'accès ; pour le Jeton que l'UI utilise elle-même, elle ajoute que l'UI reviendra à la page de connexion. Une fois créé, la valeur du Jeton s'affiche une seule fois, en deux étapes : la valeur à mettre dans `UMCP_TOKEN`, puis la commande `claude mcp add` qui référence `${UMCP_TOKEN}` (jamais la valeur, section 14.5) et vise `/mcp` à l'origine de la page.
 - **Sauvegarde** : export et restauration (section 10.6).
-- **Réglages** : les réglages globaux dans un seul formulaire, le document OpenAPI (case à cocher, avec l'URL du document quand le Gateway le sert), le délai de repos et le niveau de journal. Un seul bouton Enregistrer, qui n'envoie que les champs changés ; sans changement, rien n'est écrit et un toast le dit ; un délai invalide prend le focus ; un échec nomme le réglage qui n'a pas été enregistré.
+- **Réglages** : les réglages globaux dans un seul formulaire, le document OpenAPI (case à cocher, avec l'URL du document quand le Gateway le sert), le délai de repos, la mémoire maximale du Gateway et le niveau de journal. Sous le champ de la mémoire s'affichent les Problèmes du plafond (`gateway_memory_max_too_low`, `gateway_memory_max_ignored`, `gateway_memory_limit_failed`) tant qu'ils durent. Un seul bouton Enregistrer, qui n'envoie que les champs changés ; sans changement, rien n'est écrit et un toast le dit ; un délai ou un plafond invalide prend le focus ; un échec nomme le réglage qui n'a pas été enregistré.
 
 Préchauffer et Arrêter tout n'ont pas de bouton.
 

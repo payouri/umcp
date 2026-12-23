@@ -26,6 +26,8 @@ const FIXED_TEXT: Partial<Record<ProblemCode, string>> = {
   launched_with_wrapper:
     'la commande est lancée telle quelle, avec son wrapper, car ses options ne sont pas reconnues',
   memory_max_ignored: 'memoryMax est ignoré en mode groupe de processus',
+  gateway_memory_max_ignored:
+    'gatewayMemoryMax est ignoré en mode groupe de processus',
   secret_too_short: SECRET_TOO_SHORT_TEXT,
 };
 
@@ -153,6 +155,30 @@ const DETAILED: Partial<
       /^(.*?) looks? like a secret/,
       ([, names = '']) =>
         `${names} ${names.includes(',') ? 'ressemblent' : 'ressemble'} à un secret écrit en clair : à déplacer dans le Coffre`,
+    ],
+  ],
+  gateway_memory_limit_failed: [
+    [
+      /^.*could not be written, so the ceiling stays at (\S+): ([\s\S]*)$/,
+      ([, kept = '', cause = '']) =>
+        `le memory.max du Gateway n’a pas pu être écrit, le plafond reste à ${kept} : ${cause}`,
+    ],
+    [
+      /^.*could not be written, so a leak is not capped: ([\s\S]*)$/,
+      ([, cause = '']) =>
+        `le memory.max du Gateway n’a pas pu être écrit, une fuite n’est donc pas plafonnée : ${cause}`,
+    ],
+  ],
+  gateway_memory_max_too_low: [
+    [
+      /^settings\.gatewayMemoryMax (\S+) is under the (\S+) the Gateway uses: the ceiling stays at (\S+)$/,
+      ([, asked = '', used = '', kept = '']) =>
+        `gatewayMemoryMax ${asked} est sous les ${used} que le Gateway utilise : le plafond reste à ${kept}`,
+    ],
+    [
+      /^settings\.gatewayMemoryMax (\S+) is under the (\S+) the Gateway uses/,
+      ([, asked = '', used = '']) =>
+        `gatewayMemoryMax ${asked} est sous les ${used} que le Gateway utilise : aucun plafond n’est écrit`,
     ],
   ],
   secret_in_command_line: [

@@ -3,6 +3,7 @@ import type { HostOs, Isolation, Platform } from '../platform.ts';
 import {
   type CgroupOptions,
   detectCgroupParent,
+  leafUsedMemoryBytes,
   limitLeafMemory,
 } from './cgroup.ts';
 import { cgroupMemoryOfPid } from './container.ts';
@@ -69,6 +70,10 @@ export function createBunPlatform(options: BunPlatformOptions = {}): Platform {
       if (cgroupParent !== undefined)
         await limitLeafMemory(cgroupParent, bytes);
     },
+    gatewayUsedMemoryBytes: async () =>
+      cgroupParent === undefined
+        ? undefined
+        : leafUsedMemoryBytes(cgroupParent),
     gatewayPssBytes: ownPssBytes,
     cgroupMemoryOfPid: (pid) => cgroupMemoryOfPid(pid, options.cgroup),
     now: () => Date.now(),

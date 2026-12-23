@@ -83,8 +83,24 @@ describe('settings', () => {
       idleTimeout: '10m',
       openapi: true,
       logLevel: 'debug',
+      gatewayMemoryMax: '1G',
     });
     expect(codes(config)).toEqual(['setting_discarded']);
+  });
+
+  test('a refused gatewayMemoryMax takes 1G and counts as not set', () => {
+    const config = parsed({ settings: { gatewayMemoryMax: '255M' } });
+    expect(config.settings.gatewayMemoryMax).toBe('1G');
+    expect(config.gatewayMemoryMax).toBeUndefined();
+    expect(codes(config)).toEqual(['setting_discarded']);
+    expect(config.problems[0]?.message).toContain('at least 256M');
+  });
+
+  test('gatewayMemoryMax is reported only when the file sets it', () => {
+    expect(parsed({}).gatewayMemoryMax).toBeUndefined();
+    expect(
+      parsed({ settings: { gatewayMemoryMax: '2G' } }).gatewayMemoryMax,
+    ).toBe('2G');
   });
 
   test('settings that is not an object takes every default', () => {

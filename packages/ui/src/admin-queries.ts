@@ -151,8 +151,9 @@ export function useSetOpenapi(client: Client) {
 export function useSetSettings(client: Client) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (change: Pick<Settings, 'idleTimeout' | 'logLevel'>) =>
-      client.call(patchSettingsRoute, { body: change }),
+    mutationFn: (
+      change: Pick<Settings, 'idleTimeout' | 'gatewayMemoryMax' | 'logLevel'>,
+    ) => client.call(patchSettingsRoute, { body: change }),
     onSuccess: (settings) => {
       queryClient.setQueryData(SETTINGS_KEY, settings);
       queryClient.setQueryData(OPENAPI_KEY, settings.openapi === true);

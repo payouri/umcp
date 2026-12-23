@@ -27,9 +27,9 @@ import { umcpBin } from '../src/umcp-bin.ts';
 // alone, then a restart by systemd. The restart needs a unit of its own with
 // `Restart=on-failure`, so the test asks the `systemd --user` manager for one
 // (`test:e2e:oom`), where `cgroup.test.ts` borrows the cgroup of its runner.
-// The ceiling is lowered by UMCP_GATEWAY_MEMORY_MAX: a test cannot leak
-// a gibibyte on every machine.
-const CEILING_BYTES = 192 * 1024 * 1024;
+// The ceiling is lowered to the minimum by `settings.gatewayMemoryMax`: a test
+// cannot leak a gibibyte on every machine.
+const CEILING_BYTES = 256 * 1024 * 1024;
 const RESTART_SEC = 3;
 const unit = `umcp-e2e-oom-${process.pid}.service`;
 
@@ -76,7 +76,7 @@ beforeAll(async () => {
       `RestartSec=${RESTART_SEC}s`,
       'KillMode=mixed',
     ],
-    env: { UMCP_GATEWAY_MEMORY_MAX: '192M' },
+    settings: { gatewayMemoryMax: '256M' },
   });
   origin = running.origin;
 });

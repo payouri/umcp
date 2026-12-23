@@ -166,11 +166,41 @@ describe('collectProblems', () => {
 
   test('a memory.max that could not be written is a warning of the Gateway', () => {
     expect(
-      collectProblems(input({ memoryLimitError: 'EACCES' })).find(
+      collectProblems(input({ memoryCeiling: { error: 'EACCES' } })).find(
         (p) => p.code === 'gateway_memory_limit_failed',
       ),
-    ).toMatchObject({ severity: 'warning', carrier: { kind: 'gateway' } });
+    ).toMatchObject({
+      severity: 'warning',
+      carrier: { kind: 'gateway' },
+      message:
+        'the memory.max of the gateway cgroup could not be written, so a leak is not capped: EACCES',
+    });
     expect(codes(input())).not.toContain('gateway_memory_limit_failed:gateway');
+  });
+
+  test('a ceiling under the memory used says what was asked, used and kept', () => {
+    const memoryCeiling = {
+      inForce: '1G',
+      tooLow: { asked: '256M', used: '310M' },
+    };
+    expect(
+      collectProblems(input({ memoryCeiling })).find(
+        (p) => p.code === 'gateway_memory_max_too_low',
+      ),
+    ).toMatchObject({
+      severity: 'warning',
+      carrier: { kind: 'gateway' },
+      message:
+        'settings.gatewayMemoryMax 256M is under the 310M the Gateway uses: the ceiling stays at 1G',
+    });
+  });
+
+  test('gatewayMemoryMax set in process-group mode is a warning, its absence is not', () => {
+    const text = JSON.stringify({ settings: { gatewayMemoryMax: '1G' } });
+    const code = 'gateway_memory_max_ignored:gateway';
+    expect(codes(input({ text }))).toContain(code);
+    expect(codes(input({ text, memoryMaxApplied: true }))).not.toContain(code);
+    expect(codes(input())).not.toContain(code);
   });
 
   test('an unreadable file is an error of the Config, with its position', () => {

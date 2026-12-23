@@ -47,6 +47,47 @@ const EnvValue = z.union([z.string(), z.record(z.string(), z.string())]);
 /** systemd syntax in base 1024, copied as is into `memory.max`: "512M", "1G". */
 export const MEMORY_MAX_PATTERN = /^[1-9]\d*[KMGT]?$/;
 
+const MEMORY_UNITS: Record<string, number> = {
+  K: 1024,
+  M: 1024 ** 2,
+  G: 1024 ** 3,
+  T: 1024 ** 4,
+};
+
+/**
+ * `memoryMax` in the systemd syntax, base 1024 (`"512M"`), as the bytes that go
+ * to `memory.max`. Undefined for a text that does not match the syntax.
+ */
+export function memoryMaxBytes(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const match = /^(\d+)([KMGT])?$/.exec(value);
+  if (match === null) return undefined;
+  const unit = match[2] === undefined ? 1 : (MEMORY_UNITS[match[2]] ?? 1);
+  return Number(match[1]) * unit;
+}
+
+/** The ceiling of the Gateway's own cgroup when `settings` sets none. */
+export const DEFAULT_GATEWAY_MEMORY_MAX = '1G';
+
+/** About three times what an installed Gateway peaks at: below, it could be OOM-killed in a loop. */
+export const MIN_GATEWAY_MEMORY_MAX = '256M';
+
+const GATEWAY_MEMORY_MAX_MESSAGE = `write a number followed by M or G, at least ${MIN_GATEWAY_MEMORY_MAX}, like 1536M or 2G`;
+
+const GatewayMemoryMax = z
+  .string()
+  .regex(MEMORY_MAX_PATTERN, { message: GATEWAY_MEMORY_MAX_MESSAGE })
+  .refine(
+    (text) => {
+      if (!MEMORY_MAX_PATTERN.test(text)) return true; // the regex reports it
+      return (
+        (memoryMaxBytes(text) ?? 0) >=
+        (memoryMaxBytes(MIN_GATEWAY_MEMORY_MAX) ?? 0)
+      );
+    },
+    { message: GATEWAY_MEMORY_MAX_MESSAGE },
+  );
+
 /** Keys Claude Code knows on an entry: accepted and ignored, no Problem. */
 export const IGNORED_ENTRY_KEYS = [
   'timeout',
@@ -134,6 +175,10 @@ export const SettingsSchema = z.object({
     description:
       'The idleTimeout of every entry that does not set its own. "never" keeps servers running.',
     default: DEFAULT_IDLE_TIMEOUT,
+  }),
+  gatewayMemoryMax: GatewayMemoryMax.optional().meta({
+    description: `Memory ceiling of the Gateway itself, the npm and uv installs included, in the systemd syntax (base 1024): "1536M", "2G". At least ${MIN_GATEWAY_MEMORY_MAX}. Past it, the Gateway is killed and restarted. Applied in cgroup mode only.`,
+    default: DEFAULT_GATEWAY_MEMORY_MAX,
   }),
   otel: OtelSettingsSchema.optional().meta({
     description:
