@@ -107,8 +107,6 @@ jobs:
   publish:
     needs: [preflight, build]
     runs-on: ubuntu-latest
-    outputs:
-      digest: ${{ steps.manifest.outputs.digest }}
     env:
       SHA: ${{ needs.preflight.outputs.sha }}
     steps:
@@ -131,33 +129,45 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Last step of the job: once a tag exists, the check above refuses a rerun,
+      # so nothing that can fail on its own may follow.
       - name: Tag the multi-arch manifest
-        id: manifest
         run: |
           amd64=$(cat "$RUNNER_TEMP/digest/amd64")
           arm64=$(cat "$RUNNER_TEMP/digest/arm64")
           docker buildx imagetools create \
             --tag "$IMAGE:$SHA" --tag "$IMAGE:$VERSION" \
             "$IMAGE@$amd64" "$IMAGE@$arm64"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-  # Its own job: a failure here is rerun without pushing the tags again, which
-  # would be refused.
+  # Its own job: a failure here, the digest read included, is rerun without
+  # pushing the tags again, which would be refused.
   notes:
     needs: publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      # Logged in: Docker Hub limits anonymous reads sooner.
+      - name: Log in to Docker Hub
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Add the digest to the release notes
         run: |
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          case $digest in
+            sha256:*) ;;
+            *)
+              echo "::error::no digest for $IMAGE:$VERSION"
+              exit 1
+              ;;
+          esac
           notes="$RUNNER_TEMP/notes.md"
           gh release view "$VERSION" --json body --jq .body > "$notes"
-          if grep -qF "$DIGEST" "$notes"; then exit 0; fi
-          printf '\n## Docker image\n\n    %s@%s\n' "$IMAGE" "$DIGEST" >> "$notes"
+          if grep -qF "$digest" "$notes"; then exit 0; fi
+          printf '\n## Docker image\n\n    %s@%s\n' "$IMAGE" "$digest" >> "$notes"
           gh release edit "$VERSION" --notes-file "$notes"
         env:
-          DIGEST: ${{ needs.publish.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

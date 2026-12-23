@@ -1703,7 +1703,9 @@ Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`, repris sans compte Gi
 | Linux sans systemd | image `yourikane/umcp` (amd64 et arm64) et compose de la V1.1 | secret monté |
 
 - Sur macOS, l'image tourne sous Docker Desktop, mais ce n'est pas une cible supportée : la RAM et l'isolation y sont celles de la VM. Sur un Linux sans systemd, `umcp serve` au premier plan marche aussi, avec le fichier de clé de `$XDG_DATA_HOME`, sans superviseur ni support.
-- La publication se déclenche sur une release GitHub publiée. `bun run check` et l'e2e tournent sur `ubuntu-latest`, `ubuntu-24.04-arm` et `macos-latest`. Au vert seulement, les trois binaires sont attachés à la release avec `SHA256SUMS`, chacun construit sur le runner de sa cible, et l'image est poussée. Un échec laisse la release vide.
+- La publication se déclenche sur une release GitHub publiée, par deux workflows indépendants qui publient chacun de leur côté. Les deux lancent `bun run check` et l'e2e avant de publier :
+  - les binaires demandent les trois cibles au vert, `ubuntu-latest`, `ubuntu-24.04-arm` et `macos-latest`. Les trois sont alors attachés à la release avec `SHA256SUMS`, chacun construit sur le runner de sa cible. Si une cible échoue, aucun binaire n'est attaché ;
+  - l'image demande amd64 et arm64 au vert (`ubuntu-latest` et `ubuntu-24.04-arm`). Un échec sur macOS ne la retient pas : la release peut porter l'image sans les binaires, ou l'inverse. Le contrôle du tag (`vX.Y.Z`, encore libre sur Docker Hub) ne retient lui aussi que l'image.
 - L'image porte deux tags immuables, le SHA complet du commit et `vX.Y.Z`, sans `latest`. Le workflow refuse de pousser un tag qui existe déjà, et le repo Docker Hub a le réglage « immutable tags ». Le digest figure dans les notes de version.
 - Il n'y a ni attestation de provenance, ni signature Developer ID, ni notarisation Apple, ni script d'installation. La doc télécharge par `curl`, qui ne pose pas l'attribut de quarantaine de macOS.
 - La publication attend la V1.6 : un artefact d'un repo privé ne se télécharge pas sans authentification.

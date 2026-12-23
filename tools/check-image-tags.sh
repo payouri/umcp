@@ -16,7 +16,13 @@ shift
 # The credentials and the bearer go to curl on stdin, out of the process list.
 answer=$(printf 'user = "%s:%s"\n' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN" |
   curl -fsS -K - "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull")
-bearer=$(printf '%s' "$answer" | jq -er .token)
+# Read with sed: jq is not a prerequisite of the repo, and the unit tests run this.
+bearer=$(printf '%s' "$answer" |
+  sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+if [ -z "$bearer" ]; then
+  echo "Docker Hub gave no token, nothing is pushed" >&2
+  exit 1
+fi
 
 for tag; do
   status=$(printf 'header = "Authorization: Bearer %s"\n' "$bearer" |
