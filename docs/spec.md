@@ -1429,7 +1429,7 @@ WantedBy=default.target
 6. lancer `claude mcp add` (14.6), sauf avec `--no-claude` ;
 7. `daemon-reload`, puis `enable --now`, ou `restart` si le Gateway tourne déjà.
 
-Relancer `install` sert de mise à jour. `umcp uninstall` arrête et retire l'unit et le binaire, mais garde la Config, le Coffre, la clé et l'état ; `--purge` efface tout, après confirmation. Le binaire sort de `bun run build` dans le repo : pas de paquet (AUR, releases) en V1.
+Relancer `install` sert de mise à jour. `umcp uninstall` arrête et retire l'unit et le binaire, mais garde la Config, le Coffre, la clé et l'état ; `--purge` efface tout, après confirmation. En V1, le binaire sort de `bun run build` dans le repo, sans paquet (AUR, releases). Depuis la V1.7, les releases GitHub portent aussi les binaires (section 15.9).
 
 *Précision du spec* : à l'étape 4, `install` écrit l'empreinte du Jeton dans le Coffre, donc a besoin de la clé maître hors du service. Il la déchiffre avec `systemd-creds --user decrypt`, par le fournisseur de `platform`.
 

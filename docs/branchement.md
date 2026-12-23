@@ -8,44 +8,44 @@ Le Gateway écoute sur `127.0.0.1:7337`. Il n'est joignable que depuis le poste.
 
 Chaque [release GitHub](https://github.com/payouri/umcp/releases) porte un binaire par cible : Linux x64, Linux arm64 et macOS sur Apple Silicon. Téléchargez celui de la machine, vérifiez sa somme, puis lancez son `install`. Pour le construire soi-même, voir « Compiler depuis le repo » plus bas.
 
-Les Linux visés par ces binaires ont systemd. Un TPM2 n'est pas nécessaire : sans lui, la machine s'installe comme les autres, et `systemd-creds` scelle la clé maître avec la clé d'hôte ([spec, section 10.1](spec.md#101-coffre)). Un Linux sans systemd passe par l'image Docker ([docker.md](docker.md)).
+Les binaires Linux demandent systemd 256 ou plus récent (`systemctl --version`) : `install` scelle la clé maître avec `systemd-creds --user`, apparu dans cette version. Un TPM2 n'est pas nécessaire : sans lui, la machine s'installe comme les autres, et `systemd-creds` scelle la clé maître avec la clé d'hôte ([spec, section 10.1](spec.md#101-coffre)). Un Linux sans systemd, ou avec un systemd plus ancien (Ubuntu 24.04 livre le 255, Debian 12 et Raspberry Pi OS bookworm le 252), passe par l'image Docker ([docker.md](docker.md)).
 
 ### Linux x64
 
 ```sh
-curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-linux-x64
-curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS
-mv umcp-linux-x64 umcp
-chmod +x umcp
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-linux-x64 &&
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS &&
+sha256sum -c --ignore-missing SHA256SUMS &&
+mv umcp-linux-x64 umcp &&
+chmod +x umcp &&
 ./umcp install
 ```
 
 ### Linux arm64
 
 ```sh
-curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-linux-arm64
-curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS
-mv umcp-linux-arm64 umcp
-chmod +x umcp
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-linux-arm64 &&
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS &&
+sha256sum -c --ignore-missing SHA256SUMS &&
+mv umcp-linux-arm64 umcp &&
+chmod +x umcp &&
 ./umcp install
 ```
 
 ### macOS sur Apple Silicon
 
 ```sh
-curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-darwin-arm64
-curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS
-shasum -a 256 -c --ignore-missing SHA256SUMS
-mv umcp-darwin-arm64 umcp
-chmod +x umcp
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-darwin-arm64 &&
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS &&
+shasum -a 256 -c --ignore-missing SHA256SUMS &&
+mv umcp-darwin-arm64 umcp &&
+chmod +x umcp &&
 ./umcp install
 ```
 
 Le binaire macOS n'est ni signé Developer ID ni notarisé. Un téléchargement par `curl` ne pose pas l'attribut de quarantaine. Après un téléchargement par navigateur, macOS refuse de le lancer : retirez l'attribut avec `xattr -d com.apple.quarantine umcp`.
 
-La vérification doit afficher `OK` (ou `Réussi`) pour le binaire téléchargé. `--ignore-missing` écarte les deux autres binaires listés dans `SHA256SUMS`. Si elle échoue, n'installez pas le fichier. Pour une version précise, remplacez `latest/download` par `download/vX.Y.Z`. Une release n'a ses fichiers qu'une fois les tests passés sur les trois cibles : avant cela, ou s'ils échouent, `curl` répond 404.
+La vérification doit afficher `OK` (ou `Réussi`) pour le binaire téléchargé. `--ignore-missing` écarte les deux autres binaires listés dans `SHA256SUMS`. Les commandes de chaque bloc sont chaînées par `&&` : si un téléchargement ou la vérification échoue, les suivantes ne s'exécutent pas, et il ne faut pas les lancer à la main. Pour une version précise, remplacez `latest/download` par `download/vX.Y.Z`. Une release n'a ses fichiers qu'une fois les tests passés sur les trois cibles : avant cela, ou s'ils échouent, `curl` répond 404.
 
 Les licences des dépendances embarquées sont attachées à la même release : `THIRD_PARTY_LICENSES.txt` pour les paquets et les polices, `LICENSE-bun.md` pour le runtime Bun que le binaire contient.
 

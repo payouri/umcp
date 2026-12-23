@@ -2,7 +2,7 @@
 
 Le `Dockerfile` construit `umcp` dans une image `oven/bun`, puis le copie dans une image `debian:bookworm-slim` qui ne garde que `ca-certificates` et le client `docker`. node et uv se téléchargent dans le conteneur, comme sur le poste.
 
-C'est la voie des Linux sans systemd : `umcp install` demande `systemd --user` ou launchd. Docker Desktop sur macOS n'est pas une cible supportée : la RAM et l'isolation y sont celles de la VM. L'image y tourne, mais sur un Mac on installe le binaire ([branchement.md](branchement.md)).
+C'est la voie des Linux sans systemd ou avec un systemd antérieur à 256 : `umcp install` demande `systemd --user` avec `systemd-creds --user`, ou launchd. Docker Desktop sur macOS n'est pas une cible supportée : la RAM et l'isolation y sont celles de la VM. L'image y tourne, mais sur un Mac on installe le binaire ([branchement.md](branchement.md)).
 
 ## L'image publiée
 
@@ -27,7 +27,10 @@ Garder ensuite `UMCP_IMAGE=umcp:local` dans `.env`.
 
 ## Démarrer
 
+Dans un dossier vide, télécharger `compose.yaml` au tag de la version voulue, ici `v1.7.0` :
+
 ```
+curl -fLO https://raw.githubusercontent.com/payouri/umcp/v1.7.0/compose.yaml
 echo 'UMCP_IMAGE=yourikane/umcp:v1.7.0' > .env
 openssl rand -base64 32 > master_key
 docker compose pull
@@ -35,7 +38,7 @@ docker compose run --rm umcp token claude-code
 docker compose up -d
 ```
 
-La quatrième commande crée le premier Jeton (voir plus bas) et l'affiche. Sans lui, le Gateway refuse toutes les requêtes.
+La cinquième commande crée le premier Jeton (voir plus bas) et l'affiche. Sans lui, le Gateway refuse toutes les requêtes.
 
 Le compose monte trois volumes (`/config`, `/data`, `/state`, qui sont `XDG_CONFIG_HOME`, `XDG_DATA_HOME` et `XDG_STATE_HOME`) et la clé maître en secret, lue dans `/run/secrets/master_key` par `UMCP_MASTER_KEY_FILE`. Ces volumes sont nommés par défaut. `UMCP_CONFIG_DIR`, `UMCP_DATA_DIR` et `UMCP_STATE_DIR` les remplacent par des dossiers de l'hôte, et `UMCP_MASTER_KEY_FILE` change le fichier du secret.
 

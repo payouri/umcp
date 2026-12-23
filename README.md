@@ -8,8 +8,21 @@ Le vocabulaire (Gateway, Session, Serveur agrégé, Profil, Jeton, Coffre, Confi
 
 ## Prérequis
 
-- Linux x86-64 (`systemd --user` et `systemd-creds`), macOS arm64 (LaunchAgent launchd et Keychain) ou Docker. `bun run build` compile `bun-linux-x64` et `bun-darwin-arm64` : le binaire de la machine qui construit sort dans `dist/umcp`, l'autre dans `dist/umcp-<cible>`. `bun run build --target bun-linux-arm64` ne construit que cette cible. [docs/branchement.md](docs/branchement.md) décrit l'installation sur Linux et sur macOS, [docs/docker.md](docs/docker.md) le conteneur.
-- Bun 1.5.0, la version de `packageManager`. Le preload `tools/check-bun-version.ts` refuse toute autre version, y compris celle d'un paquet de distribution en retard. Installez-le par le script officiel dans `~/.bun/bin`, puis liez-le dans `/usr/local/bin` pour que tous les shells le trouvent (ou mettez `~/.bun/bin` en tête du `PATH`) :
+- Linux x86-64 ou arm64 avec systemd 256 ou plus récent (`systemd --user` et `systemd-creds --user`) ;
+- ou macOS sur Apple Silicon (LaunchAgent launchd et Keychain) ;
+- ou Docker, pour les autres Linux.
+
+Bun ne sert qu'à développer ou à compiler depuis les sources (voir « Lancer en dev »).
+
+## Installer et brancher Claude Code
+
+Chaque [release GitHub](https://github.com/payouri/umcp/releases) porte un binaire pour Linux x64, Linux arm64 et macOS sur Apple Silicon. [docs/branchement.md](docs/branchement.md) donne les commandes pour le télécharger, le vérifier et lancer son `install`. L'image `yourikane/umcp` et son compose sont décrits dans [docs/docker.md](docs/docker.md).
+
+`install` copie le binaire dans `~/.local/bin/umcp`, écrit l'unit `systemd --user` (le LaunchAgent sur macOS), crée le Jeton `claude-code` et ajoute l'entrée `umcp` à Claude Code. Les étapes, les drapeaux, le choix d'un Profil par projet et la désinstallation sont dans [docs/branchement.md](docs/branchement.md).
+
+## Lancer en dev
+
+Il faut Bun 1.5.0, la version de `packageManager`. Le preload `tools/check-bun-version.ts` refuse toute autre version, y compris celle d'un paquet de distribution en retard. Installez-le par le script officiel dans `~/.bun/bin`, puis liez-le dans `/usr/local/bin` pour que tous les shells le trouvent (ou mettez `~/.bun/bin` en tête du `PATH`) :
 
 ```sh
 curl -fsSL https://bun.com/install | bash
@@ -18,19 +31,6 @@ sudo ln -sf "$HOME/.bun/bin/bun" /usr/local/bin/bunx
 bun --version   # 1.5.0
 bun install
 ```
-
-## Installer et brancher Claude Code
-
-Depuis la racine du repo, compilez le binaire et installez-le comme service :
-
-```sh
-bun run build
-dist/umcp install
-```
-
-`install` copie le binaire dans `~/.local/bin/umcp`, écrit l'unit `systemd --user` (le LaunchAgent sur macOS), crée le Jeton `claude-code` et ajoute l'entrée `umcp` à Claude Code. Les étapes, les drapeaux, le choix d'un Profil par projet et la désinstallation sont dans [docs/branchement.md](docs/branchement.md).
-
-## Lancer en dev
 
 ```sh
 bun run dev
@@ -132,7 +132,7 @@ Sans ses variables, il sort en listant celles qui manquent.
 bun run build
 ```
 
-`tools/build.ts` produit `dist/umcp`, un exécutable autonome qui embarque l'UI. Le build ne vérifie pas les types : passez par `bun run typecheck` avant.
+`tools/build.ts` produit `dist/umcp`, un exécutable autonome qui embarque l'UI. Il compile `bun-linux-x64` et `bun-darwin-arm64` : le binaire de la machine qui construit sort dans `dist/umcp`, l'autre dans `dist/umcp-<cible>`. `bun run build --target bun-linux-arm64` ne construit que cette cible. Le build ne vérifie pas les types : passez par `bun run typecheck` avant.
 
 ### Le lancer à la main
 
