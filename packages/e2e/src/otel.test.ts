@@ -40,16 +40,31 @@ async function listen(handler: RequestListener): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-/** `startBinary` does not check the servers of a `configText`. */
-async function start(options: Parameters<typeof startBinary>[0]) {
+/**
+ * `startBinary` does not check the servers of a `configText`: the tools of each
+ * one are listed only once its own Discovery has completed.
+ */
+async function start(options: {
+  configText: string;
+  secrets?: Record<string, string>;
+}) {
+  const { mcpServers } = JSON.parse(options.configText) as {
+    mcpServers: Record<string, unknown>;
+  };
+  const expected = Object.keys(mcpServers);
   const binary = await startBinary(options);
   running.push(binary);
   await waitFor(
-    () =>
-      serversWithEvent(binary.output(), 'discovery.completed').includes('echo')
+    () => {
+      const discovered = serversWithEvent(
+        binary.output(),
+        'discovery.completed',
+      );
+      return expected.every((name) => discovered.includes(name))
         ? true
-        : undefined,
-    'the Discovery of echo',
+        : undefined;
+    },
+    `the Discovery of ${expected.join(', ')}`,
   );
   return binary;
 }
@@ -166,7 +181,7 @@ test('the trace of a call reaches the API of a Module of the binary', async () =
       fs: {
         command: umcpBin(),
         args: ['modules', 'fs'],
-        env: { FS_BASE_URL: api, FS_API_KEY: 'k' },
+        env: { FS_BASE_URL: api, FS_API_KEY: 'sk-e2e-otel-fs-5432109876' },
       },
     }),
   });
