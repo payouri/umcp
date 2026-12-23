@@ -11,4 +11,8 @@ export const common: typeof french = {
   },
   configNotReloaded:
     'The write is done, but the Config did not reload in time.',
+  copy: 'Copy',
+  copyFailed: 'Could not copy.',
+  vaultClosed:
+    'The vault does not open: the master key does not match its file.',
 };

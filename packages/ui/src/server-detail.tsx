@@ -67,7 +67,7 @@ function CopyStderr({ text }: { text: string }) {
       await navigator.clipboard.writeText(text);
       toast.success(t.servers.stderrCopied);
     } catch {
-      toast.error(t.servers.copyFailed);
+      toast.error(t.common.copyFailed);
     }
   };
   return (
@@ -80,7 +80,7 @@ function CopyStderr({ text }: { text: string }) {
       onClick={() => void copy()}
     >
       <Copy aria-hidden />
-      {t.servers.copy}
+      {t.common.copy}
     </Button>
   );
 }

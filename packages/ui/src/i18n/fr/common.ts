@@ -11,4 +11,9 @@ export const common = {
   },
   configNotReloaded:
     "L'écriture est faite, mais la Config ne s'est pas rechargée à temps.",
+  copy: 'Copier',
+  copyFailed: 'Impossible de copier.',
+  /** What a screen says when the Gateway answers 503 for the Secrets. */
+  vaultClosed:
+    'Le Coffre ne s’ouvre pas : la clé maître ne correspond pas à son fichier.',
 };

@@ -34,7 +34,7 @@ function returnFocus(opener: Element | null) {
 
 /**
  * A confirmation that runs one task on its own resource. The focus opens on
- * « Annuler » and goes back where it came from. Until the task ends, Escape
+ * the cancel button and goes back where it came from. Until the task ends, Escape
  * and a click on the backdrop do not close it: these rules live here, so no
  * caller has to remember them.
  */
@@ -82,7 +82,7 @@ export function ConfirmDialog({
         }}
       >
         <ResourceScope resource={resource}>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           <DialogDescription asChild>
             <div>{description}</div>
           </DialogDescription>

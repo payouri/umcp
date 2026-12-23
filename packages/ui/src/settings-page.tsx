@@ -33,7 +33,7 @@ import { CopyButton } from './copy-button.tsx';
 import { describeFault } from './fault-text.ts';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
-import { fr } from './i18n/fr/index.ts';
+import { useTexts } from './i18n/context.tsx';
 import { PageTitle } from './page-title.tsx';
 import { problemText } from './problem-text.ts';
 import { settingsResource } from './resource-keys.ts';
@@ -50,13 +50,6 @@ const MEMORY_PROBLEMS: ReadonlySet<ProblemCode> = new Set([
 ]);
 
 type SettingName = 'openapi' | 'idleTimeout' | 'gatewayMemoryMax' | 'logLevel';
-
-const SETTING_LABEL: Record<SettingName, string> = {
-  openapi: 'Document OpenAPI',
-  idleTimeout: "Délai d'inactivité",
-  gatewayMemoryMax: 'Mémoire maximale du Gateway',
-  logLevel: 'Niveau de journal',
-};
 
 /** What the operator changed and has not saved yet: a field left alone is absent. */
 interface Draft {
@@ -82,11 +75,13 @@ function SettingsForm({
   /** The Problems of the Gateway's last state, as the banner shows them. */
   problems: readonly Problem[];
 }) {
+  const t = useTexts();
   const setOpenapi = useSetOpenapi(client);
   const setSettings = useSetSettings(client);
   const resource = useResource(settingsResource);
   const [draft, setDraft] = useState<Draft>({});
-  const [failure, setFailure] = useState<string>();
+  // The settings that did not go through: their sentence follows the language.
+  const [notSaved, setNotSaved] = useState<readonly SettingName[]>([]);
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   const idle = settings.idleTimeout ?? DEFAULT_IDLE_TIMEOUT;
@@ -150,7 +145,7 @@ function SettingsForm({
       return;
     }
     if (changed.length === 0) {
-      toast('Aucun réglage n’a changé.');
+      toast(t.settings.unchanged);
       return;
     }
     const writes = changed.map((name) => ({ name, write: writeOf(name) }));
@@ -169,7 +164,7 @@ function SettingsForm({
       },
       {
         label: 'save',
-        onStart: () => setFailure(undefined),
+        onStart: () => setNotSaved([]),
         onSuccess: (failed) => {
           // A field that went through is the Gateway's value now: its draft goes.
           setDraft((current) => {
@@ -179,16 +174,8 @@ function SettingsForm({
             }
             return rest;
           });
-          if (failed.length === 0) {
-            toast.success('Réglages enregistrés.');
-            return;
-          }
-          const names = failed.map((name) => SETTING_LABEL[name]).join(', ');
-          setFailure(
-            failed.length === 1
-              ? `Le réglage « ${names} » n'a pas été enregistré.`
-              : `Les réglages « ${names} » n'ont pas été enregistrés.`,
-          );
+          if (failed.length === 0) toast.success(t.settings.saved);
+          setNotSaved(failed);
         },
       },
     );
@@ -201,13 +188,13 @@ function SettingsForm({
       <form
         ref={container}
         onSubmit={save}
-        aria-label="Réglages globaux"
+        aria-label={t.settings.form}
         className="flex flex-col gap-5 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
         <div className="flex flex-col gap-2">
           <Checkbox
             id="openapi"
-            label={SETTING_LABEL.openapi}
+            label={t.settings.labels.openapi}
             aria-describedby="openapi-help"
             checked={shownOpenapi}
             onChange={(event) => {
@@ -219,8 +206,7 @@ function SettingsForm({
             id="openapi-help"
             className="text-sm text-(color:--muted-foreground)"
           >
-            Le Gateway sert le document de son API d'admin quand le réglage{' '}
-            <code>openapi</code> est actif. Il se lit avec un Jeton.
+            {t.settings.openapiHelp(<code>openapi</code>)}
           </p>
           {openapi && (
             <div className="flex flex-wrap items-center gap-2">
@@ -232,14 +218,14 @@ function SettingsForm({
               </code>
               <CopyButton
                 text={url}
-                label="Copier l'URL du document"
-                done="URL du document OpenAPI copiée."
+                label={t.settings.copyUrl}
+                done={t.settings.urlCopied}
               />
             </div>
           )}
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="idle-timeout">{SETTING_LABEL.idleTimeout}</Label>
+          <Label htmlFor="idle-timeout">{t.settings.labels.idleTimeout}</Label>
           <Input
             id="idle-timeout"
             className="mono-inline"
@@ -258,18 +244,17 @@ function SettingsForm({
             id="idle-timeout-help"
             className="text-sm text-(color:--muted-foreground)"
           >
-            Une durée comme <code>10m</code> ou <code>{IDLE_NEVER}</code> pour
-            garder les serveurs lancés. Une entrée qui fixe le sien le garde.
+            {t.settings.idleHelp(<code>10m</code>, <code>{IDLE_NEVER}</code>)}
           </p>
           <FieldError id="idle-timeout-error">
             {idleFault === undefined
               ? undefined
-              : describeFault(fr, 'idleTimeout', idleFault)}
+              : describeFault(t, 'idleTimeout', idleFault)}
           </FieldError>
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="gateway-memory">
-            {SETTING_LABEL.gatewayMemoryMax}
+            {t.settings.labels.gatewayMemoryMax}
           </Label>
           <Input
             id="gateway-memory"
@@ -285,13 +270,14 @@ function SettingsForm({
             id="gateway-memory-help"
             className="text-sm text-(color:--muted-foreground)"
           >
-            Un nombre suivi de M ou G, comme <code>1536M</code> ou{' '}
-            <code>2G</code>, {MIN_GATEWAY_MEMORY_MAX} au moins. Les
-            installations npm et uv comptent dans ce plafond. S'il est dépassé,
-            le Gateway est arrêté puis relancé.
+            {t.settings.gatewayMemoryHelp(
+              <code>1536M</code>,
+              <code>2G</code>,
+              MIN_GATEWAY_MEMORY_MAX,
+            )}
           </p>
           <FieldError id="gateway-memory-error">
-            {memoryInvalid ? fr.faults.gatewayMemory : undefined}
+            {memoryInvalid ? t.faults.gatewayMemory : undefined}
           </FieldError>
           {memoryProblems.length > 0 && (
             <ul
@@ -299,13 +285,13 @@ function SettingsForm({
               className="text-sm break-words text-(color:--warning-foreground)"
             >
               {memoryProblems.map((problem) => (
-                <li key={problem.code}>{problemText(fr, problem)}</li>
+                <li key={problem.code}>{problemText(t, problem)}</li>
               ))}
             </ul>
           )}
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="log-level">{SETTING_LABEL.logLevel}</Label>
+          <Label htmlFor="log-level">{t.settings.labels.logLevel}</Label>
           <Select
             id="log-level"
             value={shownLevel}
@@ -320,14 +306,16 @@ function SettingsForm({
             ))}
           </Select>
         </div>
-        {failure !== undefined && (
+        {notSaved.length > 0 && (
           <Alert variant="destructive" role="alert">
-            {failure}
+            {t.settings.notSaved(
+              notSaved.map((name) => t.settings.labels[name]),
+            )}
           </Alert>
         )}
         <div>
           <Button type="submit" working={resource.working('save')}>
-            Enregistrer
+            {t.settings.save}
           </Button>
         </div>
       </form>
@@ -346,6 +334,7 @@ export function SettingsPage({
   client: Client;
   onLogout: () => void;
 }) {
+  const t = useTexts();
   const openapi = useQuery(openapiQueryOptions(client));
   const settings = useQuery(settingsQueryOptions(client));
   const load = useInitialLoad(openapi.isPending || settings.isPending);
@@ -363,9 +352,9 @@ export function SettingsPage({
             aria-busy={load.busy}
             className="flex flex-col gap-3"
           >
-            <PageTitle id="settings-title" title="Réglages" />
+            <PageTitle id="settings-title" title={t.settings.title} />
             <p className="text-sm text-(color:--muted-foreground)">
-              Les réglages du Gateway. Un seul bouton les enregistre.
+              {t.settings.intro}
             </p>
             {load.spinner && (
               <div className="flex justify-center py-8">
@@ -374,12 +363,12 @@ export function SettingsPage({
             )}
             {!load.busy && openapi.isError && (
               <Alert variant="destructive" role="alert">
-                Impossible de lire l’état du document OpenAPI.
+                {t.settings.openapiReadFailed}
               </Alert>
             )}
             {!load.busy && settings.isError && (
               <Alert variant="destructive" role="alert">
-                Impossible de lire les réglages.
+                {t.settings.readFailed}
               </Alert>
             )}
             {!load.busy &&

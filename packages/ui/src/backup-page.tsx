@@ -13,12 +13,7 @@ import {
   useInspectBackup,
   useRestoreBackup,
 } from './admin-queries.ts';
-import {
-  exportFilename,
-  restoreSummary,
-  saveFile,
-  toBase64,
-} from './backup-file.ts';
+import { exportFilename, saveFile, toBase64 } from './backup-file.ts';
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
@@ -28,6 +23,8 @@ import { Label } from './components/ui/label.tsx';
 import { Radio } from './components/ui/radio.tsx';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
+import { useTexts } from './i18n/context.tsx';
+import type { Texts } from './i18n/fr/index.ts';
 import { PageTitle } from './page-title.tsx';
 import {
   backupExportResource,
@@ -35,15 +32,22 @@ import {
 } from './resource-keys.ts';
 import { Shell } from './shell.tsx';
 
-const failureText = (error: unknown, fallback: string) =>
-  error instanceof ApiError && error.status === 503
-    ? 'Le Coffre ne s’ouvre pas : la clé maître ne correspond pas à son fichier.'
-    : fallback;
+/** Why an action failed: the sentence is read from the catalogue as it shows. */
+type Failure = 'vaultClosed' | 'unreadableFile' | 'other';
 
-const WRONG_PASSPHRASE =
-  'Le fichier ne s’ouvre pas : phrase de passe fausse, ou ce n’est pas une sauvegarde de umcp.';
+const failureOf = (error: unknown): Failure => {
+  if (error instanceof FileReadError) return 'unreadableFile';
+  return error instanceof ApiError && error.status === 503
+    ? 'vaultClosed'
+    : 'other';
+};
 
-const READ_FILE_FAILED = 'Impossible de lire le fichier choisi.';
+const failureText = (t: Texts, failure: Failure, fallback: string) =>
+  ({
+    vaultClosed: t.common.vaultClosed,
+    unreadableFile: t.backup.unreadableFile,
+    other: fallback,
+  })[failure];
 
 /** The file could not be read: nothing was sent to the Gateway. */
 class FileReadError extends Error {}
@@ -56,17 +60,13 @@ async function encodeFile(file: File): Promise<string> {
   }
 }
 
-const failureOf = (error: unknown, fallback: string) =>
-  error instanceof FileReadError
-    ? READ_FILE_FAILED
-    : failureText(error, fallback);
-
 function ExportForm({ client }: { client: Client }) {
+  const t = useTexts();
   const exporting = useExportBackup(client);
   const resource = useResource(backupExportResource);
   const [passphrase, setPassphrase] = useState('');
   const [again, setAgain] = useState('');
-  const [failure, setFailure] = useState<string>();
+  const [failure, setFailure] = useState<Failure>();
   // An empty field is not an error until it is sent.
   const [sent, setSent] = useState(false);
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
@@ -85,13 +85,12 @@ function ExportForm({ client }: { client: Client }) {
       onSuccess: ({ file, headers }) => {
         const filename = exportFilename(headers.get('content-disposition'));
         saveFile(file, filename);
-        toast.success(`${filename} est téléchargé.`);
+        toast.success(t.backup.downloaded(filename));
         setPassphrase('');
         setAgain('');
         setSent(false);
       },
-      onError: (error) =>
-        setFailure(failureText(error, 'Impossible d’exporter les Secrets.')),
+      onError: (error) => setFailure(failureOf(error)),
     });
   };
 
@@ -100,19 +99,16 @@ function ExportForm({ client }: { client: Client }) {
       <form
         ref={container}
         onSubmit={submit}
-        aria-label="Export des Secrets"
+        aria-label={t.backup.exportForm}
         className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
-        <h2 className="font-medium">Exporter les Secrets</h2>
+        <h2 className="font-medium">{t.backup.exportTitle}</h2>
         <p className="text-sm text-(color:--muted-foreground)">
-          Le fichier <code>.age</code> contient les noms et les valeurs de tous
-          les Secrets, chiffrés par la phrase de passe. Il se relit avec{' '}
-          <code>age -d</code>, sans le Gateway. Sans cette phrase, il ne s’ouvre
-          plus.
+          {t.backup.exportHelp(<code>.age</code>, <code>age -d</code>)}
         </p>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="export-passphrase">Phrase de passe</Label>
+            <Label htmlFor="export-passphrase">{t.backup.passphrase}</Label>
             <Input
               id="export-passphrase"
               type="password"
@@ -125,12 +121,12 @@ function ExportForm({ client }: { client: Client }) {
               }}
             />
             <FieldError id="export-passphrase-error">
-              {missing ? 'Choisissez une phrase de passe.' : undefined}
+              {missing ? t.backup.passphraseMissing : undefined}
             </FieldError>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="export-passphrase-again">
-              Confirmer la phrase de passe
+              {t.backup.confirmPassphrase}
             </Label>
             <Input
               id="export-passphrase-again"
@@ -144,31 +140,24 @@ function ExportForm({ client }: { client: Client }) {
               }}
             />
             <FieldError id="export-mismatch">
-              {mismatch
-                ? 'Les deux phrases de passe ne sont pas identiques.'
-                : undefined}
+              {mismatch ? t.backup.mismatch : undefined}
             </FieldError>
           </div>
         </div>
         {failure !== undefined && (
           <Alert variant="destructive" role="alert">
-            {failure}
+            {failureText(t, failure, t.backup.exportFailed)}
           </Alert>
         )}
         <div>
           <Button type="submit" working>
-            Exporter et télécharger
+            {t.backup.exportButton}
           </Button>
         </div>
       </form>
     </ResourceScope>
   );
 }
-
-const CHOICE_LABELS: Record<BackupChoice, string> = {
-  keep: 'Garder',
-  overwrite: 'Écraser',
-};
 
 function Inspection({
   inspection,
@@ -179,8 +168,9 @@ function Inspection({
   choices: Record<string, BackupChoice>;
   onChoose: (name: string, choice: BackupChoice) => void;
 }) {
+  const t = useTexts();
   return (
-    <ul aria-label="Secrets du fichier" className="flex flex-col gap-2">
+    <ul aria-label={t.backup.fileSecrets} className="flex flex-col gap-2">
       {inspection.secrets.map(({ name, conflict }) => (
         <li
           key={name}
@@ -191,9 +181,9 @@ function Inspection({
           </span>
           {conflict ? (
             <>
-              <Badge variant="warning">Existe déjà</Badge>
+              <Badge variant="warning">{t.backup.exists}</Badge>
               <fieldset className="ml-auto flex gap-3 text-sm">
-                <legend className="sr-only">Choix pour {name}</legend>
+                <legend className="sr-only">{t.backup.choiceFor(name)}</legend>
                 {(['keep', 'overwrite'] as const).map((choice) => (
                   <label
                     key={choice}
@@ -206,13 +196,13 @@ function Inspection({
                       checked={(choices[name] ?? 'keep') === choice}
                       onChange={() => onChoose(name, choice)}
                     />
-                    {CHOICE_LABELS[choice]}
+                    {t.backup.choices[choice]}
                   </label>
                 ))}
               </fieldset>
             </>
           ) : (
-            <Badge variant="success">Nouveau</Badge>
+            <Badge variant="success">{t.backup.new}</Badge>
           )}
         </li>
       ))}
@@ -221,6 +211,7 @@ function Inspection({
 }
 
 function RestoreForm({ client }: { client: Client }) {
+  const t = useTexts();
   const inspect = useInspectBackup(client);
   const restore = useRestoreBackup(client);
   // The read and the restoration share the file, the passphrase and the
@@ -233,24 +224,22 @@ function RestoreForm({ client }: { client: Client }) {
   const [inspection, setInspection] = useState<BackupInspection>();
   const [choices, setChoices] = useState<Record<string, BackupChoice>>({});
   const [restored, setRestored] = useState<BackupRestored>();
-  const [readFailure, setReadFailure] = useState<string>();
-  const [restoreFailure, setRestoreFailure] = useState<string>();
+  const [readFailure, setReadFailure] = useState<Failure>();
+  const [restoreFailure, setRestoreFailure] = useState<Failure>();
   // An empty field is not an error until it is sent.
   const [fileMissing, setFileMissing] = useState(false);
   /** What sending tells of the passphrase: it is missing, or it does not open the file. */
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useState<
+    'filePassphraseMissing' | 'wrongPassphrase'
+  >();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
-  const refuse = (
-    error: unknown,
-    fallback: string,
-    show: (failure: string) => void,
-  ) => {
+  const refuse = (error: unknown, show: (failure: Failure) => void) => {
     if (error instanceof ApiError && error.status === 422) {
-      setRefusal(WRONG_PASSPHRASE);
+      setRefusal('wrongPassphrase');
       focusError();
     } else {
-      show(failureOf(error, fallback));
+      show(failureOf(error));
     }
   };
 
@@ -268,7 +257,7 @@ function RestoreForm({ client }: { client: Client }) {
     if (file === undefined || passphrase === '') {
       setFileMissing(file === undefined);
       if (passphrase === '') {
-        setRefusal('Saisissez la phrase de passe du fichier.');
+        setRefusal('filePassphraseMissing');
       }
       focusError();
       return;
@@ -289,8 +278,7 @@ function RestoreForm({ client }: { client: Client }) {
           setInspection(body);
           setChoices({});
         },
-        onError: (error) =>
-          refuse(error, 'Impossible de lire la sauvegarde.', setReadFailure),
+        onError: (error) => refuse(error, setReadFailure),
       },
     );
   };
@@ -312,28 +300,26 @@ function RestoreForm({ client }: { client: Client }) {
           setRestored(body);
           reset();
         },
-        onError: (error) =>
-          refuse(error, 'Impossible de restaurer.', setRestoreFailure),
+        onError: (error) => refuse(error, setRestoreFailure),
       },
     );
   };
 
   return (
     <div className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4">
-      <h2 className="font-medium">Restaurer des Secrets</h2>
+      <h2 className="font-medium">{t.backup.restoreTitle}</h2>
       <p className="text-sm text-(color:--muted-foreground)">
-        D’abord le fichier est lu et ses noms s’affichent, sans valeur. Rien
-        n’est écrit tant que vous n’avez pas confirmé.
+        {t.backup.restoreHelp}
       </p>
       <ResourceScope resource={resource}>
         <form
           ref={container}
           onSubmit={submitInspect}
-          aria-label="Lecture d'une sauvegarde"
+          aria-label={t.backup.readForm}
           className="grid gap-3 md:grid-cols-2"
         >
           <div className="flex flex-col gap-2">
-            <Label htmlFor="restore-file">Fichier .age</Label>
+            <Label htmlFor="restore-file">{t.backup.file}</Label>
             <Input
               key={picker}
               id="restore-file"
@@ -347,12 +333,12 @@ function RestoreForm({ client }: { client: Client }) {
               }}
             />
             <FieldError id="restore-file-error">
-              {fileMissing ? 'Choisissez un fichier .age.' : undefined}
+              {fileMissing ? t.backup.fileMissing : undefined}
             </FieldError>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="restore-passphrase">
-              Phrase de passe du fichier
+              {t.backup.filePassphrase}
             </Label>
             <Input
               id="restore-passphrase"
@@ -366,7 +352,9 @@ function RestoreForm({ client }: { client: Client }) {
                 setInspection(undefined);
               }}
             />
-            <FieldError id="restore-passphrase-error">{refusal}</FieldError>
+            <FieldError id="restore-passphrase-error">
+              {refusal && t.backup[refusal]}
+            </FieldError>
           </div>
           <div>
             <Button
@@ -374,25 +362,25 @@ function RestoreForm({ client }: { client: Client }) {
               variant="outline"
               working={resource.working('read')}
             >
-              Lire le fichier
+              {t.backup.readFile}
             </Button>
           </div>
         </form>
         {readFailure !== undefined && (
           <Alert variant="destructive" role="alert">
-            {readFailure}
+            {failureText(t, readFailure, t.backup.readFailed)}
           </Alert>
         )}
         {restoreFailure !== undefined && (
           <Alert variant="destructive" role="alert">
-            {restoreFailure}
+            {failureText(t, restoreFailure, t.backup.restoreFailed)}
           </Alert>
         )}
         {inspection !== undefined && (
           <>
             {inspection.secrets.length === 0 ? (
               <p className="text-sm text-(color:--muted-foreground)">
-                Ce fichier ne contient aucun Secret.
+                {t.backup.emptyFile}
               </p>
             ) : (
               <Inspection
@@ -408,10 +396,10 @@ function RestoreForm({ client }: { client: Client }) {
                 working={resource.working('restore')}
                 onClick={submitRestore}
               >
-                Restaurer
+                {t.backup.restore}
               </Button>
               <Button variant="ghost" onClick={reset}>
-                Annuler
+                {t.common.cancel}
               </Button>
             </div>
           </>
@@ -419,7 +407,7 @@ function RestoreForm({ client }: { client: Client }) {
       </ResourceScope>
       {restored !== undefined && (
         <Alert as="output" variant="success">
-          {restoreSummary(restored.written.length, restored.kept.length)}
+          {t.backup.restored(restored.written.length, restored.kept.length)}
         </Alert>
       )}
     </div>
@@ -433,13 +421,13 @@ export function BackupPage({
   client: Client;
   onLogout: () => void;
 }) {
+  const t = useTexts();
   return (
     <Shell client={client} onLogout={onLogout}>
       <section aria-labelledby="backup-title" className="flex flex-col gap-3">
-        <PageTitle id="backup-title" title="Sauvegarde" />
+        <PageTitle id="backup-title" title={t.backup.title} />
         <p className="text-sm text-(color:--muted-foreground)">
-          Une valeur ne s’affiche jamais, ni à l’export ni à la restauration. La
-          Config se sauvegarde comme n’importe quel fichier.
+          {t.backup.intro}
         </p>
         <ExportForm client={client} />
         <RestoreForm client={client} />

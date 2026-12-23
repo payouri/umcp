@@ -63,10 +63,8 @@ export const servers: typeof french = {
   noStderr: 'The process wrote nothing to stderr.',
   stderrGone: 'No error output kept: the server has restarted since.',
   stderr: 'End of stderr',
-  copy: 'Copy',
   copyStderr: 'Copy the end of stderr',
   stderrCopied: 'End of stderr copied.',
-  copyFailed: 'Could not copy.',
   snapshot: 'Snapshot',
   snapshotHint:
     'The list of tools the Gateway keeps to answer Sessions without launching the server. Discovery launches the server to update it.',

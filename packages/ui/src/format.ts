@@ -1,4 +1,5 @@
 import type { Texts } from './i18n/fr/index.ts';
+import type { Language } from './i18n/language.ts';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -25,12 +26,15 @@ export function duration(ms: number): string {
   return `${Math.floor(ms / MINUTE)} min ${String(seconds).padStart(2, '0')} s`;
 }
 
-const DATE = new Intl.DateTimeFormat('fr-FR', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-});
+const dateIn = (locale: string) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function formatDate(iso: string): string {
+const DATES: Record<Language, Intl.DateTimeFormat> = {
+  fr: dateIn('fr-FR'),
+  en: dateIn('en-US'),
+};
+
+export function formatDate(iso: string, language: Language): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : DATE.format(date);
+  return Number.isNaN(date.getTime()) ? iso : DATES[language].format(date);
 }

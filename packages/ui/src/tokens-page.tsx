@@ -24,13 +24,11 @@ import { CopyButton } from './copy-button.tsx';
 import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
-import { fr } from './i18n/fr/index.ts';
+import { useLanguage, useTexts } from './i18n/context.tsx';
 import { nameFault, nameHelp, SERVER_NAME_RULE } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { tokenCreateResource, tokenResource } from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
-
-const NEVER_USED = 'pas encore utilisé depuis le démarrage';
 
 /**
  * The command that plugs Claude Code into the Gateway. The Jeton stays a
@@ -48,19 +46,20 @@ function CreatedToken({
   token: TokenCreated;
   onDismiss: () => void;
 }) {
+  const t = useTexts();
   const command = connectCommand(window.location.origin);
   return (
     <Alert as="output" variant="success" className="flex flex-col gap-4">
-      <p className="font-medium">
-        Jeton {token.name} créé. Copiez-le maintenant : il ne sera plus affiché.
-      </p>
+      <p className="font-medium">{t.tokens.createdNotice(token.name)}</p>
       <ol className="flex flex-col gap-4">
         <li className="flex flex-col gap-2">
           <p>
-            <span className="font-medium">1.</span> Mettez cette valeur dans{' '}
-            <code>UMCP_TOKEN</code>, dans l'environnement de l'Agent : la clé{' '}
-            <code>env</code> de <code>~/.claude/settings.json</code> pour Claude
-            Code.
+            <span className="font-medium">1.</span>{' '}
+            {t.tokens.setVariable(
+              <code>UMCP_TOKEN</code>,
+              <code>env</code>,
+              <code>~/.claude/settings.json</code>,
+            )}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <code
@@ -71,16 +70,18 @@ function CreatedToken({
             </code>
             <CopyButton
               text={token.value}
-              label={`Copier le Jeton ${token.name}`}
-              done={`Valeur du Jeton ${token.name} copiée.`}
+              label={t.tokens.copyOf(token.name)}
+              done={t.tokens.valueCopied(token.name)}
             />
           </div>
         </li>
         <li className="flex flex-col gap-2">
           <p>
-            <span className="font-medium">2.</span> Lancez cette commande. Elle
-            lit le Jeton dans <code>UMCP_TOKEN</code> et ne l'écrit pas dans{' '}
-            <code>~/.claude.json</code>.
+            <span className="font-medium">2.</span>{' '}
+            {t.tokens.runCommand(
+              <code>UMCP_TOKEN</code>,
+              <code>~/.claude.json</code>,
+            )}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <code
@@ -91,18 +92,18 @@ function CreatedToken({
             </code>
             <CopyButton
               text={command}
-              label="Copier la commande"
-              done="Commande copiée."
+              label={t.tokens.copyCommand}
+              done={t.tokens.commandCopied}
             />
           </div>
           <p className="text-sm">
-            Pour viser un Profil, voir <code>docs/branchement.md</code>.
+            {t.tokens.profileHelp(<code>docs/branchement.md</code>)}
           </p>
         </li>
       </ol>
       <div>
         <Button size="sm" variant="outline" onClick={onDismiss}>
-          J'ai copié le Jeton
+          {t.tokens.dismiss}
         </Button>
       </div>
     </Alert>
@@ -120,25 +121,27 @@ function NewTokenForm({
   onCreated: (token: TokenCreated) => void;
   onDismiss: () => void;
 }) {
+  const t = useTexts();
   const create = useCreateToken(client);
   const resource = useResource(tokenCreateResource);
   const [name, setName] = useState('');
-  const [failure, setFailure] = useState<string>();
-  const [refusal, setRefusal] = useState<string>();
+  // The cause and not the sentence, which follows the language.
+  const [failed, setFailed] = useState(false);
+  const [refusal, setRefusal] = useState<'nameMissing' | 'nameTaken'>();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
-  const fault = name === '' ? undefined : nameFault(fr, name, SERVER_NAME_RULE);
-  const nameError = fault ?? refusal;
+  const fault = name === '' ? undefined : nameFault(t, name, SERVER_NAME_RULE);
+  const nameError = fault ?? (refusal && t.tokens[refusal]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (name === '' || fault !== undefined) {
-      if (name === '') setRefusal('Donnez un nom au Jeton.');
+      if (name === '') setRefusal('nameMissing');
       focusError();
       return;
     }
     void resource.run(() => create.mutateAsync(name), {
       onStart: () => {
-        setFailure(undefined);
+        setFailed(false);
         setRefusal(undefined);
       },
       onSuccess: (token) => {
@@ -147,10 +150,10 @@ function NewTokenForm({
       },
       onError: (error) => {
         if (error instanceof ApiError && error.status === 409) {
-          setRefusal('Un Jeton porte déjà ce nom.');
+          setRefusal('nameTaken');
           focusError();
         } else {
-          setFailure('Impossible de créer le Jeton.');
+          setFailed(true);
         }
       },
     });
@@ -162,11 +165,11 @@ function NewTokenForm({
         <form
           ref={container}
           onSubmit={submit}
-          aria-label="Nouveau Jeton"
+          aria-label={t.tokens.newForm}
           className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-start"
         >
           <div className="flex flex-1 flex-col gap-2">
-            <Label htmlFor="new-token-name">Nom du Jeton</Label>
+            <Label htmlFor="new-token-name">{t.tokens.name}</Label>
             <Input
               id="new-token-name"
               className="mono-inline"
@@ -183,17 +186,17 @@ function NewTokenForm({
             <FieldMessage
               fieldId="new-token-name"
               error={nameError}
-              help={nameHelp(fr, SERVER_NAME_RULE)}
+              help={nameHelp(t, SERVER_NAME_RULE)}
             />
           </div>
           <Button type="submit" working className="md:mt-7">
-            Créer un Jeton
+            {t.tokens.create}
           </Button>
         </form>
       </ResourceScope>
-      {failure !== undefined && (
+      {failed && (
         <Alert variant="destructive" role="alert">
-          {failure}
+          {t.tokens.createFailed}
         </Alert>
       )}
       {created !== undefined && (
@@ -212,20 +215,25 @@ function TokenRow({
   own: boolean;
   onAskRevoke: (token: TokenInfo) => void;
 }) {
+  const t = useTexts();
+  const { language } = useLanguage();
+  const lastUsed = useLastUsed();
   return (
     <li className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) md:flex-row md:items-center md:gap-6">
       <div className="flex min-w-0 items-center gap-3 md:w-64">
         <h2 className="truncate mono-inline font-medium">{token.name}</h2>
-        {own && <Badge>Utilisé par cette UI</Badge>}
+        {own && <Badge>{t.tokens.inUse}</Badge>}
       </div>
       <dl className="grid flex-1 gap-3 text-sm md:grid-cols-2">
         <div className="flex flex-col">
-          <dt className="text-xs text-(color:--muted-foreground)">Créé</dt>
-          <dd>{formatDate(token.created_at)}</dd>
+          <dt className="text-xs text-(color:--muted-foreground)">
+            {t.tokens.created}
+          </dt>
+          <dd>{formatDate(token.created_at, language)}</dd>
         </div>
         <div className="flex flex-col">
           <dt className="text-xs text-(color:--muted-foreground)">
-            Dernière utilisation
+            {t.tokens.lastUsed}
           </dt>
           <dd>{lastUsed(token)}</dd>
         </div>
@@ -233,17 +241,23 @@ function TokenRow({
       <Button
         variant="outline"
         size="sm"
-        aria-label={`Révoquer ${token.name}`}
+        aria-label={t.tokens.revokeOf(token.name)}
         onClick={() => onAskRevoke(token)}
       >
-        Révoquer
+        {t.tokens.revoke}
       </Button>
     </li>
   );
 }
 
-const lastUsed = (token: TokenInfo) =>
-  token.last_used_at === null ? NEVER_USED : formatDate(token.last_used_at);
+function useLastUsed() {
+  const t = useTexts();
+  const { language } = useLanguage();
+  return (token: TokenInfo) =>
+    token.last_used_at === null
+      ? t.tokens.neverUsed
+      : formatDate(token.last_used_at, language);
+}
 
 /**
  * Revoking a Jeton is final and cuts the Sessions that use it, so every
@@ -262,30 +276,24 @@ function RevokeDialog({
   onRevoked: (name: string) => void;
   onClose: () => void;
 }) {
+  const t = useTexts();
+  const lastUsed = useLastUsed();
   const revoke = useRevokeToken(client);
   const { name } = token;
 
   return (
     <ConfirmDialog
       resourceKey={tokenResource(name)}
-      title={`Révoquer le Jeton ${name} ?`}
+      title={t.tokens.revokeTitle(name)}
       description={
         <div className="flex flex-col gap-2">
-          <p>Dernière utilisation : {lastUsed(token)}.</p>
-          <p>
-            Les Sessions qui l'utilisent perdront l'accès. La révocation est
-            définitive.
-          </p>
-          {own && (
-            <p>
-              C'est le Jeton que cette UI utilise. Une fois révoqué, le Gateway
-              la refusera et vous reviendrez à la page de connexion.
-            </p>
-          )}
+          <p>{t.tokens.lastUse(lastUsed(token))}</p>
+          <p>{t.tokens.revokeWarning}</p>
+          {own && <p>{t.tokens.revokeOwnWarning}</p>}
         </div>
       }
-      confirmLabel="Révoquer"
-      failureText={`Impossible de révoquer ${name}.`}
+      confirmLabel={t.tokens.revoke}
+      failureText={t.tokens.revokeFailed(name)}
       task={() => revoke.mutateAsync(name)}
       onDone={() => onRevoked(name)}
       onClose={onClose}
@@ -300,6 +308,7 @@ export function TokensPage({
   client: Client;
   onLogout: () => void;
 }) {
+  const t = useTexts();
   const tokens = useQuery(tokensQueryOptions(client));
   const load = useInitialLoad(tokens.isPending);
   const whoami = useQuery(whoamiQueryOptions(client));
@@ -318,9 +327,9 @@ export function TokensPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <PageTitle id="tokens-title" title="Jetons" />
+        <PageTitle id="tokens-title" title={t.tokens.title} />
         <p className="text-sm text-(color:--muted-foreground)">
-          Un Jeton par Agent. Sa valeur s'affiche une seule fois, à sa création.
+          {t.tokens.intro}
         </p>
         <NewTokenForm
           client={client}
@@ -335,7 +344,7 @@ export function TokensPage({
         )}
         {tokens.isError && (
           <Alert variant="destructive" role="alert">
-            Impossible de lire les Jetons.
+            {t.tokens.readFailed}
           </Alert>
         )}
         <ul className="flex flex-col gap-3">

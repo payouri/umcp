@@ -9,6 +9,7 @@ import {
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { useTexts } from './i18n/context.tsx';
 import { secretResource } from './resource-keys.ts';
 import { stateQueryOptions } from './state-query.ts';
 
@@ -73,6 +74,7 @@ function OrphanItem({
   name: string;
   onKeep: () => void;
 }) {
+  const t = useTexts();
   const remove = useDeleteSecret(client);
   const [confirming, setConfirming] = useState(false);
 
@@ -84,36 +86,33 @@ function OrphanItem({
         className="flex flex-wrap items-center gap-3"
       >
         <span>
-          Plus aucune entrée n'utilise le Secret{' '}
-          <span className="mono-inline font-medium">{name}</span>. Le supprimer
-          ?
+          {t.secrets.offer(
+            <span className="mono-inline font-medium wrap-anywhere">
+              {name}
+            </span>,
+          )}
         </span>
         <span className="ml-auto flex gap-2">
           <Button size="sm" variant="outline" onClick={onKeep}>
-            Le garder
+            {t.secrets.keep}
           </Button>
           <Button
             size="sm"
             variant="outline"
-            aria-label={`Supprimer le Secret ${name}`}
+            aria-label={t.secrets.deleteSecretOf(name)}
             onClick={() => setConfirming(true)}
           >
-            Supprimer
+            {t.secrets.delete}
           </Button>
         </span>
       </Alert>
       {confirming && (
         <ConfirmDialog
           resourceKey={secretResource(name)}
-          title={`Supprimer ${name} ?`}
-          description={
-            <p>
-              Aucune entrée ne référence ce Secret. La valeur sera perdue : elle
-              ne se relit pas.
-            </p>
-          }
-          confirmLabel="Supprimer"
-          failureText={`Impossible de supprimer ${name}.`}
+          title={t.secrets.deleteTitle(name)}
+          description={<p>{t.secrets.lost}</p>}
+          confirmLabel={t.secrets.delete}
+          failureText={t.secrets.deleteFailed(name)}
           task={() => remove.mutateAsync(name)}
           onClose={() => setConfirming(false)}
         />

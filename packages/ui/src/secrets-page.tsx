@@ -28,7 +28,7 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
-import { fr } from './i18n/fr/index.ts';
+import { useLanguage, useTexts } from './i18n/context.tsx';
 import { nameFault, nameHelp, SECRET_NAME_RULE } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
@@ -36,12 +36,6 @@ import { secretRowId } from './secret-row-id.ts';
 import { Shell } from './shell.tsx';
 import { stateQueryOptions } from './state-query.ts';
 import { ValueField } from './value-field.tsx';
-
-const SECRET_STATE_LABELS: Record<SecretState, string> = {
-  ok: 'OK',
-  empty: 'Vide',
-  orphan: 'Inutilisé',
-};
 
 const SECRET_STATE_VARIANTS = {
   ok: 'success',
@@ -59,6 +53,7 @@ function NewSecretForm({
   existing: readonly string[];
   onSaved: (name: string | undefined) => void;
 }) {
+  const t = useTexts();
   const write = useWriteSecret(client);
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
@@ -67,9 +62,9 @@ function NewSecretForm({
   // An empty field is not an error until it is sent.
   const [nameMissing, setNameMissing] = useState(false);
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
-  const missingError = nameMissing ? 'Donnez un nom au Secret.' : undefined;
+  const missingError = nameMissing ? t.secrets.nameMissing : undefined;
   const nameError =
-    name === '' ? missingError : nameFault(fr, name, SECRET_NAME_RULE);
+    name === '' ? missingError : nameFault(t, name, SECRET_NAME_RULE);
   const taken = existing.includes(name);
   // The list is read again before the field clears: without what was true at
   // the start, the name just created would read as taken.
@@ -104,12 +99,12 @@ function NewSecretForm({
       <form
         ref={container}
         onSubmit={submit}
-        aria-label="Nouveau Secret"
+        aria-label={t.secrets.newForm}
         className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
         <div className="flex flex-col gap-3 md:flex-row md:items-start">
           <div className="flex flex-1 flex-col gap-2">
-            <Label htmlFor="new-secret-name">Nom du Secret</Label>
+            <Label htmlFor="new-secret-name">{t.secrets.name}</Label>
             <Input
               id="new-secret-name"
               className="mono-inline"
@@ -126,19 +121,15 @@ function NewSecretForm({
             <FieldMessage
               fieldId="new-secret-name"
               error={nameError}
-              warning={
-                replaces
-                  ? 'Ce Secret existe déjà : enregistrer remplacera sa valeur.'
-                  : undefined
-              }
-              help={nameHelp(fr, SECRET_NAME_RULE)}
+              warning={replaces ? t.secrets.nameTaken : undefined}
+              help={nameHelp(t, SECRET_NAME_RULE)}
             />
           </div>
           <div className="flex flex-1 flex-col gap-2">
-            <Label htmlFor="new-secret-value">Valeur</Label>
+            <Label htmlFor="new-secret-value">{t.secrets.value}</Label>
             <ValueField
               id="new-secret-value"
-              label="Valeur"
+              label={t.secrets.value}
               value={value}
               onChange={setValue}
             />
@@ -148,15 +139,15 @@ function NewSecretForm({
             working={resource.working('create')}
             className="md:mt-7"
           >
-            Enregistrer
+            {t.secrets.save}
           </Button>
         </div>
         {failed !== undefined && (
           <DismissibleAlert
-            label={`Fermer l'erreur d'écriture de ${failed}`}
+            label={t.secrets.dismissWriteFailure(failed)}
             onDismiss={() => setFailed(undefined)}
           >
-            Impossible d'écrire {failed}.
+            {t.secrets.writeFailed(failed)}
           </DismissibleAlert>
         )}
       </form>
@@ -177,6 +168,7 @@ function ReplaceForm({
   onSaved: (name: string | undefined) => void;
   onDone: () => void;
 }) {
+  const t = useTexts();
   const write = useWriteSecret(client);
   const [value, setValue] = useState('');
   const [failed, setFailed] = useState(false);
@@ -199,29 +191,29 @@ function ReplaceForm({
   return (
     <form
       onSubmit={submit}
-      aria-label={`Remplacement de ${name}`}
+      aria-label={t.secrets.replaceForm(name)}
       className="flex flex-col gap-2"
     >
       <ValueField
         id={`value-${name}`}
-        label={`Nouvelle valeur de ${name}`}
+        label={t.secrets.newValueOf(name)}
         value={value}
         onChange={setValue}
       />
       {failed && (
         <DismissibleAlert
-          label={`Fermer l'erreur d'écriture de ${name}`}
+          label={t.secrets.dismissWriteFailure(name)}
           onDismiss={() => setFailed(false)}
         >
-          Impossible d'écrire {name}.
+          {t.secrets.writeFailed(name)}
         </DismissibleAlert>
       )}
       <div className="flex gap-2">
         <Button type="submit" size="sm" working={resource.working('replace')}>
-          Enregistrer
+          {t.secrets.save}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
-          Annuler
+          {t.common.cancel}
         </Button>
       </div>
     </form>
@@ -245,6 +237,8 @@ function SecretRow({
   onSaved: (name: string | undefined) => void;
   onDelete: (secret: SecretInfo) => void;
 }) {
+  const t = useTexts();
+  const { language } = useLanguage();
   const [replacing, setReplacing] = useState(false);
   const resource = useResource(secretResource(secret.name));
   const row = useRef<HTMLLIElement>(null);
@@ -265,39 +259,45 @@ function SecretRow({
             {secret.name}
           </h2>
           <Badge variant={SECRET_STATE_VARIANTS[secret.state]}>
-            {SECRET_STATE_LABELS[secret.state]}
+            {t.secrets.states[secret.state]}
           </Badge>
           <div className="ml-auto flex gap-2">
             <Button
               ref={replaceButton}
               variant="outline"
               size="sm"
-              aria-label={`Remplacer la valeur de ${secret.name}`}
+              aria-label={t.secrets.replaceOf(secret.name)}
               onClick={() => setReplacing(!replacing)}
             >
-              Remplacer la valeur
+              {t.secrets.replace}
             </Button>
             <Button
               variant="outline"
               size="sm"
-              aria-label={`Supprimer ${secret.name}`}
+              aria-label={t.secrets.deleteOf(secret.name)}
               onClick={() => onDelete(secret)}
             >
-              Supprimer
+              {t.secrets.delete}
             </Button>
           </div>
         </div>
         <dl className="grid gap-3 text-sm md:grid-cols-3">
           <div className="flex flex-col">
-            <dt className="text-xs text-(color:--muted-foreground)">Créé</dt>
-            <dd>{formatDate(secret.created_at)}</dd>
+            <dt className="text-xs text-(color:--muted-foreground)">
+              {t.secrets.created}
+            </dt>
+            <dd>{formatDate(secret.created_at, language)}</dd>
           </div>
           <div className="flex flex-col">
-            <dt className="text-xs text-(color:--muted-foreground)">Modifié</dt>
-            <dd>{formatDate(secret.updated_at)}</dd>
+            <dt className="text-xs text-(color:--muted-foreground)">
+              {t.secrets.updated}
+            </dt>
+            <dd>{formatDate(secret.updated_at, language)}</dd>
           </div>
           <div className="flex flex-col">
-            <dt className="text-xs text-(color:--muted-foreground)">Entrées</dt>
+            <dt className="text-xs text-(color:--muted-foreground)">
+              {t.secrets.entries}
+            </dt>
             <dd
               className={
                 secret.entries.length === 0 ? undefined : 'mono-inline'
@@ -309,19 +309,21 @@ function SecretRow({
         </dl>
         {secret.otel_headers.length > 0 && (
           <p className="text-sm text-(color:--muted-foreground)">
-            Envoyé avec les logs et les traces dans{' '}
-            <OtelHeaders headers={secret.otel_headers} />.
+            {t.secrets.sentInHeaders(
+              secret.otel_headers.length,
+              <HeaderNames headers={secret.otel_headers} />,
+            )}
           </p>
         )}
         {secret.state === 'orphan' && (
           <p className="text-sm text-(color:--muted-foreground)">
-            Aucune entrée ne l'utilise encore.
+            {t.secrets.unused}
           </p>
         )}
         {tooShort && (
           <p className="text-sm text-(color:--warning-foreground)">
-            {fr.problems.secretTooShort.charAt(0).toUpperCase()}
-            {fr.problems.secretTooShort.slice(1)}.
+            {t.problems.secretTooShort.charAt(0).toUpperCase()}
+            {t.problems.secretTooShort.slice(1)}.
           </p>
         )}
         {replacing && (
@@ -341,14 +343,10 @@ function SecretRow({
   );
 }
 
-/** Which headers of the collector a Secret fills, in a sentence. */
-function OtelHeaders({ headers }: { headers: readonly string[] }) {
+/** The names of the headers a Secret fills, for a sentence of the catalogue. */
+function HeaderNames({ headers }: { headers: readonly string[] }) {
   return (
-    <>
-      {headers.length > 1 ? 'les en-têtes' : 'l’en-tête'}{' '}
-      <span className="mono-inline wrap-anywhere">{headers.join(', ')}</span> du
-      Collecteur
-    </>
+    <span className="mono-inline wrap-anywhere">{headers.join(', ')}</span>
   );
 }
 
@@ -362,23 +360,21 @@ function DeleteDialog({
   secret: SecretInfo;
   onClose: () => void;
 }) {
+  const t = useTexts();
   const remove = useDeleteSecret(client);
   const { name, entries, otel_headers: headers } = secret;
   return (
     <ConfirmDialog
       resourceKey={secretResource(name)}
-      title={`Supprimer ${name} ?`}
+      title={t.secrets.deleteTitle(name)}
       description={
         entries.length === 0 && headers.length === 0 ? (
-          <p>Aucune entrée ne référence ce Secret.</p>
+          <p>{t.secrets.unreferenced}</p>
         ) : (
           <>
             {entries.length > 0 && (
               <>
-                <p>
-                  Ces entrées passeront en Config manquante : leur serveur ne se
-                  lancera plus.
-                </p>
+                <p>{t.secrets.breaksEntries}</p>
                 <ul className="mt-2 list-disc pl-5">
                   {entries.map((entry) => (
                     <li key={entry}>{entry}</li>
@@ -388,15 +384,17 @@ function DeleteDialog({
             )}
             {headers.length > 0 && (
               <p className={entries.length > 0 ? 'mt-2' : undefined}>
-                L’export des logs et des traces s’arrêtera : ce Secret remplit{' '}
-                <OtelHeaders headers={headers} />.
+                {t.secrets.stopsExport(
+                  headers.length,
+                  <HeaderNames headers={headers} />,
+                )}
               </p>
             )}
           </>
         )
       }
-      confirmLabel="Supprimer"
-      failureText={`Impossible de supprimer ${name}.`}
+      confirmLabel={t.secrets.delete}
+      failureText={t.secrets.deleteFailed(name)}
       task={() => remove.mutateAsync(name)}
       onClose={onClose}
     />
@@ -410,6 +408,7 @@ export function SecretsPage({
   client: Client;
   onLogout: () => void;
 }) {
+  const t = useTexts();
   const secrets = useQuery(secretsQueryOptions(client));
   const load = useInitialLoad(secrets.isPending);
   const [deleting, setDeleting] = useState<SecretInfo>();
@@ -435,10 +434,9 @@ export function SecretsPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <PageTitle id="secrets-title" title="Secrets" />
+        <PageTitle id="secrets-title" title={t.secrets.title} />
         <p className="text-sm text-(color:--muted-foreground)">
-          Le Coffre est le stockage chiffré où le Gateway garde les Secrets. Une
-          valeur s'écrit et ne se relit jamais, pas même en aperçu.
+          {t.secrets.intro}
         </p>
         <NewSecretForm
           client={client}
@@ -449,7 +447,7 @@ export function SecretsPage({
           }}
         />
         <output className="sr-only">
-          {saved === undefined ? '' : `Secret ${saved} enregistré.`}
+          {saved === undefined ? '' : t.secrets.saved(saved)}
         </output>
         {load.spinner && (
           <div className="flex justify-center py-8">
@@ -458,14 +456,12 @@ export function SecretsPage({
         )}
         {secrets.isError && (
           <Alert variant="destructive" role="alert">
-            {vaultClosed
-              ? 'Le Coffre ne s’ouvre pas : la clé maître ne correspond pas à son fichier.'
-              : 'Impossible de lire les Secrets.'}
+            {vaultClosed ? t.common.vaultClosed : t.secrets.readFailed}
           </Alert>
         )}
         {!load.busy && secrets.data?.length === 0 && (
           <p className="text-sm text-(color:--muted-foreground)">
-            Aucun Secret dans le Coffre.
+            {t.secrets.none}
           </p>
         )}
         <ul className="flex flex-col gap-3">

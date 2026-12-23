@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from './components/ui/button.tsx';
 import { FieldHelp } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
+import { useTexts } from './i18n/context.tsx';
 
 /**
  * A value being typed. The eye shows what is typed here and nothing else:
@@ -21,6 +22,7 @@ export function ValueField({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const t = useTexts();
   const [shown, setShown] = useState(false);
   const helpId = `${id}-help`;
   const short = value.length > 0 && value.length < MIN_RELIABLE_SECRET_LENGTH;
@@ -42,9 +44,7 @@ export function ValueField({
           type="button"
           variant="ghost"
           size="sm"
-          aria-label={
-            shown ? 'Masquer la valeur saisie' : 'Afficher la valeur saisie'
-          }
+          aria-label={shown ? t.secrets.hideValue : t.secrets.showValue}
           aria-pressed={shown}
           onClick={() => setShown(!shown)}
         >
@@ -53,8 +53,8 @@ export function ValueField({
       </div>
       <FieldHelp id={helpId} warning={short}>
         {short
-          ? 'Valeur courte : masquée dans les journaux, sans garantie.'
-          : `${MIN_RELIABLE_SECRET_LENGTH} caractères au moins pour un masquage fiable dans les journaux.`}
+          ? t.secrets.shortValue
+          : t.secrets.valueHelp(MIN_RELIABLE_SECRET_LENGTH)}
       </FieldHelp>
     </div>
   );

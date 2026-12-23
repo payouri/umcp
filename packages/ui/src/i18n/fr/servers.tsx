@@ -69,10 +69,8 @@ export const servers = {
   noStderr: 'Le process n’a rien écrit sur stderr.',
   stderrGone: 'Pas de sortie d’erreur gardée : le serveur a redémarré depuis.',
   stderr: 'Fin de stderr',
-  copy: 'Copier',
   copyStderr: 'Copier la fin de stderr',
   stderrCopied: 'Fin de stderr copiée.',
-  copyFailed: 'Impossible de copier.',
   snapshot: 'Instantané',
   snapshotHint:
     'La liste des tools que le Gateway garde pour répondre aux Sessions sans lancer le serveur. La Découverte lance le serveur pour la mettre à jour.',

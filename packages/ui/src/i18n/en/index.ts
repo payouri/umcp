@@ -1,4 +1,5 @@
 import type { Texts } from '../fr/index.ts';
+import { backup } from './backup.tsx';
 import { common } from './common.ts';
 import { entry } from './entry.tsx';
 import { faults } from './faults.ts';
@@ -7,11 +8,14 @@ import { nav } from './nav.ts';
 import { problems } from './problems.ts';
 import { profiles } from './profiles.tsx';
 import { runtime } from './runtime.ts';
+import { secrets } from './secrets.tsx';
 import { servers } from './servers.tsx';
-import { settings } from './settings.ts';
+import { settings } from './settings.tsx';
 import { states } from './states.ts';
+import { tokens } from './tokens.tsx';
 
 export const en: Texts = {
+  backup,
   common,
   entry,
   faults,
@@ -20,7 +24,9 @@ export const en: Texts = {
   problems,
   profiles,
   runtime,
+  secrets,
   servers,
   settings,
   states,
+  tokens,
 };
