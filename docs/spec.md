@@ -1677,17 +1677,19 @@ Le projet se partage dans le repo `payouri/umcp`, sous licence MIT, sans donnée
 - **Historique** : celui du repo privé d'origine, réécrit commit par commit. Les noms propres au poste, les liens vers les issues privées et les adresses personnelles en sont retirés, dans les fichiers comme dans les messages. Les dates d'auteur n'ont pas changé.
 - **Exemples** : la Config d'exemple, les tests et les tâches du benchmark portent des noms inventés. Le Module fs montre comment lire une API HTTP (section 12), sans viser un serveur précis.
 - **Doc** : le README présente le projet et son installation. Les ADR résument les recherches dont ils sont issus, et la spec se lit sans autre source.
-- **Secrets** : `.gitleaks.toml` reprend les règles par défaut de gitleaks et écarte trois valeurs inventées par les tests.
+- **Secrets** : `.gitleaks.toml` reprend les règles par défaut de gitleaks et écarte trois valeurs inventées par les tests. Le secret scanning et la push protection de GitHub sont actifs.
+- **`main`** : elle ne reçoit que des PR dont les sept jobs de la CI sont verts, administrateur compris. Le push forcé et la suppression sont refusés.
 
 **Hors du projet** : le repo d'origine reste privé. Ses issues ne sont pas transférées, celles qui servent encore sont réécrites ici.
 
 **Recette**
 
-Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`.
+Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`, repris sans compte GitHub une fois le repo public.
 
 - Les commits de `main` et ceux que GitHub crée pour les PR ne portent que des adresses noreply.
 - gitleaks ne trouve rien sur tout l'historique. La recherche des noms propres au poste ne trouve rien dans les fichiers, leurs noms et les messages.
 - La CI passe sur `main`, avec ses sept jobs. Huit commits anciens passent aussi le lint, le typecheck et une partie des tests unitaires : la réécriture n'a pas cassé le code qu'elle a touché.
+- Le secret scanning de GitHub ne lève aucune alerte.
 
 ### 15.9 V1.7 : portabilité
 
