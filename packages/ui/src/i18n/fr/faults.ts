@@ -46,6 +46,23 @@ export const faults = {
     "`env` ne s'écrit pas dans le JSON : utilisez le tableau des variables.",
   nameTakenInList: 'Une autre entrée de la liste porte ce nom : changez-le.',
   nameTaken: 'Ce nom existe déjà : changez-le.',
+  /** The names of Secrets, Jetons and Profiles: the help, then the one thing to correct. */
+  names: {
+    /** The characters each rule takes, to open a sentence. */
+    characters: {
+      secret: 'Lettres sans accent, chiffres, _ . / -',
+      server: 'Minuscules sans accent, chiffres, tirets',
+    },
+    help: (characters: string, limit: number) =>
+      `${characters}, ${limit} caractères au plus.`,
+    invisible: (code: string) => `Retirez le caractère invisible ${code}.`,
+    space: (characters: string) => `Retirez l'espace. ${characters} seulement.`,
+    refused: (character: string, characters: string) =>
+      `Retirez «\u00a0${character}\u00a0». ${characters} seulement.`,
+    tooLong: (limit: number) =>
+      `Raccourcissez le nom : ${limit} caractères au plus.`,
+    start: 'Commencez par une lettre ou un chiffre.',
+  },
   paste: {
     unreadable: (cause: string) => `JSON illisible : ${cause}`,
     notObject: 'Le collage doit être un objet JSON.',

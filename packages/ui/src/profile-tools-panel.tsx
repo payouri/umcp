@@ -16,6 +16,8 @@ import { Label } from './components/ui/label.tsx';
 import { Radio } from './components/ui/radio.tsx';
 import { Select, SelectItem } from './components/ui/select.tsx';
 import { Switch } from './components/ui/switch.tsx';
+import { useTexts } from './i18n/context.tsx';
+import type { Texts } from './i18n/fr/index.ts';
 import { filterTools, type ToolFilter } from './profile-tools.ts';
 import {
   type Exposure,
@@ -31,7 +33,6 @@ import {
   natureSource,
   setMode,
   setVisible,
-  TOOL_NATURE_LABEL,
   type ToolEntry,
   type ToolNature,
   unhide,
@@ -40,60 +41,24 @@ import {
   visibleCount,
 } from './profiles-model.ts';
 
-/**
- * The words of each mode: its name, its choice, the state of a tool in it,
- * the filters and the bulk actions. A Sélection keeps tools, a Masque hides them.
- */
-const MODE_WORDS: Record<
-  ExposureMode,
-  {
-    name: string;
-    choice: string;
-    shown: string;
-    left: string;
-    filters: Record<'visible' | 'hidden', string>;
-    show: string;
-    hide: string;
-  }
-> = {
-  mask: {
-    name: 'Masque',
-    choice: 'Tout sauf les masqués',
-    shown: 'visible',
-    left: 'masqué',
-    filters: { visible: 'Visibles', hidden: 'Masqués' },
-    show: 'Afficher',
-    hide: 'Masquer',
-  },
-  selection: {
-    name: 'Sélection',
-    choice: 'Seulement ceux choisis',
-    shown: 'retenu',
-    left: 'hors Sélection',
-    filters: { visible: 'Retenus', hidden: 'Hors Sélection' },
-    show: 'Retenir',
-    hide: 'Écarter',
-  },
-};
-
 const filters = (
+  t: Texts,
   mode: ExposureMode,
 ): { value: ToolFilter; label: string }[] => [
-  { value: 'all', label: 'Tous' },
-  { value: 'visible', label: MODE_WORDS[mode].filters.visible },
-  { value: 'hidden', label: MODE_WORDS[mode].filters.hidden },
-  { value: 'changed', label: 'Modifiés' },
+  { value: 'all', label: t.profiles.allTools },
+  { value: 'visible', label: t.profiles.modes[mode].filters.visible },
+  { value: 'hidden', label: t.profiles.modes[mode].filters.hidden },
+  { value: 'changed', label: t.profiles.changedTools },
 ];
-
-const results = (n: number) => `${n} ${n > 1 ? 'résultats' : 'résultat'}`;
 
 /** « visibles / total » of a server, or what stands in for it without a Snapshot. */
 function countText(
   server: string,
   tools: ToolEntry[] | undefined,
   exposure: Exposure,
+  t: Texts,
 ): string {
-  if (tools === undefined) return 'sans Instantané';
+  if (tools === undefined) return t.profiles.noSnapshotCount;
   return `${visibleCount(exposure, server, tools)} / ${tools.length}`;
 }
 
@@ -102,11 +67,12 @@ function serverNotes(
   server: string,
   servers: Record<string, StateServer>,
   exposure: Exposure,
+  t: Texts,
 ): string[] {
   const note = memberNote(servers[server]?.state);
   return [
-    MODE_WORDS[modeOf(exposure, server)].name,
-    ...(note === undefined ? [] : [note]),
+    t.profiles.modes[modeOf(exposure, server)].name,
+    ...(note === undefined ? [] : [t.states.server[note]]),
   ];
 }
 
@@ -134,6 +100,7 @@ const ToolRow = memo(function ToolRow({
   onExpand,
 }: RowProps) {
   const { tool, exposed, description } = entry;
+  const t = useTexts();
   const id = useId();
   const hasDescription = description !== undefined && description !== '';
   return (
@@ -155,14 +122,16 @@ const ToolRow = memo(function ToolRow({
             </span>
           )}
           <span className="text-xs text-(color:--muted-foreground)">
-            {hidden ? MODE_WORDS[mode].left : MODE_WORDS[mode].shown}
-            {changed && ' · modifié'}
+            {hidden
+              ? t.profiles.modes[mode].left
+              : t.profiles.modes[mode].shown}
+            {changed && ` · ${t.profiles.changed}`}
           </span>
           {source !== undefined && (
             <span className="text-xs text-(color:--muted-foreground)">
               {source === 'declared'
-                ? 'déclaré par le serveur'
-                : "d'après le nom"}
+                ? t.profiles.declared
+                : t.profiles.fromName}
             </span>
           )}
         </div>
@@ -171,7 +140,11 @@ const ToolRow = memo(function ToolRow({
             <button
               type="button"
               aria-expanded={expanded}
-              aria-label={`${expanded ? 'Replier' : 'Déplier'} la description de ${exposed}`}
+              aria-label={
+                expanded
+                  ? t.profiles.collapse(exposed)
+                  : t.profiles.expand(exposed)
+              }
               className="mt-0.5 shrink-0 rounded-(--radius) text-(color:--muted-foreground) focus-ring hover:text-(color:--foreground)"
               onClick={() => onExpand(exposed)}
             >
@@ -215,10 +188,11 @@ function ToolGroupBox({
   exposure: Exposure;
   onToggle: (visible: boolean) => void;
 }) {
+  const t = useTexts();
   const ref = useRef<HTMLInputElement>(null);
   const state = groupState(exposure, server, group);
   const visible = visibleCount(exposure, server, group);
-  const label = TOOL_NATURE_LABEL[nature];
+  const label = t.profiles.natures[nature];
   const source = natureSource(group);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = state === 'mixed';
@@ -227,14 +201,14 @@ function ToolGroupBox({
     <Label className="flex items-center gap-2 font-normal">
       <Checkbox
         ref={ref}
-        aria-label={`${label} de ${server}`}
+        aria-label={t.profiles.groupBox(label, server)}
         checked={state === 'all'}
         onChange={() => onToggle(state !== 'all')}
       />
       <span className="font-medium">{label}</span>
       {source !== 'mixed' && (
         <span className="text-xs text-(color:--muted-foreground)">
-          {source === 'declared' ? 'déclaré par le serveur' : "d'après le nom"}
+          {source === 'declared' ? t.profiles.declared : t.profiles.fromName}
         </span>
       )}
       <span className="ml-auto text-sm tabular-nums">
@@ -263,6 +237,7 @@ function ModeChoice({
   ready: boolean;
   onMode: (mode: ExposureMode) => void;
 }) {
+  const t = useTexts();
   const id = useId();
   const noteId = useId();
   return (
@@ -271,11 +246,13 @@ function ModeChoice({
       className="flex flex-col gap-2 border-b border-(color:--border) pb-3"
     >
       <legend className="mb-2 text-sm font-medium">
-        Mode de <span className="mono-inline break-all">{server}</span>
+        {t.profiles.modeLegend(
+          <span className="mono-inline break-all">{server}</span>,
+        )}
         {changed && (
           <span className="font-normal text-(color:--muted-foreground)">
             {' '}
-            · modifié
+            · {t.profiles.changed}
           </span>
         )}
       </legend>
@@ -293,23 +270,17 @@ function ModeChoice({
               disabled={!ready}
               onChange={() => onMode(value)}
             />
-            {MODE_WORDS[value].choice}
+            {t.profiles.modes[value].choice}
             <span className="text-xs text-(color:--muted-foreground)">
-              {MODE_WORDS[value].name}
+              {t.profiles.modes[value].name}
             </span>
           </Label>
         ))}
       </div>
       <p id={noteId} className="text-sm text-(color:--muted-foreground)">
-        {ready ? (
-          <>
-            Un tool que <span className="mono-inline">{server}</span> ajoutera
-            plus tard sera visible en Masque, et restera hors du Profil en
-            Sélection tant qu'il n'y est pas retenu.
-          </>
-        ) : (
-          "Le mode se change une fois l'Instantané lu : sans lui, la page ne sait pas quels tools garder visibles."
-        )}
+        {ready
+          ? t.profiles.laterTools(<span className="mono-inline">{server}</span>)
+          : t.profiles.modeWaits}
       </p>
     </fieldset>
   );
@@ -325,13 +296,14 @@ function UnlistedSelected({
   names: string[];
   onRemove: (name: string) => void;
 }) {
+  const t = useTexts();
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="text-sm font-medium">Retenus sans tool</h2>
+      <h2 className="text-sm font-medium">{t.profiles.unlistedSelected}</h2>
       <p className="text-sm text-(color:--muted-foreground)">
-        Aucun Instantané de <span className="mono-inline">{server}</span> ne
-        liste ces noms : ils n'exposent rien, et la Sélection s'applique si le
-        tool apparaît.
+        {t.profiles.unlistedSelectedHelp(
+          <span className="mono-inline">{server}</span>,
+        )}
       </p>
       <ul className="flex flex-col gap-1">
         {names.map((name) => (
@@ -340,10 +312,10 @@ function UnlistedSelected({
             <Button
               variant="outline"
               size="sm"
-              aria-label={`Retirer ${name} de la Sélection`}
+              aria-label={t.profiles.removeFromSelection(name)}
               onClick={() => onRemove(name)}
             >
-              Retirer
+              {t.profiles.remove}
             </Button>
           </li>
         ))}
@@ -375,6 +347,7 @@ export function ProfileToolsPanel({
   saved: Exposure;
   onChange: (exposure: ExposureLists) => void;
 }) {
+  const t = useTexts();
   const [chosen, setChosen] = useState<string>();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ToolFilter>('all');
@@ -425,13 +398,13 @@ export function ProfileToolsPanel({
   if (current === undefined) {
     return (
       <p className="text-sm text-(color:--muted-foreground)">
-        Aucun serveur dans le Profil.
+        {t.profiles.noMember}
       </p>
     );
   }
 
   const mode = modeOf(exposure, current.server);
-  const words = MODE_WORDS[mode];
+  const words = t.profiles.modes[mode];
   const hidden = (exposed: string) =>
     !isExposed(exposure, current.server, exposed);
   const savedHidden = (exposed: string) =>
@@ -450,7 +423,7 @@ export function ProfileToolsPanel({
       <div className="grid gap-4 md:grid-cols-[minmax(11rem,16rem)_1fr]">
         <div className="md:hidden">
           <Label htmlFor={serverId} className="mb-1">
-            Serveur
+            {t.profiles.server}
           </Label>
           <Select
             id={serverId}
@@ -461,18 +434,18 @@ export function ProfileToolsPanel({
               <SelectItem key={server} value={server}>
                 {server} (
                 {[
-                  countText(server, list, exposure),
-                  ...serverNotes(server, servers, exposure),
+                  countText(server, list, exposure, t),
+                  ...serverNotes(server, servers, exposure, t),
                 ].join(', ')}
                 )
               </SelectItem>
             ))}
           </Select>
         </div>
-        <nav aria-label="Serveurs du Profil" className="hidden md:block">
+        <nav aria-label={t.profiles.members} className="hidden md:block">
           <ul className="flex flex-col gap-1">
             {tools.map(({ server, tools: list }) => {
-              const notes = serverNotes(server, servers, exposure);
+              const notes = serverNotes(server, servers, exposure, t);
               const active = server === current.server;
               return (
                 <li key={server}>
@@ -490,7 +463,7 @@ export function ProfileToolsPanel({
                       {server}
                     </span>
                     <span className="text-xs text-(color:--muted-foreground) tabular-nums">
-                      {[countText(server, list, exposure), ...notes].join(
+                      {[countText(server, list, exposure, t), ...notes].join(
                         ' · ',
                       )}
                     </span>
@@ -521,18 +494,17 @@ export function ProfileToolsPanel({
           )}
           {entries === undefined ? (
             <p className="text-sm text-(color:--muted-foreground)">
-              Pas encore d'Instantané, la liste des tools que le Gateway garde :
-              la Découverte, qui lance le serveur pour la lire, n'a pas abouti.
+              {t.profiles.notDiscovered}
             </p>
           ) : entries.length === 0 ? (
             <p className="text-sm text-(color:--muted-foreground)">
-              Aucun tool dans l'Instantané.
+              {t.profiles.emptySnapshot}
             </p>
           ) : (
             <>
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex min-w-48 flex-1 flex-col gap-1">
-                  <Label htmlFor={searchId}>Rechercher un tool</Label>
+                  <Label htmlFor={searchId}>{t.profiles.search}</Label>
                   <div className="relative">
                     <Search
                       className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-(color:--muted-foreground)"
@@ -543,19 +515,19 @@ export function ProfileToolsPanel({
                       type="search"
                       className="pl-9"
                       value={query}
-                      placeholder="Nom, nom d'origine ou description"
+                      placeholder={t.profiles.searchPlaceholder}
                       onChange={(event) => setQuery(event.currentTarget.value)}
                     />
                   </div>
                 </div>
                 <div className="flex w-40 flex-col gap-1">
-                  <Label htmlFor={filterId}>Filtre</Label>
+                  <Label htmlFor={filterId}>{t.profiles.filter}</Label>
                   <Select
                     id={filterId}
                     value={filter}
                     onValueChange={(next) => setFilter(next as ToolFilter)}
                   >
-                    {filters(mode).map(({ value, label }) => (
+                    {filters(t, mode).map(({ value, label }) => (
                       <SelectItem key={value} value={value}>
                         {label}
                       </SelectItem>
@@ -565,7 +537,7 @@ export function ProfileToolsPanel({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <output className="mr-auto text-sm text-(color:--muted-foreground) tabular-nums">
-                  {results(shown.length)}
+                  {t.profiles.results(shown.length)}
                 </output>
                 <Button
                   variant="outline"
@@ -573,8 +545,7 @@ export function ProfileToolsPanel({
                   disabled={shown.length === 0}
                   onClick={() => bulk(false)}
                 >
-                  {words.hide} {shown.length > 1 && 'les '}
-                  {results(shown.length)}
+                  {words.hideResults(shown.length)}
                 </Button>
                 <Button
                   variant="outline"
@@ -582,20 +553,15 @@ export function ProfileToolsPanel({
                   disabled={shown.length === 0}
                   onClick={() => bulk(true)}
                 >
-                  {words.show} {shown.length > 1 && 'les '}
-                  {results(shown.length)}
+                  {words.showResults(shown.length)}
                 </Button>
               </div>
               {shown.length === 0 ? (
                 <div className="flex flex-col items-start gap-2 text-sm">
-                  <p>
-                    {searching
-                      ? 'Aucun tool ne correspond à cette recherche.'
-                      : 'Aucun tool.'}
-                  </p>
+                  <p>{searching ? t.profiles.noMatch : t.profiles.noTool}</p>
                   {searching && (
                     <Button variant="outline" size="sm" onClick={clear}>
-                      Effacer la recherche
+                      {t.profiles.clearSearch}
                     </Button>
                   )}
                 </div>
@@ -652,11 +618,9 @@ export function ProfileToolsPanel({
 
       {unlisted.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h2 className="text-sm font-medium">Masqués sans switch</h2>
+          <h2 className="text-sm font-medium">{t.profiles.unlistedHidden}</h2>
           <p className="text-sm text-(color:--muted-foreground)">
-            Aucun switch ne montre ces noms : aucun Instantané d'un Serveur du
-            Profil ne les liste, ou leur serveur est en Sélection, qui ignore le
-            Masque.
+            {t.profiles.unlistedHiddenHelp}
           </p>
           <ul className="flex flex-col gap-1">
             {unlisted.map((exposed) => (
@@ -665,10 +629,10 @@ export function ProfileToolsPanel({
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label={`Retirer ${exposed} du masque`}
+                  aria-label={t.profiles.removeFromMaskName(exposed)}
                   onClick={() => onChange(unhide(exposure, [exposed]))}
                 >
-                  Retirer du masque
+                  {t.profiles.removeFromMask}
                 </Button>
               </li>
             ))}

@@ -24,6 +24,7 @@ import { CopyButton } from './copy-button.tsx';
 import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
+import { fr } from './i18n/fr/index.ts';
 import { nameFault, nameHelp, SERVER_NAME_RULE } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { tokenCreateResource, tokenResource } from './resource-keys.ts';
@@ -125,7 +126,7 @@ function NewTokenForm({
   const [failure, setFailure] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
-  const fault = name === '' ? undefined : nameFault(name, SERVER_NAME_RULE);
+  const fault = name === '' ? undefined : nameFault(fr, name, SERVER_NAME_RULE);
   const nameError = fault ?? refusal;
 
   const submit = (event: FormEvent) => {
@@ -182,7 +183,7 @@ function NewTokenForm({
             <FieldMessage
               fieldId="new-token-name"
               error={nameError}
-              help={nameHelp(SERVER_NAME_RULE)}
+              help={nameHelp(fr, SERVER_NAME_RULE)}
             />
           </div>
           <Button type="submit" working className="md:mt-7">

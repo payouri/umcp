@@ -40,6 +40,19 @@ export const faults: typeof french = {
   jsonWithEnv: '`env` is not written in the JSON: use the table of variables.',
   nameTakenInList: 'Another entry of the list has this name: change it.',
   nameTaken: 'This name already exists: change it.',
+  names: {
+    characters: {
+      secret: 'Unaccented letters, digits, _ . / -',
+      server: 'Lowercase a-z, digits, hyphens',
+    },
+    help: (characters, limit) => `${characters}, ${limit} characters at most.`,
+    invisible: (code) => `Remove the invisible character ${code}.`,
+    space: (characters) => `Remove the space. ${characters} only.`,
+    refused: (character, characters) =>
+      `Remove “${character}”. ${characters} only.`,
+    tooLong: (limit) => `Shorten the name: ${limit} characters at most.`,
+    start: 'Start with a letter or a digit.',
+  },
   paste: {
     unreadable: (cause) => `Unreadable JSON: ${cause}`,
     notObject: 'The pasted text must be a JSON object.',

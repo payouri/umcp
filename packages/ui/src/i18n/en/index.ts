@@ -5,6 +5,7 @@ import { faults } from './faults.ts';
 import { login } from './login.tsx';
 import { nav } from './nav.ts';
 import { problems } from './problems.ts';
+import { profiles } from './profiles.tsx';
 import { runtime } from './runtime.ts';
 import { servers } from './servers.tsx';
 import { settings } from './settings.ts';
@@ -17,6 +18,7 @@ export const en: Texts = {
   login,
   nav,
   problems,
+  profiles,
   runtime,
   servers,
   settings,

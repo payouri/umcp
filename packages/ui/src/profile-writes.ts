@@ -1,21 +1,21 @@
 import { ApiError, type Client } from '@umcp/contracts';
 import { useState } from 'react';
 import { useResource } from './action.tsx';
-import { fr } from './i18n/fr/index.ts';
+import type { Texts } from './i18n/fr/index.ts';
 import { type ProfileAction, useProfileAction } from './profiles-state.ts';
 import { type ProfileLabel, profilesResource } from './resource-keys.ts';
 import { ConfigNotReloaded } from './state-query.ts';
 
 /** What the operator reads after a refused write: a stale list, or a plain failure. */
-export function failureText(error: unknown): string {
-  if (error instanceof ConfigNotReloaded) return fr.common.configNotReloaded;
+export function failureText(error: unknown, t: Texts): string {
+  if (error instanceof ConfigNotReloaded) return t.common.configNotReloaded;
   if (error instanceof ApiError && error.status === 412) {
-    return 'Le Profil a changé entre-temps : la liste est relue.';
+    return t.profiles.stale;
   }
   if (error instanceof ApiError && error.status === 409) {
-    return 'Un Profil porte déjà ce nom, ou le fichier de Config est en erreur.';
+    return t.profiles.conflict;
   }
-  return "L'écriture a échoué. La liste est relue.";
+  return t.profiles.writeFailed;
 }
 
 /**

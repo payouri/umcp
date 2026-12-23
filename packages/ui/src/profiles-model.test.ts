@@ -31,10 +31,10 @@ import {
 const serverBase = { state: 'sleeping', last_error_seq: 0, calls: [] };
 
 test('a Profile name is refused when it is all, malformed or already taken', () => {
-  expect(profileNameError('all', [])).toContain('réservé');
-  expect(profileNameError('Workspace', [])).toBeDefined();
-  expect(profileNameError('', [])).toBeDefined();
-  expect(profileNameError('workspace', ['workspace'])).toContain('déjà');
+  expect(profileNameError('all', [])).toBe('reserved');
+  expect(profileNameError('Workspace', [])).toBe('invalid');
+  expect(profileNameError('', [])).toBe('empty');
+  expect(profileNameError('workspace', ['workspace'])).toBe('taken');
   expect(profileNameError('workspace', ['other'])).toBeUndefined();
 });
 
@@ -48,8 +48,8 @@ test('toggling a member adds it once and removes it, keeping the others', () => 
 });
 
 test('only a disabled or failed server carries a note next to its name', () => {
-  expect(memberNote('disabled')).toBe('Désactivé');
-  expect(memberNote('failed')).toBe('En échec');
+  expect(memberNote('disabled')).toBe('disabled');
+  expect(memberNote('failed')).toBe('failed');
   expect(memberNote('running')).toBeUndefined();
   expect(memberNote(undefined)).toBeUndefined();
 });

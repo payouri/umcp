@@ -86,36 +86,35 @@ function InstructionsEditor({
   assembled: string | undefined;
   onChange: (text: string | undefined) => void;
 }) {
+  const t = useTexts();
   const counterId = useId();
   const errorId = useId();
 
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>Instructions du Profil</Label>
+      <Label htmlFor={id}>{t.profiles.instructions}</Label>
       <Textarea
         id={id}
         value={text}
         rows={6}
         {...errorProps(errorId, blocked, counterId)}
-        placeholder="Vide : Claude Code reçoit le texte assemblé des Serveurs."
+        placeholder={t.profiles.instructionsPlaceholder}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
       <p id={counterId} className="text-sm text-(color:--muted-foreground)">
-        {text.length} / {INSTRUCTIONS_LIMIT} caractères
+        {t.profiles.characters(text.length, INSTRUCTIONS_LIMIT)}
       </p>
       <FieldError id={errorId}>
-        {blocked
-          ? `Raccourcissez les instructions : ${INSTRUCTIONS_LIMIT} caractères au plus.`
-          : undefined}
+        {blocked ? t.profiles.overLimit(INSTRUCTIONS_LIMIT) : undefined}
       </FieldError>
       {text === '' && (
         <div className="flex flex-col gap-1 text-sm">
           <span className="text-(color:--muted-foreground)">
-            Texte assemblé, reçu tant que le champ est vide :
+            {t.profiles.assembledLead}
           </span>
           {assembled === undefined ? (
             <p className="text-(color:--muted-foreground)">
-              Aucun Serveur du Profil ne donne d'instructions.
+              {t.profiles.nothingAssembled}
             </p>
           ) : (
             <pre className="max-h-64 overflow-auto rounded-(--radius) border bg-(color:--background) p-3 mono-inline leading-normal break-words whitespace-pre-wrap">
@@ -131,7 +130,7 @@ function InstructionsEditor({
             size="sm"
             onClick={() => onChange(undefined)}
           >
-            Revenir au texte assemblé
+            {t.profiles.useAssembled}
           </Button>
         </div>
       )}
@@ -162,6 +161,7 @@ function ProfileBody({
   /** Asks for the deletion: the page confirms it. */
   onDelete: () => void;
 }) {
+  const t = useTexts();
   const instructionsId = useId();
   const { servers: members, hide, only, instructions } = value;
   // A member the Config no longer holds stays listed, so it can be unchecked.
@@ -183,7 +183,7 @@ function ProfileBody({
           className="ml-auto"
           onClick={onDelete}
         >
-          Supprimer {name}
+          {t.profiles.delete(name)}
         </Button>
       </div>
 
@@ -200,11 +200,11 @@ function ProfileBody({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm text-(color:--muted-foreground)">
-          Serveurs du Profil
+          {t.profiles.members}
         </legend>
         {names.length === 0 && (
           <p className="text-sm text-(color:--muted-foreground)">
-            Aucun serveur dans la Config.
+            {t.profiles.noServer}
           </p>
         )}
         {names.map((server) => {
@@ -227,12 +227,12 @@ function ProfileBody({
               <span className="break-all">{server}</span>
               {note !== undefined && (
                 <span className="text-xs text-(color:--muted-foreground)">
-                  {note}
+                  {t.states.server[note]}
                 </span>
               )}
               {absent && (
                 <span className="text-xs text-(color:--muted-foreground)">
-                  absent de la Config
+                  {t.profiles.absent}
                 </span>
               )}
             </Label>
@@ -242,7 +242,7 @@ function ProfileBody({
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-sm text-(color:--muted-foreground)">
-          Tools du Profil
+          {t.profiles.tools}
         </legend>
         <ToolCountLine count={count} showMissing={false} />
         <ProfileToolsPanel
@@ -286,6 +286,7 @@ function DraftBar({
   onReread: () => void;
   onDismiss: () => void;
 }) {
+  const t = useTexts();
   const stale =
     failure?.error instanceof ApiError && failure.error.status === 412;
   return (
@@ -297,32 +298,29 @@ function DraftBar({
             role="alert"
             className="flex flex-wrap gap-3"
           >
-            <span>
-              Le Profil a changé ailleurs depuis que vous l'avez ouvert. Vos
-              changements restent ici ; relire le Profil les abandonne.
-            </span>
+            <span>{t.profiles.changedElsewhere}</span>
             <Button variant="outline" size="sm" onClick={onReread}>
-              Relire le Profil
+              {t.profiles.reread}
             </Button>
           </Alert>
         ) : (
           <DismissibleAlert
-            label="Fermer l'erreur des Profils"
+            label={t.profiles.dismissError}
             onDismiss={onDismiss}
           >
-            {failureText(failure.error)}
+            {failureText(failure.error, t)}
           </DismissibleAlert>
         ))}
       <div className="flex flex-wrap items-center gap-3">
         <p aria-live="polite" className="text-sm font-medium tabular-nums">
-          {changes} {changes > 1 ? 'changements' : 'changement'}
+          {t.profiles.changes(changes)}
         </p>
         <div className="ml-auto flex gap-2">
           <Button variant="ghost" onClick={onCancel}>
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button working={working} onClick={onSave}>
-            Enregistrer
+            {t.profiles.save}
           </Button>
         </div>
       </div>
@@ -345,6 +343,7 @@ function DeleteDialog({
   onRunning: (running: boolean) => void;
   onClose: () => void;
 }) {
+  const t = useTexts();
   const [, navigate] = useLocation();
   const write = useProfileAction(client);
   const remove = async () => {
@@ -359,19 +358,12 @@ function DeleteDialog({
   return (
     <ConfirmDialog
       resourceKey={profilesResource}
-      title={
-        <>
-          Supprimer le Profil <span className="mono-inline">{name}</span> ?
-        </>
-      }
-      description={
-        <p>
-          Les Serveurs qu’il liste restent dans la Config. Le Profil et ses
-          instructions seront perdus.
-        </p>
-      }
-      confirmLabel="Confirmer la suppression"
-      failureText={failureText}
+      title={t.profiles.deleteTitle(
+        <span className="mono-inline">{name}</span>,
+      )}
+      description={<p>{t.profiles.deleteDescription}</p>}
+      confirmLabel={t.profiles.confirmDelete}
+      failureText={(error) => failureText(error, t)}
       task={remove}
       onDone={() => navigate('/')}
       onClose={onClose}
@@ -439,6 +431,7 @@ function ProfileContent({
   deleting: boolean;
   onDelete: (etag: string) => void;
 }) {
+  const t = useTexts();
   const profiles = useQuery(profilesQueryOptions(client));
   const { resource, failure, setFailure, perform } = useProfileWrites(client);
   const load = useInitialLoad(profiles.isPending || stateLoading);
@@ -447,10 +440,7 @@ function ProfileContent({
   const title = <PageTitle title={name} className="font-mono break-all" />;
   const [draft, setDraft] = useState<ProfileDraft>();
   const changes = draftChanges(draft, state?.servers);
-  useLeaveGuard(
-    changes > 0,
-    'Les changements de ce Profil ne sont pas enregistrés : ils seront perdus.',
-  );
+  useLeaveGuard(changes > 0, t.profiles.unsaved);
 
   if (load.busy) {
     return (
@@ -472,7 +462,7 @@ function ProfileContent({
         <BackLink />
         {title}
         <Alert variant="destructive" role="alert">
-          L'état du Gateway ne se lit pas. Nouvel essai dans quelques secondes.
+          {t.profiles.stateUnreadable}
         </Alert>
       </div>
     );
@@ -485,14 +475,14 @@ function ProfileContent({
         {title}
         {profiles.isError && (
           <Alert variant="destructive" role="alert">
-            Les Profils ne se lisent pas. Nouvel essai dans quelques secondes.
+            {t.profiles.unreadable}
           </Alert>
         )}
         {profiles.data !== undefined && (
           <p>
             {name === ALL_PROFILE
-              ? 'Le Profil all désigne tous les Serveurs : il n’a pas de page.'
-              : `Aucun Profil ne s’appelle ${name}.`}
+              ? t.profiles.allHasNoPage
+              : t.profiles.unknown(name)}
           </p>
         )}
       </div>
@@ -535,10 +525,10 @@ function ProfileContent({
       <BackLink />
       {failure !== undefined && changes === 0 && (
         <DismissibleAlert
-          label="Fermer l'erreur des Profils"
+          label={t.profiles.dismissError}
           onDismiss={() => setFailure(undefined)}
         >
-          {failureText(failure.error)}
+          {failureText(failure.error, t)}
         </DismissibleAlert>
       )}
       <ResourceScope resource={resource}>

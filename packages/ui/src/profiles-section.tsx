@@ -19,11 +19,13 @@ import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
-import { nameHelp, SERVER_NAME_RULE } from './name-fault.ts';
+import { useTexts } from './i18n/context.tsx';
+import { nameFault, nameHelp, SERVER_NAME_RULE } from './name-fault.ts';
 import { ProfileProblem } from './profile-page.tsx';
 import { failureText, useProfileWrites } from './profile-writes.ts';
 import {
   defaultProfileOptions,
+  type ProfileNameFault,
   profileNameError,
   profileProblems,
   toolCount,
@@ -47,6 +49,7 @@ function ProfileCard({
   servers: Record<string, StateServer>;
   problems: Problem[];
 }) {
+  const t = useTexts();
   const count = toolCount(members, { hide, only }, servers);
   return (
     <li
@@ -57,14 +60,17 @@ function ProfileCard({
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-mono text-base font-semibold break-all">{name}</h3>
         <Button asChild variant="outline" size="sm" className="ml-auto">
-          <Link href={`/profiles/${name}`} aria-label={`Composer ${name}`}>
-            Composer
+          <Link
+            href={`/profiles/${name}`}
+            aria-label={t.profiles.composeProfile(name)}
+          >
+            {t.profiles.compose}
           </Link>
         </Button>
       </div>
       {members.length === 0 ? (
         <p className="text-sm text-(color:--muted-foreground)">
-          Aucun serveur dans le Profil.
+          {t.profiles.noMember}
         </p>
       ) : (
         <ul className="flex flex-wrap gap-x-3 gap-y-1">
@@ -101,12 +107,13 @@ export function ProfilesSection({
   client: Client;
   state: State;
 }) {
+  const t = useTexts();
   const queryClient = useQueryClient();
   const profiles = useQuery(profilesQueryOptions(client));
   const { resource, failure, setFailure, perform } = useProfileWrites(client);
   const load = useInitialLoad(profiles.isPending);
   const [draft, setDraft] = useState('');
-  const [draftError, setDraftError] = useState<string>();
+  const [draftError, setDraftError] = useState<ProfileNameFault>();
   const nameId = useId();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
@@ -135,6 +142,10 @@ export function ProfilesSection({
   // list, the name it just wrote would read as taken.
   const nameError =
     draftError ?? (draft === '' ? undefined : profileNameError(draft, []));
+  const nameErrorText =
+    nameError === 'invalid'
+      ? nameFault(t, draft, SERVER_NAME_RULE)
+      : nameError && t.profiles.nameFaults[nameError];
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -162,7 +173,7 @@ export function ProfilesSection({
       className="flex flex-col gap-4"
     >
       <h2 id="profiles-title" className="text-xl font-semibold">
-        Profils
+        {t.profiles.title}
       </h2>
 
       <ResourceScope resource={resource}>
@@ -171,11 +182,13 @@ export function ProfilesSection({
             <div className="flex flex-col gap-3 rounded-(--radius-card) border border-(color:--border) p-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex min-w-48 flex-1 flex-col gap-2">
-                  <Label htmlFor="default-profile">Profil par défaut</Label>
+                  <Label htmlFor="default-profile">
+                    {t.profiles.defaultProfile}
+                  </Label>
                   <Select
                     id="default-profile"
                     value={current?.name}
-                    placeholder="Aucun"
+                    placeholder={t.profiles.noDefault}
                     working={resource.working('default-profile')}
                     onValueChange={(name) =>
                       perform('default-profile', {
@@ -196,7 +209,7 @@ export function ProfilesSection({
                 </div>
                 <Label className="flex items-center gap-2">
                   <Switch
-                    aria-label="Profil par défaut actif"
+                    aria-label={t.profiles.defaultEnabledSwitch}
                     disabled={current === undefined}
                     checked={current?.enabled ?? false}
                     working={resource.working('default-enabled')}
@@ -208,13 +221,11 @@ export function ProfilesSection({
                       })
                     }
                   />
-                  Actif
+                  {t.profiles.defaultEnabled}
                 </Label>
               </div>
               <p className="text-sm text-(color:--muted-foreground)">
-                Le Profil que voit une Session branchée sur <code>/mcp</code>{' '}
-                sans en choisir un. Désactivé ou non défini, elle voit les tools
-                de tous les serveurs.
+                {t.profiles.defaultHelp(<code>/mcp</code>)}
               </p>
             </div>
 
@@ -225,12 +236,12 @@ export function ProfilesSection({
               className="flex flex-col gap-2 sm:flex-row sm:items-start"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <Label htmlFor={nameId}>Nouveau Profil</Label>
+                <Label htmlFor={nameId}>{t.profiles.newProfile}</Label>
                 <Input
                   id={nameId}
                   value={draft}
                   autoComplete="off"
-                  {...messageProps(nameId, nameError)}
+                  {...messageProps(nameId, nameErrorText)}
                   onChange={(event) => {
                     setDraft(event.currentTarget.value);
                     setDraftError(undefined);
@@ -238,8 +249,8 @@ export function ProfilesSection({
                 />
                 <FieldMessage
                   fieldId={nameId}
-                  error={nameError}
-                  help={nameHelp(SERVER_NAME_RULE)}
+                  error={nameErrorText}
+                  help={nameHelp(t, SERVER_NAME_RULE)}
                 />
               </div>
               <Button
@@ -247,7 +258,7 @@ export function ProfilesSection({
                 working={resource.working('create')}
                 className="sm:mt-7"
               >
-                Créer le Profil
+                {t.profiles.create}
               </Button>
             </form>
           </>
@@ -255,15 +266,15 @@ export function ProfilesSection({
 
         {failure !== undefined && (
           <DismissibleAlert
-            label="Fermer l'erreur des Profils"
+            label={t.profiles.dismissError}
             onDismiss={() => setFailure(undefined)}
           >
-            {failureText(failure.error)}
+            {failureText(failure.error, t)}
           </DismissibleAlert>
         )}
         {profiles.isError && (
           <Alert variant="destructive" role="alert">
-            Les Profils ne se lisent pas. Nouvel essai dans quelques secondes.
+            {t.profiles.unreadable}
           </Alert>
         )}
         {load.spinner && (
@@ -273,7 +284,7 @@ export function ProfilesSection({
         )}
         {loaded && list.length === 0 && (
           <p className="text-sm text-(color:--muted-foreground)">
-            Aucun Profil dans la Config.
+            {t.profiles.none}
           </p>
         )}
 

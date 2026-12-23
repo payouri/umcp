@@ -8,23 +8,25 @@ import {
   type ServerState,
   type StateServer,
 } from '@umcp/contracts';
-import { nameFault, SERVER_NAME_RULE } from './name-fault.ts';
+import { SERVER_NAME_RULE } from './name-fault.ts';
 
 /** The Profile of every server: it is in the default selector, never in the list. */
 export const ALL_PROFILE = 'all';
 
-/** Why a name cannot be a new Profile, in French; undefined when it can. */
+/**
+ * Why a name cannot be a new Profile; the catalogue says it, and `nameFault`
+ * says what to correct in an `invalid` one.
+ */
+export type ProfileNameFault = 'empty' | 'reserved' | 'invalid' | 'taken';
+
 export function profileNameError(
   name: string,
   existing: readonly string[],
-): string | undefined {
-  if (name === '') return 'Donnez un nom au Profil.';
-  if (name === ALL_PROFILE) {
-    return 'Le nom all est réservé : il désigne tous les Serveurs.';
-  }
-  const fault = nameFault(name, SERVER_NAME_RULE);
-  if (fault !== undefined) return fault;
-  if (existing.includes(name)) return 'Un Profil porte déjà ce nom.';
+): ProfileNameFault | undefined {
+  if (name === '') return 'empty';
+  if (name === ALL_PROFILE) return 'reserved';
+  if (!SERVER_NAME_RULE.pattern.test(name)) return 'invalid';
+  if (existing.includes(name)) return 'taken';
   return undefined;
 }
 
@@ -38,11 +40,13 @@ export function toggleMember(
   return members.includes(name) ? [...members] : [...members, name];
 }
 
-/** The note beside a server's name in the composition editor. */
-export function memberNote(state: ServerState | undefined): string | undefined {
-  if (state === 'disabled') return 'Désactivé';
-  if (state === 'failed') return 'En échec';
-  return undefined;
+/** The states worth a note beside a server's name in the composition editor. */
+export type MemberNote = Extract<ServerState, 'disabled' | 'failed'>;
+
+export function memberNote(
+  state: ServerState | undefined,
+): MemberNote | undefined {
+  return state === 'disabled' || state === 'failed' ? state : undefined;
 }
 
 /** The Problems a Profile carries, the ones its row shows. */
@@ -367,14 +371,6 @@ const TOOL_NATURES: readonly ToolNature[] = [
   'other',
 ];
 
-/** The label of each group, in French. */
-export const TOOL_NATURE_LABEL: Record<ToolNature, string> = {
-  read: 'Lecture',
-  write: 'Écriture',
-  destructive: 'Destructif',
-  other: 'Autre',
-};
-
 /** The verbs that name a tool's nature. A name whose verb is not here is `other`. */
 const VERB_NATURE = new Map<string, ToolNature>([
   ['list', 'read'],
@@ -394,7 +390,7 @@ const VERB_NATURE = new Map<string, ToolNature>([
  * The nature of a tool, from the verb right after its server's prefix, with
  * `_` or `-` as separator: `coolify_list_applications` reads `list`,
  * `mongo-write_create` reads `create`, `heroku_pg_info` reads `pg` and is `other`.
- * A heuristic: the groups say so (« d'après le nom »).
+ * A heuristic: the groups say so.
  */
 export function toolNature(server: string, exposed: string): ToolNature {
   const prefix = `${server}_`;

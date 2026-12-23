@@ -69,7 +69,7 @@ function NewSecretForm({
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
   const missingError = nameMissing ? 'Donnez un nom au Secret.' : undefined;
   const nameError =
-    name === '' ? missingError : nameFault(name, SECRET_NAME_RULE);
+    name === '' ? missingError : nameFault(fr, name, SECRET_NAME_RULE);
   const taken = existing.includes(name);
   // The list is read again before the field clears: without what was true at
   // the start, the name just created would read as taken.
@@ -131,7 +131,7 @@ function NewSecretForm({
                   ? 'Ce Secret existe déjà : enregistrer remplacera sa valeur.'
                   : undefined
               }
-              help={nameHelp(SECRET_NAME_RULE)}
+              help={nameHelp(fr, SECRET_NAME_RULE)}
             />
           </div>
           <div className="flex flex-1 flex-col gap-2">
