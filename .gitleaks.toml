@@ -1,0 +1,12 @@
+# The default rules, minus the made-up test values that look like API keys.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up values in tests"
+regexTarget = "line"
+regexes = [
+  '''sk-e2e-otel-fs-5432109876''',
+  '''hrku-1234567890''',
+  '''hunter2-plain''',
+]

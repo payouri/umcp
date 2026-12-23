@@ -46,6 +46,8 @@ Trois tâches en lecture seule, dans `tools/measure/tokens-tasks.json` :
 - `mongo-recent` : sur `main`, le nombre de documents de `app.notes` créés en 30 jours, et l'`_id` et la date des 5 plus récents.
 - `coolify-deploy` : l'état et l'heure de fin du dernier déploiement de l'application `demo-app:prod`.
 
+Les noms du service, de la connexion, de la base et de l'application ont été remplacés pour la publication, ici et dans `tokens-tasks.json`. Les mesures ont tourné sur les vrais. Pour les reproduire, mettre d'abord les noms de ses propres cibles dans ce fichier.
+
 Chaque tâche tourne 3 fois. Les tableaux donnent la médiane des runs aboutis.
 
 ## Résultats
