@@ -1678,7 +1678,7 @@ Le projet se partage dans le repo `payouri/umcp`, sous licence MIT, sans donnée
 - **Exemples** : la Config d'exemple, les tests et les tâches du benchmark portent des noms inventés. Le Module fs montre comment lire une API HTTP (section 12), sans viser un serveur précis.
 - **Doc** : le README présente le projet et son installation. Les ADR résument les recherches dont ils sont issus, et la spec se lit sans autre source.
 - **Secrets** : `.gitleaks.toml` reprend les règles par défaut de gitleaks et écarte trois valeurs inventées par les tests. Le secret scanning et la push protection de GitHub sont actifs.
-- **`main`** : elle ne reçoit que des PR dont les sept jobs de la CI sont verts, administrateur compris. Le push forcé et la suppression sont refusés.
+- **`main`** : elle ne reçoit que des PR, administrateur compris, et six des sept jobs de la CI doivent être verts. Le septième, `e2e-macos`, tourne sans bloquer : GitHub l'annule quand il n'a pas de machine macOS libre. Le push forcé et la suppression sont refusés.
 
 **Hors du projet** : le repo d'origine reste privé. Ses issues ne sont pas transférées, celles qui servent encore sont réécrites ici.
 
