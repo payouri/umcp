@@ -201,6 +201,8 @@ export {
   type LogLevel,
   LogLevelSchema,
   MEMORY_MAX_PATTERN,
+  type OtelSettings,
+  OtelSettingsSchema,
   type Profile,
   ProfileObjectSchema,
   ProfileSchema,

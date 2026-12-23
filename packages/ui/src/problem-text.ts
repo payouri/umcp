@@ -27,8 +27,6 @@ const FIXED_TEXT: Partial<Record<ProblemCode, string>> = {
     'la commande est lancée telle quelle, avec son wrapper, car ses options ne sont pas reconnues',
   memory_max_ignored: 'memoryMax est ignoré en mode groupe de processus',
   secret_too_short: SECRET_TOO_SHORT_TEXT,
-  payloads_logged:
-    'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads), masqués et coupés à 4 Kio',
 };
 
 /** The codes whose message quotes the Config or the server: a French lead, then the quote. */
@@ -49,6 +47,18 @@ const LEAD: Partial<Record<ProblemCode, string>> = {
 const DETAILED: Partial<
   Record<ProblemCode, ReadonlyArray<[RegExp, (match: string[]) => string]>>
 > = {
+  payloads_logged: [
+    [
+      / and sent to the collector,/,
+      () =>
+        'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads) et envoyés au Collecteur, masqués et coupés à 4 Kio',
+    ],
+    [
+      /./,
+      () =>
+        'les arguments et les résultats de chaque appel de tool sont écrits dans le journal (--log-payloads), masqués et coupés à 4 Kio',
+    ],
+  ],
   docker_memory_replaced: [
     [
       /^(.*) is ignored: memoryMax (.*) is passed/,

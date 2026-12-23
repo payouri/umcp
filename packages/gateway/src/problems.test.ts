@@ -23,6 +23,7 @@ function input(over: Partial<ProblemInput> & { text?: string } = {}) {
     memoryMaxApplied: false,
     shortSecrets: [],
     payloadsLogged: false,
+    logsExported: false,
     ...over,
   } satisfies ProblemInput;
 }

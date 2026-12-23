@@ -6,7 +6,10 @@ import { conflict, errorResponse, invalid, unauthorized } from './servers.ts';
 /** A change to the settings: the ones it names, and at least one. */
 export const PatchSettingsSchema = SettingsSchema.strict().refine(
   (body) => Object.keys(body).length > 0,
-  { message: 'name at least one setting: idleTimeout, openapi or logLevel' },
+  {
+    message:
+      'name at least one setting: idleTimeout, openapi, logLevel or otel',
+  },
 );
 
 export const putDefaultProfileRoute = {

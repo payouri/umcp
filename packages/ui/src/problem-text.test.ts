@@ -116,3 +116,18 @@ test('a start that failed twice reads in French, in failure or after a Discovery
     ),
   ).toBe(`le serveur est en échec : ${said}`);
 });
+
+test('the logged payloads say when they also go to the collector', () => {
+  const off =
+    'the arguments and results of every tool call are written to the log (--log-payloads), masked and cut to 4 KiB';
+  const on = off.replace(
+    '(--log-payloads)',
+    '(--log-payloads) and sent to the collector',
+  );
+  expect(problemText(problem('payloads_logged', off))).not.toContain(
+    'Collecteur',
+  );
+  expect(problemText(problem('payloads_logged', on))).toContain(
+    'envoyés au Collecteur',
+  );
+});

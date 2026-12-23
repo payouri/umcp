@@ -1,0 +1,160 @@
+import { afterAll, expect, test } from 'bun:test';
+import { createServer, type RequestListener, type Server } from 'node:http';
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
+import {
+  echoMcpServers,
+  type RunningBinary,
+  SESSION_REVISION,
+  serversWithEvent,
+  startBinary,
+  waitFor,
+} from './harness.ts';
+
+// Needs `bun run build` first (test:e2e does it), or UMCP_BIN. Under
+// `--compile` a module that the SDK loads by its name is not found: only the
+// binary tells whether the export works.
+
+const WITNESS = 'sk-e2e-otel-witness-0123456789';
+
+const running: RunningBinary[] = [];
+const servers: Server[] = [];
+afterAll(async () => {
+  await Promise.all(running.map((binary) => binary.stop()));
+  for (const server of servers) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+async function listen(handler: RequestListener): Promise<string> {
+  const server = createServer(handler);
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('port');
+  return `http://127.0.0.1:${address.port}`;
+}
+
+/** `startBinary` does not check the servers of a `configText`. */
+async function start(options: Parameters<typeof startBinary>[0]) {
+  const binary = await startBinary(options);
+  running.push(binary);
+  await waitFor(
+    () =>
+      serversWithEvent(binary.output(), 'discovery.completed').includes('echo')
+        ? true
+        : undefined,
+    'the Discovery of echo',
+  );
+  return binary;
+}
+
+const config = (endpoint: string, mcpServers: Record<string, unknown>) =>
+  JSON.stringify({ mcpServers, settings: { otel: { endpoint } } });
+
+test('the lines of the binary reach a collector, the Secret masked', async () => {
+  let received = '';
+  const endpoint = await listen((request, response) => {
+    request.on('data', (chunk: Buffer) => {
+      if (request.url === '/v1/logs') received += chunk.toString();
+    });
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+  const { command, args } = echoMcpServers.echo;
+  const binary = await start({
+    secrets: { witness: WITNESS },
+    configText: config(endpoint, {
+      // Prints the Secret of its env on stderr, then is the echo server.
+      echo: {
+        command: 'sh',
+        args: [
+          '-c',
+          'echo "witness is $WITNESS" >&2; exec "$0" "$@"',
+          command,
+          ...args,
+        ],
+        env: { WITNESS: '${secret:witness}' },
+      },
+    }),
+  });
+
+  const client = new Client(
+    { name: 'e2e', version: '1.0.0' },
+    SESSION_REVISION,
+  );
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${binary.token}` } },
+    }),
+  );
+  await client.callTool({ name: 'echo_echo', arguments: { text: 'hi' } });
+  await client.close();
+
+  await waitFor(
+    () => (received.includes('"tool.call"') ? true : undefined),
+    'the tool.call line at the collector',
+  );
+  // The last lines leave at the stop.
+  await binary.stop();
+
+  for (const expected of [
+    'gateway.started',
+    'server.stderr',
+    'witness is «secret:witness»',
+    'gateway.stopping',
+    '"service.name"',
+    '"host.name"',
+    '"severityNumber":9',
+    '"severityText":"info"',
+  ]) {
+    expect(received).toContain(expected);
+  }
+  expect(received).not.toContain(WITNESS);
+  expect(binary.output()).not.toContain(WITNESS);
+});
+
+const silent: RequestListener = () => {};
+/** Answers at once, with a body that never ends. */
+const endless: RequestListener = (_request, response) => {
+  response.writeHead(200);
+  const drip = setInterval(() => response.write(' '), 200);
+  response.on('close', () => clearInterval(drip));
+};
+
+test.each([
+  ['never answers', silent],
+  ['never ends its answer', endless],
+])(
+  'a collector that %s delays neither a call nor the stop',
+  async (_name, handler) => {
+    const endpoint = await listen(handler);
+    const binary = await start({
+      configText: config(endpoint, echoMcpServers),
+    });
+    const client = new Client(
+      { name: 'e2e', version: '1.0.0' },
+      SESSION_REVISION,
+    );
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${binary.origin}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${binary.token}` } },
+      }),
+    );
+    const called = performance.now();
+    await client.callTool({ name: 'echo_echo', arguments: { text: 'hi' } });
+    expect(performance.now() - called).toBeLessThan(2000);
+    await client.close();
+    expect(binary.output()).toContain('"event":"tool.call"');
+
+    // 2 s of flush, then what is left of the 3 s of the last send.
+    const stopping = performance.now();
+    await binary.stop();
+    expect(performance.now() - stopping).toBeLessThan(6000);
+  },
+  20_000,
+);

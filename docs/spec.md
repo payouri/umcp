@@ -145,6 +145,7 @@ packages/
     src/gateway.ts        createGateway(deps) : assemble le Gateway
     src/paths.ts          chemins XDG (config, state, data)
     src/log/              logger maison, masquage compris (13)
+    src/otel/             export OTLP derrière le logger : la file, et le SDK chargé par import() (13)
     src/http/             app Hono, middleware Host/Origin et bearer, /health, redirection / → /ui/
     src/api/              implémentation des routes /api/, ETag / If-Match, /api/state, préchauffer, arrêter tout
     src/mcp/              /mcp et /mcp/<profil> : Sessions, Profils, table des Noms exposés,
@@ -310,6 +311,8 @@ Relevées le 2026-11-08 et le 2026-11-09. Toutes avaient plus d'un jour.
 | | `shadcn` (CLI, en dev seulement) | 4.23.0 |
 | Utilitaires | `class-variance-authority` / `clsx` / `tailwind-merge` / `tw-animate-css` | 0.7.1 / 2.1.1 / 3.7.0 / 1.4.0 |
 | Icônes, toasts | `lucide-react` / `sonner` | 1.70.0 / 2.0.8 |
+| Export OTLP | `@opentelemetry/api` / `resources` / `sdk-logs` | 1.10.0 / 3.2.0 / 3.2.0 |
+| | `@opentelemetry/exporter-logs-otlp-http` | 0.303.0 |
 | Types | `tsrs` | 7.1.0 |
 | Lint et format | `oxfmt` | 0.83.0 |
 | | `oxlint` | 1.98.0 |
@@ -431,7 +434,7 @@ Toutes les clés sont facultatives.
 ```jsonc
 {
   "$schema": "./config.schema.json",
-  "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info" },
+  "settings": { "idleTimeout": "10m", "openapi": false, "logLevel": "info", "otel": { "endpoint": "http://127.0.0.1:4318" } },
   "defaultProfile": { "name": "dev", "enabled": false },
   "profiles": { "dev": ["mongo", "mongo-write", "heroku"] },
   "defaultVersions": { "npm": { "mongodb-mcp-server": "3.4.0" }, "pypi": {} },
@@ -442,7 +445,8 @@ Toutes les clés sont facultatives.
 - **`settings`** : réglages globaux rechargés à chaud, que vise `PATCH /api/settings`. En V1 :
   - `idleTimeout` : 10 min par défaut, ou `"never"` (section 9.6) ;
   - `openapi` : `false` par défaut (section 11.2) ;
-  - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13).
+  - `logLevel` : `error`, `warn`, `info` ou `debug`, `info` par défaut (section 13) ;
+  - `otel` (V1.3) : `{ "endpoint": "<URL>" }`, l'adresse de base d'un Collecteur qui parle OTLP/HTTP (`http` ou `https`). Le Gateway poste sur `<endpoint>/v1/logs`. Absent par défaut : rien ne part (section 13). Une valeur invalide est écartée avec son Problème, comme les autres réglages.
 - **`defaultProfile`** : `{ name, enabled }`. L'objet garde le nom quand l'interrupteur est coupé. Clé absente : pas de Profil par défaut. Un `name` inconnu lève un Problème, et `/mcp` expose tout. `all` est accepté.
 - **`profiles`** : `{ <nom>: [<serveur>…] }`, ou `{ <nom>: { servers: [<serveur>…], hide: [<Nom exposé>…], only: { <serveur>: [<Nom exposé>…] }, instructions: "…" } }` quand le Profil masque des tools, n'en garde que certains d'un serveur (section 7.1) ou porte ses propres instructions (section 7.4). Les deux formes sont valides. `hide`, `only` et `instructions` sont facultatifs, et l'API écrit la forme liste tant que le Profil ne masque rien, ne sélectionne rien et n'a pas d'instructions.
 - **`defaultVersions`** : les Versions par défaut, imbriquées par registre (`npm`, `pypi`, `docker`), car un même nom peut exister sur plusieurs. Versions exactes seulement : pour `docker`, la clé est `image:tag` et la valeur le digest (`"mcp/grafana:latest": "sha256:…"`). Le Gateway y écrit à la première résolution de `latest`, et l'UI quand une mise à jour est acceptée (section 8.2).
@@ -1004,7 +1008,7 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
 
 ### 10.5 Masquage
 
-- Avant toute écriture vers l'extérieur, le Gateway remplace chaque valeur du Coffre par `«secret:<nom>»`. Ça vaut pour le stderr des serveurs, les `notifications/message`, les erreurs relayées aux Sessions, le journal, `/health`, l'API et l'UI. Le logger est le seul point de sortie (section 13).
+- Avant toute écriture vers l'extérieur, le Gateway remplace chaque valeur du Coffre par `«secret:<nom>»`. Ça vaut pour le stderr des serveurs, les `notifications/message`, les erreurs relayées aux Sessions, le journal, l'export vers le Collecteur, `/health`, l'API et l'UI. Le logger est le seul point de sortie (section 13) : l'export reçoit ses lignes une fois masquées.
 - **Secret objet** : chaque valeur de l'objet est masquée, ainsi que sa forme JSON complète et sa forme échappée en JSON.
 - **Secret de moins de 8 caractères** : masqué quand même, mais il lève le Problème « Secret trop court pour un masquage fiable ».
 - **Garde-fou en CI** : un test d'intégration enregistre des Secrets témoins et lance un faux serveur qui affiche son env sur stderr et dans une erreur. Il vérifie qu'aucun témoin n'apparaît dans la Config, le Coffre, le dossier d'état, le journal, `/health` ou les réponses de l'API. Seul l'env du process enfant les contient.
@@ -1054,7 +1058,7 @@ Source : [ADR 0003](adr/0003-coffre-chiffre-cle-systemd-creds.md).
 | `memoryMax` ignoré en mode groupe de process (hors entrée docker lue) | avertissement | entrée |
 | `-m` écrit ignoré au profit de `memoryMax` (entrée docker) | avertissement | entrée |
 | Secret trop court pour un masquage fiable | avertissement | Secret |
-| Payloads journalisés (`--log-payloads`) | avertissement | Gateway |
+| Payloads journalisés (`--log-payloads`) ; le texte dit qu'ils vont au Collecteur quand l'export est actif | avertissement | Gateway |
 
 *Précision du spec* : la colonne « Sévérité » suit la répartition du ticket UI (erreurs, avertissements) pour les cas qu'il nomme ; les cas ajoutés ensuite sont classés en avertissement, puisque le service continue.
 
@@ -1265,7 +1269,8 @@ Pour `auth_rejected`, `unreachable`, `upstream_error` et `contract_mismatch`, le
 - **Masquage** : le logger est le seul point de sortie, et masque chaque valeur du Coffre (section 10.5) avant l'écriture.
 - **Logger** : maison, une centaine de lignes, écriture synchrone sur stdout. Les Modules l'emploient aussi.
 - L'historique des appels reste dans le journal : pas d'écran « Activité » dans l'UI.
-- L'export vers un Collecteur arrive avec la V1.3 (section 15.5). Les lignes gardent nos propres noms de champs, et le Collecteur les traduit.
+- **Export OTLP** (V1.3, section 15.5) : avec `settings.otel.endpoint`, chaque ligne écrite sur stdout part aussi au Collecteur, payloads de `--log-payloads` compris. L'export se branche derrière le logger, après le niveau et le masquage. Un enregistrement porte la date de la ligne, son niveau (`SeverityNumber` et `SeverityText`), `event` en corps, et tous les champs sous leurs noms actuels, `event` compris. La ressource porte `service.name=umcp`, `service.version` et `host.name`. Le SDK OpenTelemetry est chargé par un `import()` au premier envoi : export éteint, il ne l'est pas.
+- **File d'export** : 2 048 lignes au plus, en mémoire. Pleine, elle perd les plus anciennes. Le `BatchLogRecordProcessor` du SDK jette au contraire les nouvelles : la file est donc la nôtre, devant l'exportateur. Les lignes partent par lots de 512 au plus, une seconde après la première, un envoi à la fois, borné à 3 s. Un lot dont l'envoi échoue reprend sa place en tête et repart 5 s plus tard, sauf si le Collecteur a répondu par un refus, qui se répéterait. Ni un appel de tool ni l'écriture sur stdout n'attendent le Collecteur. À l'arrêt, le Gateway envoie ce qui reste pendant 2 s au plus (section 14.2). Les lignes écrites avant la lecture de la Config partent avec les autres.
 
 ## 14. Déploiement local (livrable 5)
 
@@ -1359,7 +1364,7 @@ WantedBy=default.target
 - **`Type=exec` et `WatchdogSec=30s`** : systemd relance un Gateway figé. Bun n'a pas de `sd_notify` et ne sait pas écrire sur un socket Unix en datagramme. La méthode `watchdog.notify()` de `Platform` lance donc `systemd-notify WATCHDOG=1`, avec `$NOTIFY_SOCKET` dans son environnement. Ce processus enfant n'est pas le MainPID : l'unit pose `NotifyAccess=all`, qui accepte tout processus de son cgroup, sous-cgroup `gateway` compris. Un essai avec `systemd-run --user -p WatchdogSec=4 -p NotifyAccess=all` a confirmé qu'un envoi régulier garde l'unit en vie et qu'un arrêt des envois la fait tuer par `SIGABRT`, puis relancer par `Restart=on-failure`. La piste suivante, une unit `umcp-watchdog.timer` qui interroge `/health`, n'a pas été nécessaire.
 - **Le Gateway envoie `WATCHDOG=1` toutes les `WatchdogSec/2`**, soit 15 s, depuis un timer de la boucle principale (`Platform.setTimer`), dès le début de `start`. Une boucle bloquée n'arme plus rien et n'envoie plus rien : systemd relance après 30 s. Le Gateway n'envoie qu'avec `$WATCHDOG_USEC` et `$NOTIFY_SOCKET` définis, et `$WATCHDOG_PID` égal à son pid quand il l'est. Hors systemd (dev, CI, groupe de process, launchd, Docker), `watchdog.intervalMs` est indéfini : aucun timer, aucun envoi, aucune erreur. Un envoi qui échoue est un battement manqué, jamais une exception.
 - **Mise à jour** : `umcp install` réécrit l'unit et relance le service s'il tourne (14.4), ce qui apporte le watchdog aux installations existantes.
-- **`TimeoutStopSec=20s`** : 10 s de vidage, ~4 s pour la séquence d'arrêt menée en parallèle, et une marge.
+- **`TimeoutStopSec=20s`** : 10 s de vidage, ~4 s pour la séquence d'arrêt menée en parallèle, puis jusqu'à 5 s pour les derniers envois au Collecteur (section 13), et une marge.
 - **Sandboxing** : `systemd-analyze --user security umcp` passe de 9.2 (UNSAFE) à 6.4 (MEDIUM) sur l'unit seule, mesuré hors ligne avec systemd 262. Le sandboxing s'applique aussi aux enfants, donc aux Serveurs agrégés. Seules les directives qu'un service `--user` applique sans CAP_SYS_ADMIN sont retenues : le manager d'utilisateur monte les espaces de noms dans un espace de noms utilisateur. Chacune est justifiée en commentaire dans l'unit.
 - **Hors de l'unit, volontairement** : `CapabilityBoundingSet=` et `AmbientCapabilities=` (retirer une capability rend `/proc/<pid>/smaps_rollup` illisible, donc la mesure de RAM de la section 9.1), `ProtectControlGroups=` (le Gateway crée un sous-cgroup par serveur), `ProcSubset=pid`, `MemoryDenyWriteExecute=` et `RestrictNamespaces=`.
 - **Dossiers en écriture** : `ProtectSystem=strict` rend le système en lecture seule, mais laisse `/home`, `/root` et `/run/user` à `ProtectHome=`. Sans `ProtectHome=read-only`, tout le home restait en écriture pour les serveurs. En lecture seule, le home se lit encore : les serveurs y trouvent la configuration et les identifiants de leurs CLI. Restent écrits : `~/.config/universal-mcp` (Config), `~/.local/share/universal-mcp` (Coffre, runtimes et paquets gérés, Python géré, caches npm et uv des installations, section 8.4), `~/.local/state/universal-mcp` (Snapshots), `~/.cache/heroku`, `~/.config/heroku`, `~/.heroku_repl_history` et `~/.heroku_repl_state` (deux fichiers que le REPL de heroku-mcp-server écrit sur place, à la racine du home : sans eux, chaque appel d'un tool `heroku_*` reste sans réponse), `~/.docker/contexts` et `~/.mongodb/mongodb-mcp` (journaux et exports de mongodb-mcp-server). `StateDirectory=` ne suffit pas pour l'état : avant systemd 254, un manager d'utilisateur le place sous `$XDG_CONFIG_HOME`, d'où sa ligne `ReadWritePaths=`. `umcp install` crée chacun de ces dossiers, et les deux fichiers vides s'ils manquent, avant de démarrer l'unit : systemd ignore une ligne `-` dont le chemin manque, et son parent en lecture seule empêche ensuite de le créer. Un dossier supprimé après coup revient au prochain `umcp install`. Les chemins par défaut sont écrits en dur : une Config qui déplace les `XDG_*` demande d'ajuster l'unit. Un serveur qui écrit ailleurs dans le home échoue en lecture seule : on ajoute un `ReadWritePaths=`.

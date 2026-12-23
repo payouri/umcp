@@ -121,11 +121,14 @@ describe('the schema documents itself', () => {
     expect(missing).toEqual([]);
   });
 
-  test('every optional option declares its default, memoryMax apart', () => {
+  test('every optional option declares its default, memoryMax and otel apart', () => {
     const missing = all
       .filter((field) => field.optional && field.node.default === undefined)
       .map((field) => field.path)
-      .filter((path) => path !== 'mcpServers.*.memoryMax');
+      // Absent means none: no memory limit, nothing exported.
+      .filter(
+        (path) => path !== 'mcpServers.*.memoryMax' && path !== 'settings.otel',
+      );
     expect(missing).toEqual([]);
   });
 });

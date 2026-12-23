@@ -11,6 +11,8 @@ import {
   IGNORED_ENTRY_KEYS,
   isExactVersion,
   type LogLevel,
+  type OtelSettings,
+  OtelSettingsSchema,
   type Problem,
   ProfileObjectSchema,
   REGISTRIES,
@@ -73,11 +75,18 @@ export type EntryOutcome =
     }
   | { name: string; state: 'invalid'; reason: string; secrets: string[] };
 
+export type ParsedSettings = Required<Omit<Settings, 'otel'>> & {
+  otel?: OtelSettings;
+};
+
 export interface ParsedConfig {
   /** `logLevel` only when the file sets it: the log level of the flags stays otherwise. */
   logLevel?: LogLevel;
-  /** Every setting, the default standing in for a missing or invalid one. */
-  settings: Required<Settings>;
+  /**
+   * Every setting, the default standing in for a missing or invalid one.
+   * `otel` has none: absent, nothing is exported.
+   */
+  settings: ParsedSettings;
   defaultProfile?: { name: string; enabled: boolean };
   /** Each valid Profile, whichever form the file wrote it in. */
   profiles: Record<string, ProfileValue>;
@@ -236,7 +245,7 @@ export function parseConfig(text: string): ParseResult {
     '',
   );
 
-  const settings: Required<Settings> = { ...EMPTY_PARSED.settings };
+  const settings: ParsedSettings = { ...EMPTY_PARSED.settings };
   let logLevel: LogLevel | undefined;
   if (raw.settings !== undefined) {
     if (!isObject(raw.settings)) {
@@ -267,6 +276,14 @@ export function parseConfig(text: string): ParseResult {
           continue;
         }
         Object.assign(settings, { [key]: parsed.data });
+        if (key === 'otel' && isObject(value)) {
+          unknown(
+            value,
+            Object.keys(OtelSettingsSchema.shape),
+            config,
+            'settings.otel.',
+          );
+        }
         if (key === 'logLevel') logLevel = settings.logLevel;
       }
     }

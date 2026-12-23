@@ -111,6 +111,16 @@ export type ServerEntry = z.infer<typeof ServerEntrySchema>;
 export const LogLevelSchema = z.enum(['error', 'warn', 'info', 'debug']);
 export type LogLevel = z.infer<typeof LogLevelSchema>;
 
+export const OtelSettingsSchema = z.object({
+  endpoint: z
+    .url({ protocol: /^https?$/, message: 'must be an http or https URL' })
+    .meta({
+      description:
+        'Base URL of an OTLP/HTTP collector, such as "http://127.0.0.1:4318". The Gateway posts to `<endpoint>/v1/logs`.',
+    }),
+});
+export type OtelSettings = z.infer<typeof OtelSettingsSchema>;
+
 export const SettingsSchema = z.object({
   openapi: z.boolean().optional().meta({
     description: 'Whether the Gateway serves its OpenAPI document.',
@@ -124,6 +134,10 @@ export const SettingsSchema = z.object({
     description:
       'The idleTimeout of every entry that does not set its own. "never" keeps servers running.',
     default: DEFAULT_IDLE_TIMEOUT,
+  }),
+  otel: OtelSettingsSchema.optional().meta({
+    description:
+      'Sends every log line to an OpenTelemetry collector. Absent: nothing is sent.',
   }),
 });
 export type Settings = z.infer<typeof SettingsSchema>;

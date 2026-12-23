@@ -19,6 +19,10 @@
     "hono": "catalog:",
     "jsonc-parser": "catalog:",
     "zod": "catalog:",
-    "@hono/zod-openapi": "catalog:"
+    "@hono/zod-openapi": "catalog:",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/exporter-logs-otlp-http": "catalog:",
+    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/sdk-logs": "catalog:"
   }
 }

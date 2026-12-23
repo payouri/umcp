@@ -2,6 +2,13 @@ import type { LogLevel } from '@umcp/contracts';
 
 export type LogFields = Record<string, unknown>;
 
+/** One line as written, masked: what `write` renders and `tap` receives. */
+export type LogLine = LogFields & {
+  ts: string;
+  level: LogLevel;
+  event: string;
+};
+
 export interface Logger {
   error(event: string, fields?: LogFields): void;
   warn(event: string, fields?: LogFields): void;
@@ -20,6 +27,8 @@ export interface LoggerOptions {
   format?: LogFormat;
   now?: () => Date;
   mask?: <T>(value: T) => T;
+  /** Receives every line that is written, after the level and the mask. */
+  tap?: (line: LogLine) => void;
 }
 
 /** The severity prefix journald reads and strips. */
@@ -54,6 +63,7 @@ export function createLogger(options: LoggerOptions): Logger {
       event: mask(event),
       ...fields,
     };
+    options.tap?.(record);
     if (format === 'pretty') {
       const rest = Object.entries(fields)
         .map(([key, value]) => `${key}=${JSON.stringify(value)}`)

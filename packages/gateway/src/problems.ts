@@ -37,6 +37,8 @@ export interface ProblemInput {
   memoryMaxApplied: boolean;
   shortSecrets: readonly string[];
   payloadsLogged: boolean;
+  /** Whether the log lines also go to a collector (`settings.otel`). */
+  logsExported: boolean;
   /** Why the `memory.max` of the Gateway's leaf could not be written. */
   memoryLimitError?: string;
 }
@@ -162,8 +164,7 @@ export function collectProblems(input: ProblemInput): Problem[] {
       code: 'payloads_logged',
       severity: 'warning',
       carrier: { kind: 'gateway' },
-      message:
-        'the arguments and results of every tool call are written to the log (--log-payloads), masked and cut to 4 KiB',
+      message: `the arguments and results of every tool call are written to the log (--log-payloads)${input.logsExported ? ' and sent to the collector' : ''}, masked and cut to 4 KiB`,
     });
   }
 
