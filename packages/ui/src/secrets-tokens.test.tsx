@@ -306,7 +306,7 @@ test('a Jeton name the pattern rejects says why, starting with the first charact
     target: { value: '-ci' },
   });
   expect((await screen.findByRole('alert')).textContent).toContain(
-    'en commençant par une lettre ou un chiffre',
+    'Commencez par une lettre ou un chiffre.',
   );
   expect(screen.getByRole('button', { name: 'Créer un Jeton' })).toHaveProperty(
     'disabled',
@@ -589,9 +589,12 @@ test('a value of 1 to 7 characters is warned about in both forms, and still save
   fireEvent.change(value, { target: { value: '1234567' } });
   expect(warning()).not.toBeNull();
   expect(value.getAttribute('aria-describedby')).toBe(warning()?.id ?? '');
+  const line = warning();
   expect(value.getAttribute('aria-invalid')).toBeNull();
   fireEvent.change(value, { target: { value: '12345678' } });
   expect(warning()).toBeNull();
+  // The same line under the field, before and after: nothing on the page moves.
+  expect(line?.textContent).toContain('8 caractères au moins');
   fireEvent.change(value, { target: { value: '' } });
   expect(warning()).toBeNull();
 
@@ -616,7 +619,7 @@ test('a value of 1 to 7 characters is warned about in both forms, and still save
     screen
       .getByLabelText('Nouvelle valeur de old/KEY')
       .getAttribute('aria-describedby'),
-  ).toBe('value-old/KEY-short');
+  ).toBe('value-old/KEY-help');
 });
 
 test('the card of a Secret with a too short Problem warns, and no other card does', async () => {

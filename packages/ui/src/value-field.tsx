@@ -2,6 +2,7 @@ import { MIN_RELIABLE_SECRET_LENGTH } from '@umcp/contracts';
 import { Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from './components/ui/button.tsx';
+import { FieldHelp } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
 
 /**
@@ -21,7 +22,7 @@ export function ValueField({
   onChange: (value: string) => void;
 }) {
   const [shown, setShown] = useState(false);
-  const warningId = `${id}-short`;
+  const helpId = `${id}-help`;
   const short = value.length > 0 && value.length < MIN_RELIABLE_SECRET_LENGTH;
   return (
     <div className="flex flex-col gap-2">
@@ -33,7 +34,7 @@ export function ValueField({
           autoComplete="off"
           spellCheck={false}
           aria-label={label}
-          aria-describedby={short ? warningId : undefined}
+          aria-describedby={helpId}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -50,12 +51,11 @@ export function ValueField({
           {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
         </Button>
       </div>
-      {short && (
-        <p id={warningId} className="text-sm text-(color:--warning-foreground)">
-          Valeur courte (moins de {MIN_RELIABLE_SECRET_LENGTH} caractères) :
-          elle est masquée dans les journaux, mais le masquage n’est pas fiable.
-        </p>
-      )}
+      <FieldHelp id={helpId} warning={short}>
+        {short
+          ? "Valeur courte : son masquage dans les journaux n'est pas fiable."
+          : `${MIN_RELIABLE_SECRET_LENGTH} caractères au moins pour un masquage fiable dans les journaux.`}
+      </FieldHelp>
     </div>
   );
 }

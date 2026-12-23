@@ -17,6 +17,7 @@ import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { FieldError } from './components/ui/field-error.tsx';
+import { FieldHelp } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
@@ -25,6 +26,7 @@ import { CopyButton } from './copy-button.tsx';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
+import { nameFault } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { tokenCreateResource, tokenResource } from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
@@ -108,6 +110,12 @@ function CreatedToken({
   );
 }
 
+const TOKEN_NAME_RULE = {
+  pattern: SERVER_NAME_PATTERN,
+  characters: 'minuscules sans accent, chiffres, tirets',
+  maxLength: 32,
+};
+
 function NewTokenForm({
   client,
   created,
@@ -125,15 +133,12 @@ function NewTokenForm({
   const [failure, setFailure] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
-  const validName = SERVER_NAME_PATTERN.test(name);
-  const nameError =
-    name === '' || validName
-      ? refusal
-      : 'Minuscules, chiffres et tirets, en commençant par une lettre ou un chiffre, 32 caractères au plus.';
+  const fault = name === '' ? undefined : nameFault(name, TOKEN_NAME_RULE);
+  const nameError = fault ?? refusal;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validName) {
+    if (name === '' || fault !== undefined) {
       if (name === '') setRefusal('Donnez un nom au Jeton.');
       focusError();
       return;
@@ -172,7 +177,11 @@ function NewTokenForm({
             <Input
               id="new-token-name"
               className="mono-inline"
-              {...errorProps('new-token-name-error', nameError !== undefined)}
+              {...errorProps(
+                'new-token-name-error',
+                nameError !== undefined,
+                'new-token-name-help',
+              )}
               autoComplete="off"
               spellCheck={false}
               placeholder="agent-ci"
@@ -183,6 +192,12 @@ function NewTokenForm({
               }}
             />
             <FieldError id="new-token-name-error">{nameError}</FieldError>
+            {nameError === undefined && (
+              <FieldHelp id="new-token-name-help">
+                Minuscules, chiffres et tirets, {TOKEN_NAME_RULE.maxLength}{' '}
+                caractères au plus.
+              </FieldHelp>
+            )}
           </div>
           <Button type="submit" working className="md:mt-7">
             Créer un Jeton

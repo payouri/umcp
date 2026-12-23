@@ -84,8 +84,56 @@ test('Nouveau Secret: a missing or invalid name leads to the field', async () =>
   type(field, '-x');
   screen.getByLabelText('Valeur').focus();
   press('Enregistrer');
-  await expectFieldError(field, /en commençant par une lettre/);
+  await expectFieldError(field, 'Commencez par une lettre ou un chiffre.');
   expect(writes()).toEqual([]);
+});
+
+const describedBy = (field: HTMLElement) =>
+  document.getElementById(field.getAttribute('aria-describedby') ?? '');
+
+test('Nouveau Secret: the line under the name holds the help, then the error, then the warning', async () => {
+  gateway = await openApp('/secrets', servers);
+  const field = await screen.findByLabelText('Nom du Secret');
+  type(field, 'echo/KEY');
+  type(screen.getByLabelText('Valeur'), 'first-value');
+  press('Enregistrer');
+  await screen.findByRole('heading', { name: 'echo/KEY' });
+  const messages = () => field.parentElement?.querySelectorAll('p').length ?? 0;
+  const line = () => describedBy(field)?.textContent;
+
+  expect(line()).toStartWith('Lettres, chiffres et _ . / -');
+  expect(messages()).toBe(1);
+
+  type(field, 'clé');
+  expect(line()).toContain('est refusé');
+  expect(messages()).toBe(1);
+
+  type(field, 'echo/KEY');
+  expect(line()).toBe(
+    'Ce Secret existe déjà : enregistrer remplacera sa valeur.',
+  );
+  expect(field.getAttribute('aria-invalid')).toBeNull();
+  expect(messages()).toBe(1);
+
+  type(field, 'echo/KEY2');
+  expect(line()).toStartWith('Lettres, chiffres et _ . / -');
+});
+
+test('Nouveau Secret: a refused write shows its alert below the row, not among the fields', async () => {
+  gateway = await openApp('/secrets', servers, {
+    answer: (request) =>
+      request.method === 'PUT'
+        ? new Response('{}', { status: 500 })
+        : undefined,
+  });
+  const field = await screen.findByLabelText('Nom du Secret');
+  type(field, 'fresh/KEY');
+  press('Enregistrer');
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain("Impossible d'écrire fresh/KEY.");
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  expect(save.parentElement?.contains(field)).toBe(true);
+  expect(save.parentElement?.contains(alert)).toBe(false);
 });
 
 test('Nouveau Jeton: a missing, then a taken name lead to the field', async () => {

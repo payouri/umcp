@@ -22,6 +22,7 @@ import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { FieldError } from './components/ui/field-error.tsx';
+import { FieldHelp } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
@@ -29,6 +30,7 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
+import { nameFault } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { SECRET_TOO_SHORT_TEXT } from './problem-text.ts';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
@@ -49,11 +51,20 @@ const SECRET_STATE_VARIANTS = {
   orphan: 'idle',
 } as const satisfies Record<SecretState, string>;
 
+const SECRET_NAME_RULE = {
+  pattern: SECRET_NAME_PATTERN,
+  characters: 'lettres sans accent, chiffres, _ . / -',
+  maxLength: 128,
+};
+
 function NewSecretForm({
   client,
+  existing,
   onSaved,
 }: {
   client: Client;
+  /** The names in the Vault: writing one of them replaces its value. */
+  existing: readonly string[];
   onSaved: (name: string | undefined) => void;
 }) {
   const write = useWriteSecret(client);
@@ -64,19 +75,16 @@ function NewSecretForm({
   // An empty field is not an error until it is sent.
   const [nameMissing, setNameMissing] = useState(false);
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
-  const validName = SECRET_NAME_PATTERN.test(name);
+  const missingError = nameMissing ? 'Donnez un nom au Secret.' : undefined;
   const nameError =
-    name === ''
-      ? nameMissing
-        ? 'Donnez un nom au Secret.'
-        : undefined
-      : validName
-        ? undefined
-        : 'Lettres, chiffres et _ . / -, en commençant par une lettre ou un chiffre, 128 caractères au plus.';
+    name === '' ? missingError : nameFault(name, SECRET_NAME_RULE);
+  // The list is read again before the field clears: without this, the name just
+  // created would read as taken.
+  const replaces = existing.includes(name) && !resource.working('create');
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validName) {
+    if (name === '' || nameError !== undefined) {
       setNameMissing(name === '');
       focusError();
       return;
@@ -102,50 +110,61 @@ function NewSecretForm({
         ref={container}
         onSubmit={submit}
         aria-label="Nouveau Secret"
-        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-start"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4"
       >
-        <div className="flex flex-1 flex-col gap-2">
-          <Label htmlFor="new-secret-name">Nom du Secret</Label>
-          <Input
-            id="new-secret-name"
-            className="mono-inline"
-            {...errorProps('new-secret-name-error', nameError !== undefined)}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="heroku/HEROKU_API_KEY"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              setNameMissing(false);
-            }}
-          />
-          <FieldError id="new-secret-name-error">{nameError}</FieldError>
-        </div>
-        <div className="flex flex-1 flex-col gap-2">
-          <Label htmlFor="new-secret-value">Valeur</Label>
-          <ValueField
-            id="new-secret-value"
-            label="Valeur"
-            value={value}
-            onChange={setValue}
-          />
-        </div>
-        <Button
-          type="submit"
-          working={resource.working('create')}
-          className="md:mt-7"
-        >
-          Enregistrer
-        </Button>
-        {failed !== undefined && (
-          <div className="md:basis-full">
-            <DismissibleAlert
-              label={`Fermer l'erreur d'écriture de ${failed}`}
-              onDismiss={() => setFailed(undefined)}
-            >
-              Impossible d'écrire {failed}.
-            </DismissibleAlert>
+        <div className="flex flex-col gap-3 md:flex-row md:items-start">
+          <div className="flex flex-1 flex-col gap-2">
+            <Label htmlFor="new-secret-name">Nom du Secret</Label>
+            <Input
+              id="new-secret-name"
+              className="mono-inline"
+              {...errorProps(
+                'new-secret-name-error',
+                nameError !== undefined,
+                'new-secret-name-help',
+              )}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="heroku/HEROKU_API_KEY"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameMissing(false);
+              }}
+            />
+            <FieldError id="new-secret-name-error">{nameError}</FieldError>
+            {nameError === undefined && (
+              <FieldHelp id="new-secret-name-help" warning={replaces} live>
+                {replaces
+                  ? 'Ce Secret existe déjà : enregistrer remplacera sa valeur.'
+                  : `Lettres, chiffres et _ . / -, ${SECRET_NAME_RULE.maxLength} caractères au plus.`}
+              </FieldHelp>
+            )}
           </div>
+          <div className="flex flex-1 flex-col gap-2">
+            <Label htmlFor="new-secret-value">Valeur</Label>
+            <ValueField
+              id="new-secret-value"
+              label="Valeur"
+              value={value}
+              onChange={setValue}
+            />
+          </div>
+          <Button
+            type="submit"
+            working={resource.working('create')}
+            className="md:mt-7"
+          >
+            Enregistrer
+          </Button>
+        </div>
+        {failed !== undefined && (
+          <DismissibleAlert
+            label={`Fermer l'erreur d'écriture de ${failed}`}
+            onDismiss={() => setFailed(undefined)}
+          >
+            Impossible d'écrire {failed}.
+          </DismissibleAlert>
         )}
       </form>
     </ResourceScope>
@@ -399,6 +418,7 @@ export function SecretsPage({
         </p>
         <NewSecretForm
           client={client}
+          existing={secrets.data?.map(({ name }) => name) ?? []}
           onSaved={(name) => {
             setSaved(name);
             setCreated(name);
