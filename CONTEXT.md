@@ -107,3 +107,7 @@ _Avoid_: client, utilisateur
 **Jeton**:
 Un bearer token nommé, que le Gateway émet pour un Agent. Il authentifie les Sessions de cet Agent et identifie l'auteur de chaque requête, sans donner aucun droit supplémentaire.
 _Avoid_: token, clé API
+
+**Collecteur**:
+Le programme, extérieur au Gateway, qui reçoit ses logs et ses traces en OTLP, les transforme et les transmet à un backend comme Grafana. Le Gateway ne le lance pas et tourne sans lui.
+_Avoid_: agent (un Agent est une famille de clients MCP), exportateur (c'est la partie du Gateway qui envoie)

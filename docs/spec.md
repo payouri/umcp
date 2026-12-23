@@ -217,6 +217,7 @@ Le code est en anglais : dossiers, types, champs d'API. Le glossaire reste en fr
 | Version par défaut | `defaultVersion` |
 | Coffre | `vault` |
 | Jeton | `token` |
+| Collecteur | `collector` |
 
 ### 3.5 Règles de structure
 
@@ -1247,16 +1248,16 @@ Pour `auth_rejected`, `unreachable`, `upstream_error` et `contract_mismatch`, le
 - **Règle pour classer tout nouvel événement** :
   - `error` : quelque chose est cassé et attend une action humaine, ou le Gateway ne rend plus un service (crash, serveur En échec, Config illisible, installation ratée, erreur interne) ;
   - `warn` : le service continue mais il est dégradé, ou une requête a échoué ou a été refusée pour une cause qui ne tient pas à l'appelant (Problème apparu, Erreur d'exécution, entrée écartée, Jeton refusé, `Host`/`Origin` interdit, lignes de stderr abandonnées, `tool.call` en `protocol_error` ou `gateway_error`) ;
-  - `info` : un changement d'état du Gateway ou d'un serveur, ou une action qui modifie quelque chose (démarrage et arrêt avec la raison, Découverte, rechargement, Problème résolu, écriture de l'UI, Secret ou Jeton créé, modifié ou révoqué avec son nom seulement, sauvegarde, version proposée), et chaque `tool.call` en `ok`, `tool_error` ou `confirmation_refused`. En usage normal, quelques lignes par minute hors appels ;
+  - `info` : un changement d'état du Gateway ou d'un serveur, ou une action qui modifie quelque chose (démarrage et arrêt avec la raison, Découverte, rechargement, Problème résolu, écriture de l'UI, Secret ou Jeton créé, modifié ou révoqué avec son nom seulement, sauvegarde, version proposée), et chaque `tool.call` en `ok`, `tool_error`, `input_required`, `confirmation_refused` ou `cancelled`. En usage normal, quelques lignes par minute hors appels ;
   - `debug` : le trafic qui se répète (polling `/api/state`, `ping`, `tools/list`, `subscriptions/listen`, requêtes HTTP de l'UI et de l'API, `tool.call.start`), et ce qui ne sert qu'à déboguer.
   - Ni l'ouverture ni la fermeture d'une Session ne sont journalisées.
-- **Appel de tool** : une ligne `tool.call` à la fin de l'appel, avec `ts`, `level`, `event`, `requestId`, `token`, `session` (s'il existe), `profile`, `tool` (Nom exposé), `server`, `durationMs`, `outcome` (`ok`, `tool_error`, `input_required`, `confirmation_refused`, `protocol_error`, `gateway_error`), `errorCode` (`timeout`, `server_failed`, `config_missing`, `crashed`, `unknown_tool`, `confirmation_required`, ou un code commun d'un Module), `argsBytes` et `resultBytes`.
+- **Appel de tool** : une ligne `tool.call` à la fin de l'appel, avec `ts`, `level`, `event`, `requestId`, `token`, `session` (s'il existe), `profile`, `tool` (Nom exposé), `server`, `durationMs`, `outcome` (`ok`, `tool_error`, `input_required`, `confirmation_refused`, `cancelled`, `protocol_error`, `gateway_error`), `errorCode` (`timeout`, `server_failed`, `config_missing`, `crashed`, `unknown_tool`, `confirmation_required`, ou un code commun d'un Module), `argsBytes` et `resultBytes`.
 - **Payloads** : par défaut, seule leur taille. `umcp serve --log-payloads` les journalise en `debug`, masqués et tronqués à 4 Kio ; tant qu'il est actif, le Problème « Payloads journalisés » reste levé. L'unit installée ne passe jamais ce drapeau.
 - **Stderr des Serveurs agrégés** : relié par un pipe et réémis à raison d'une ligne de log par ligne, en `info`, avec `server` et `source: "stderr"`, masqué et tronqué à 4 Kio. Limite : 200 lignes par 10 s et par serveur ; au-delà, un `warn` donne le nombre de lignes abandonnées. Une ligne JSON qui porte un `level` (celles des Modules) est réémise avec ses champs et son niveau, plus `server`. La fin de stderr gardée après un crash est un tampon à part.
 - **Masquage** : le logger est le seul point de sortie, et masque chaque valeur du Coffre (section 10.5) avant l'écriture.
 - **Logger** : maison, une centaine de lignes, écriture synchrone sur stdout. Les Modules l'emploient aussi.
 - L'historique des appels reste dans le journal : pas d'écran « Activité » dans l'UI.
-- Un collecteur OTEL est candidat pour une V1.3 (section 15). D'ici là, nos propres noms de champs.
+- L'export vers un Collecteur arrive avec la V1.3 (section 15.5). Les lignes gardent nos propres noms de champs, et le Collecteur les traduit.
 
 ## 14. Déploiement local (livrable 5)
 
@@ -1541,9 +1542,30 @@ Passée sur des units transitoires `systemd --user` lancées sous les directives
 - La recette a trouvé que `ProtectSystem=strict` laisse `/home`, `/root` et `/run/user` à `ProtectHome=`, que l'unit écartait. Un serveur pouvait donc écrire partout dans le home, `~/.npm` et `~/.docker/config.json` compris, et les `ReadWritePaths=` du home ne restreignaient rien. `ProtectHome=read-only` ferme cette porte, et `test:e2e:sandbox` vérifie qu'une écriture échoue dans le home et sous `/run/user` et passe dans un `ReadWritePaths=`. Le home en lecture seule a ensuite bloqué heroku-mcp-server, dont le REPL écrit `~/.heroku_repl_history` et `~/.heroku_repl_state` : chaque appel d'un tool `heroku_*` attendait le délai de 60 s. L'unit liste désormais ces deux fichiers.
 - Un `delete` sur `mongo-write` demande une confirmation dans Claude Code, et un refus n'exécute rien. Une Session sans `elicitation` reçoit le refus du Gateway (`confirmation_required`). Vérifié avec Claude Code 2.1.348, un Gateway de dev et un Mongo jetable : `drop-collection` affiche la confirmation, un refus ne supprime rien, une acceptation supprime la collection, et une Session sans `elicitation` reçoit `confirmation_required`. Pas rejoué pendant la recette. `delete` est sorti de `MDB_MCP_DISABLED_TOOLS` dans l'entrée `mongo-write` de `examples/config.jsonc`. La Config du poste n'a pas d'entrée `mongo-write`.
 
-### 15.5 V1.3 : collecteur OTEL (candidat)
+### 15.5 V1.3 : export OTEL
 
-Les lignes `tool.call` arrivent à un collecteur OTEL, par une table de correspondance avec nos noms de champs. Le jalon reste à confirmer par le mainteneur (section 17) ; sa recette détaillée s'écrira alors.
+Les logs du Gateway et les appels de tools se lisent dans Grafana, ou dans tout autre backend derrière un Collecteur. L'export est une fonction du Gateway, éteinte par défaut, et marche de la même façon avec le binaire et l'image docker.
+
+**Contenu**
+
+- **Activation** : `settings.otel.endpoint` dans la Config, rechargé à chaud. Sans cette clé, rien ne part. Il n'y a ni drapeau ni variable d'environnement : `umcp install` réécrit l'unit, et un drapeau ajouté à la main y serait perdu.
+- **Transport** : OTLP/HTTP seulement, par le SDK OpenTelemetry, chargé par un `import()` dynamique quand la Config le demande. L'exportateur gRPC ne se charge pas dans un binaire compilé par Bun 1.5.0.
+- **Logs** : l'export se branche derrière le logger maison, qui continue d'écrire sur stdout. Il reçoit les mêmes lignes, déjà masquées : tous les événements, le stderr des Serveurs agrégés, et les payloads quand `--log-payloads` est actif. Il suit `settings.logLevel`.
+- **Traces** : un span par `tools/call`. Il prend pour parent le `traceparent` que la Session met dans `_meta`, s'il existe. Les lignes de log de l'appel portent le `traceId` et le `spanId`. Le Gateway transmet `traceparent` au Serveur agrégé, et les Modules l'ajoutent à leurs requêtes HTTP. Une ligne de stderr n'est rattachée qu'au serveur, sauf s'il écrit lui-même un `trace_id`.
+- **Pas de métriques** : le backend les calcule depuis les logs ou les spans.
+- **Identité** : `service.name=umcp`, `service.version` et `host.name`. Nos champs partent sous leurs propres noms.
+- **Authentification** : `settings.otel.headers`, facultatif. Une valeur peut citer un Secret du Coffre.
+- **Panne** : les lignes attendent dans une file en mémoire de taille fixe, et les plus anciennes sont perdues quand elle est pleine. Le Problème « Collecteur injoignable » dure jusqu'au retour, avec une ligne `warn` à la chute. Les appels de tools et stdout n'attendent jamais le Collecteur.
+
+**Hors du projet** : le Collecteur, le backend, la rétention et les tableaux de bord. Le Gateway ne masque que les valeurs du Coffre. Tout autre nettoyage, et la traduction des champs vers les conventions d'OpenTelemetry, reviennent au Collecteur. Le repo en fournit un exemple de configuration.
+
+**Recette**
+
+- Un appel depuis une vraie Session apparaît en log et en trace, et Grafana passe de l'un à l'autre. Un appel au Module fs donne une trace qui va jusqu'à son API.
+- Un `tool_error`, un `gateway_error` et un `timeout` apparaissent avec leur `outcome` et leur `errorCode`.
+- Aucune valeur du Coffre n'apparaît dans le backend.
+- Collecteur arrêté, le Gateway sert toujours les Sessions, et le Problème apparaît puis disparaît.
+- Le plafond RAM au repos tient, export éteint (section 16.3).
 
 ### 15.6 V1.4 : docker complet
 
@@ -1666,6 +1688,5 @@ Aucune ne bloque la V0 ni la V1.
 1. **coolify 4.3.1 sur npm** : demander à wrediam de la publier, ou publier un fork scopé. L'entrée coolify redeviendrait `npx -y coolify-mcp-server@4.3.1`, sans clone local.
 2. **grafana par le binaire `mcp-grafana`** plutôt que docker : il est publié à chaque release et passerait sous la supervision complète (sous-cgroup, `memoryMax`, RAM dans `/health`). La Config d'exemple garde docker, épinglé par digest avec `"memoryMax": "256M"`.
 3. **Signaler en amont à `heroku/heroku-mcp-server`** le seuil de version faux (« ≥ 10.10 » alors que `repl` manque en 10.17) et le garde-fou qui ignore stderr.
-4. **Confirmer ou abandonner le jalon V1.3** (collecteur OTEL).
 
 Les *Précisions du spec* (sections 5.2, 6.5, 6.8, 6.10, 11.1, 11.2, 14.4 et 15.2) sont à relire au même moment : elles tirent la conséquence de décisions de la carte, sans ticket propre.
