@@ -35,8 +35,10 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
+import { describeIssues } from './fault-text.ts';
 import { useErrorFocus } from './focus.ts';
 import { useLeaveGuard } from './leave-guard.tsx';
+import { problemText } from './problem-text.ts';
 import {
   moveLabel,
   type ServerLabel,
@@ -273,10 +275,15 @@ export function ServerEntry({
   const ofEntry = (state.data?.problems ?? []).filter(
     ({ carrier }) => carrier.kind === 'entry' && carrier.name === name,
   );
+  // The heading of the list already says the entry is invalid.
   const messages = (severity: 'error' | 'warning') =>
     ofEntry
       .filter((p) => p.severity === severity)
-      .map(({ message }) => message);
+      .flatMap((p) =>
+        p.code === 'entry_invalid'
+          ? describeIssues(p.message)
+          : [problemText(p)],
+      );
 
   return (
     <div aria-busy={load.busy} className="flex flex-col">

@@ -521,7 +521,8 @@ export function ProfileToolsPanel({
           )}
           {entries === undefined ? (
             <p className="text-sm text-(color:--muted-foreground)">
-              Pas encore d'Instantané : la Découverte n'a pas abouti.
+              Pas encore d'Instantané, la liste des tools que le Gateway garde :
+              la Découverte, qui lance le serveur pour la lire, n'a pas abouti.
             </p>
           ) : entries.length === 0 ? (
             <p className="text-sm text-(color:--muted-foreground)">

@@ -105,7 +105,7 @@ export function UpdatesPanel({
     <section aria-labelledby="updates-title" className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
         <h2 id="updates-title" className="text-xl font-semibold">
-          Mises à jour des Versions par défaut
+          Mises à jour des paquets
         </h2>
         <ResourceScope resource={checking}>
           <Button
@@ -120,6 +120,11 @@ export function UpdatesPanel({
           </Button>
         </ResourceScope>
       </div>
+      <p className="text-sm text-(color:--muted-foreground)">
+        La Version par défaut d'un paquet est celle que lancent toutes les
+        entrées qui le citent sans version. L'accepter ici la change pour
+        toutes.
+      </p>
       {checkFailed && (
         <DismissibleAlert
           label="Fermer l'erreur de vérification"

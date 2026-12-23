@@ -520,7 +520,7 @@ test('the advanced settings are folded on both pages unless one has a value', as
   await screen.findByLabelText('Commande');
   expect(advanced().open).toBe(false);
   expect(screen.getByLabelText('Commande')).toBeDefined();
-  expect(screen.getByRole('switch', { name: 'Désactivée' })).toBeDefined();
+  expect(screen.getByRole('switch', { name: 'Activée' })).toBeDefined();
 });
 
 test('the advanced settings open when an error lands on one of them', async () => {
@@ -593,3 +593,19 @@ test('the import bar counts the cards, stays with three of them, and goes once a
   await screen.findByText('Importée : c');
   expect(document.querySelector('[data-sticky-bar]')).toBeNull();
 });
+
+test('the switch Activée removes the disabled key and never writes false', async () => {
+  const started = await open('/servers/echo', {
+    echo: { command: 'ping-server', disabled: true },
+  });
+  const toggle = await screen.findByRole('switch', { name: 'Activée' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  await waitFor(async () =>
+    expect(await readFile(configFile(started), 'utf8')).not.toContain(
+      'disabled',
+    ),
+  );
+}, 15_000);

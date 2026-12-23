@@ -30,6 +30,7 @@ import {
   showForm,
   showJson,
 } from './editor-state.ts';
+import { describeFault } from './fault-text.ts';
 import { errorProps, type FieldState } from './field-state.ts';
 
 const OPTION_LABELS = {
@@ -74,7 +75,9 @@ function FaultList({ faults }: { faults: readonly Fault[] }) {
   return (
     <ul>
       {faults.map((fault) => (
-        <li key={`${fault.path}|${fault.message}`}>{fault.message}</li>
+        <li key={`${fault.path}|${fault.message}`}>
+          {describeFault(fault.path, fault.message)}
+        </li>
       ))}
     </ul>
   );
@@ -189,10 +192,17 @@ function EnvTable({
               ? faults.filter(({ path }) => path === 'env')
               : under(faults, `env.${label}`);
           const lineErrorId = `env-${line.id}-error`;
+          const storedId =
+            line.reference === undefined ? undefined : `env-${line.id}-stored`;
           const nameAtFault =
             line.key === undefined && misnamed(line, state.name, state.env);
           const field = (atFault: boolean) =>
             errorProps(lineErrorId, atFault && lineFaults.length > 0);
+          const valueField = errorProps(
+            lineErrorId,
+            !nameAtFault && lineFaults.length > 0,
+            storedId,
+          );
           return (
             <li
               key={line.id}
@@ -219,17 +229,17 @@ function EnvTable({
                 )}
                 <div className="flex items-center gap-2">
                   <Input
-                    {...field(!nameAtFault)}
+                    {...valueField}
                     className="mono-inline"
                     aria-label={`Valeur de ${label}`}
                     type={masked ? 'password' : 'text'}
                     autoComplete="off"
                     placeholder={
-                      line.reference === undefined
-                        ? line.fill
+                      line.reference !== undefined
+                        ? undefined
+                        : line.fill
                           ? 'À remplir'
                           : 'Valeur'
-                        : `Dans le Coffre (${line.reference}). Laisser vide pour la garder.`
                     }
                     value={line.value}
                     onChange={(e) =>
@@ -256,6 +266,18 @@ function EnvTable({
                   )}
                 </div>
               </div>
+              {line.reference !== undefined && (
+                <p
+                  id={storedId}
+                  className="text-xs break-words text-(color:--muted-foreground)"
+                >
+                  Chiffrée dans le Coffre (
+                  <span className="mono-inline break-all">
+                    {line.reference}
+                  </span>
+                  ). Laisser vide pour la garder.
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <Checkbox
                   checked={line.secret}
@@ -434,6 +456,7 @@ export function EntryEditor({
 }) {
   const json = state.mode === 'json';
   const disabledId = useId();
+  const disabledHelpId = useId();
   const args = Array.isArray(state.draft.args)
     ? state.draft.args.filter((a) => typeof a === 'string').join('\n')
     : '';
@@ -524,18 +547,26 @@ export function EntryEditor({
             faults={faults}
             globalIdleTimeout={globalIdleTimeout}
           />
-          <div className="flex items-center gap-3">
-            <Switch
-              id={disabledId}
-              checked={state.draft.disabled === true}
-              aria-label="Désactivée"
-              onCheckedChange={(checked) =>
-                onChange(setDisabled(state, checked))
-              }
-            />
-            <Label htmlFor={disabledId}>
-              Désactivée (par défaut : activée)
-            </Label>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-3">
+              <Switch
+                id={disabledId}
+                checked={state.draft.disabled !== true}
+                aria-label="Activée"
+                aria-describedby={disabledHelpId}
+                onCheckedChange={(checked) =>
+                  onChange(setDisabled(state, !checked))
+                }
+              />
+              <Label htmlFor={disabledId}>Activée</Label>
+            </div>
+            <p
+              id={disabledHelpId}
+              className="text-xs text-(color:--muted-foreground)"
+            >
+              Éteint, le Gateway ne lance pas ce serveur et n'expose aucun de
+              ses tools.
+            </p>
           </div>
         </>
       )}

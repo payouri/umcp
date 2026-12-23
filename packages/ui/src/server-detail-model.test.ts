@@ -82,7 +82,7 @@ test('each state reads as one sentence', () => {
 
 test('a failed Discovery is said in the reason', () => {
   expect(serverReason(server('running'), discovery)).toBe(
-    'Actif. Découverte en échec : aucun tool exposé.',
+    'Actif. La Découverte, qui lance le serveur pour lire ses tools, a échoué : aucun tool exposé.',
   );
 });
 
@@ -258,4 +258,15 @@ test('a start that failed twice says what the probe met, then why initialize fai
 test('the cause of another failed Discovery is shown as written', () => {
   expect(headerCause(server('sleeping'), discovery)).toEqual(['timeout']);
   expect(headerCause(server('sleeping'), undefined)).toBeUndefined();
+});
+
+test('a known installation cause of a failed Discovery reads in French', () => {
+  const problem: Problem = {
+    ...discovery,
+    message:
+      'Discovery failed, no tool exposed: npm install of pkg@1.0.0 failed (1)',
+  };
+  expect(headerCause(server('sleeping'), problem)).toEqual([
+    'L’installation npm de pkg@1.0.0 a échoué (code 1).',
+  ]);
 });

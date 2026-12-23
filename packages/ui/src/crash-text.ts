@@ -31,7 +31,7 @@ export function crashCause(crash: Crash): string {
 }
 
 /**
- * Why a list row is Crashé or En échec, on one line, read from `last_crash`
+ * Why a list row is Arrêt inattendu or En échec, on one line, read from `last_crash`
  * and not from the English `reason` of the Gateway. The other states have none.
  */
 export function crashRowReason(

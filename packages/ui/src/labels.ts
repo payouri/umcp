@@ -12,7 +12,7 @@ export const STATE_LABELS: Record<ServerState, string> = {
   starting: 'Démarrage',
   running: 'Actif',
   stopping: 'Arrêt',
-  crashed: 'Crashé',
+  crashed: 'Arrêt inattendu',
   failed: 'En échec',
   config_missing: 'Config manquante',
   invalid: 'Invalide',

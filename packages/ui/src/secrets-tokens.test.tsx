@@ -542,7 +542,7 @@ test('saving sends the changed settings only, and the delay is checked before it
   expect(await screen.findByText('Aucun réglage n’a changé.')).toBeDefined();
 
   fireEvent.change(input, { target: { value: 'soon' } });
-  const reason = await screen.findByText(/Ni une durée/);
+  const reason = await screen.findByText(/ou never pour ne jamais/);
   expect(input.getAttribute('aria-describedby')).toContain(reason.id);
   fireEvent.click(save);
   await waitFor(() => expect(document.activeElement).toBe(input));

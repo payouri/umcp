@@ -13,7 +13,12 @@ import {
   useInspectBackup,
   useRestoreBackup,
 } from './admin-queries.ts';
-import { exportFilename, saveFile, toBase64 } from './backup-file.ts';
+import {
+  exportFilename,
+  restoreSummary,
+  saveFile,
+  toBase64,
+} from './backup-file.ts';
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
@@ -414,12 +419,7 @@ function RestoreForm({ client }: { client: Client }) {
       </ResourceScope>
       {restored !== undefined && (
         <Alert as="output" variant="success">
-          {restored.written.length} Secret
-          {restored.written.length > 1 ? 's' : ''} écrit
-          {restored.written.length > 1 ? 's' : ''}, {restored.kept.length} gardé
-          {restored.kept.length > 1 ? 's' : ''} tel
-          {restored.kept.length > 1 ? 's' : ''} quel
-          {restored.kept.length > 1 ? 's' : ''}.
+          {restoreSummary(restored.written.length, restored.kept.length)}
         </Alert>
       )}
     </div>

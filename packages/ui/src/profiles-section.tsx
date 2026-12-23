@@ -212,8 +212,9 @@ export function ProfilesSection({
                 </Label>
               </div>
               <p className="text-sm text-(color:--muted-foreground)">
-                Quand il est actif, <code>/mcp</code> sert ce Profil. Sinon,
-                tous les Serveurs.
+                Le Profil que voit une Session branchée sur <code>/mcp</code>{' '}
+                sans en choisir un. Désactivé ou non défini, elle voit les tools
+                de tous les serveurs.
               </p>
             </div>
 

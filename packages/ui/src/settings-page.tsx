@@ -29,6 +29,7 @@ import { Label } from './components/ui/label.tsx';
 import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { CopyButton } from './copy-button.tsx';
+import { describeFault, GATEWAY_MEMORY_FAULT } from './fault-text.ts';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { PageTitle } from './page-title.tsx';
@@ -97,7 +98,11 @@ function SettingsForm({
   const idleParsed = SettingsSchema.shape.idleTimeout.safeParse(
     shownIdle.trim(),
   );
-  const idleInvalid = draft.idleTimeout !== undefined && !idleParsed.success;
+  const idleFault =
+    draft.idleTimeout === undefined
+      ? undefined
+      : idleParsed.error?.issues[0]?.message;
+  const idleInvalid = idleFault !== undefined;
   const memoryParsed = SettingsSchema.shape.gatewayMemoryMax.safeParse(
     shownMemory.trim(),
   );
@@ -255,9 +260,9 @@ function SettingsForm({
             garder les serveurs lancés. Une entrée qui fixe le sien le garde.
           </p>
           <FieldError id="idle-timeout-error">
-            {idleInvalid ? (
-              <>Ni une durée ni «&nbsp;{IDLE_NEVER}&nbsp;».</>
-            ) : undefined}
+            {idleFault === undefined
+              ? undefined
+              : describeFault('idleTimeout', idleFault)}
           </FieldError>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -284,12 +289,7 @@ function SettingsForm({
             le Gateway est arrêté puis relancé.
           </p>
           <FieldError id="gateway-memory-error">
-            {memoryInvalid ? (
-              <>
-                Il faut un nombre suivi de M ou G, {MIN_GATEWAY_MEMORY_MAX} au
-                moins.
-              </>
-            ) : undefined}
+            {memoryInvalid ? GATEWAY_MEMORY_FAULT : undefined}
           </FieldError>
           {memoryProblems.length > 0 && (
             <ul

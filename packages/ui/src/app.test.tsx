@@ -402,7 +402,7 @@ test('a failed Discovery and the last crash, with the end of stderr, are shown',
   fireEvent.click(row('bad').getByRole('link', { name: 'bad' }));
 
   expect(
-    await screen.findByText(/Découverte en échec : aucun tool exposé\./),
+    await screen.findByText(/a échoué : aucun tool exposé\./),
   ).toBeDefined();
   expect(screen.getByText(/échec au démarrage/)).toBeDefined();
   expect(screen.getByRole('log').textContent).toContain('boom: out of memory');

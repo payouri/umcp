@@ -377,7 +377,9 @@ test('a Profile that hides and selects on one server shows its Problem, and a sa
 test('a card flags a server without Snapshot instead of counting it for zero', async () => {
   await open({ profiles: { workspace: ['off'] } });
   const card = await profileRow('workspace');
-  expect(await card.findByText(/Pas encore d'Instantané/)).toBeDefined();
+  expect(
+    await card.findByText(/Sans Instantané, la liste des tools/),
+  ).toBeDefined();
   expect(card.getAllByText('off')).toHaveLength(2);
 });
 

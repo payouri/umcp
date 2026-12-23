@@ -318,7 +318,7 @@ test('Réglages: an invalid delay leads to the field, and nothing is sent', asyn
   await waitFor(() => expect(field.getAttribute('aria-disabled')).toBeNull());
   type(field, 'soon');
   press('Enregistrer');
-  await expectFieldError(field, /Ni une durée/);
+  await expectFieldError(field, /Une durée comme 30s, 5m ou 1h, ou never/);
   expect(writes()).toEqual([]);
 });
 

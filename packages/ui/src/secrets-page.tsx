@@ -376,7 +376,8 @@ function DeleteDialog({
             {entries.length > 0 && (
               <>
                 <p>
-                  Ces entrées passeront en Config manquante (config_missing) :
+                  Ces entrées passeront en Config manquante : leur serveur ne se
+                  lancera plus.
                 </p>
                 <ul className="mt-2 list-disc pl-5">
                   {entries.map((entry) => (
@@ -436,7 +437,8 @@ export function SecretsPage({
       >
         <PageTitle id="secrets-title" title="Secrets" />
         <p className="text-sm text-(color:--muted-foreground)">
-          Une valeur s'écrit et ne se relit jamais, pas même en aperçu.
+          Le Coffre est le stockage chiffré où le Gateway garde les Secrets. Une
+          valeur s'écrit et ne se relit jamais, pas même en aperçu.
         </p>
         <NewSecretForm
           client={client}

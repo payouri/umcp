@@ -220,6 +220,10 @@ function SnapshotSection({
 }) {
   return (
     <Section title="Instantané">
+      <p className="text-sm text-(color:--muted-foreground)">
+        La liste des tools que le Gateway garde pour répondre aux Sessions sans
+        lancer le serveur. La Découverte lance le serveur pour la mettre à jour.
+      </p>
       <p className="text-sm">
         {snapshot.tools.length} {snapshot.tools.length > 1 ? 'tools' : 'tool'},
         dernière Découverte {ago(snapshot.at, now)}

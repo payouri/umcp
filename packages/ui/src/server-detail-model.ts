@@ -1,6 +1,7 @@
 import type { Problem, ServerState, StateServer } from '@umcp/contracts';
 import { CRASH_LIMIT } from './crash-text.ts';
 import type { EditorState } from './editor-state.ts';
+import { describeCause } from './runtime-error-text.ts';
 
 /** A piece of the reason: plain text, or a technical name the header sets in mono. */
 export type ReasonPart = string | { mono: string };
@@ -75,7 +76,10 @@ export function serverReason(
   const reason = REASONS[server.state](server);
   return discoveryFailed === undefined
     ? reason
-    : [...reason, ' Découverte en échec : aucun tool exposé.'];
+    : [
+        ...reason,
+        ' La Découverte, qui lance le serveur pour lire ses tools, a échoué : aucun tool exposé.',
+      ];
 }
 
 /**
@@ -102,7 +106,7 @@ export function headerCause(
   if (discoveryFailed === undefined) return undefined;
   const cause = discoveryCause(discoveryFailed);
   if (cause === undefined) return undefined;
-  return probeFailureIn(cause) ?? [cause];
+  return probeFailureIn(cause) ?? [describeCause(cause)];
 }
 
 export type DetailSection = 'errors' | 'crash' | 'calls' | 'snapshot';

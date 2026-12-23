@@ -1,4 +1,11 @@
 import type { Problem, ProblemCode } from '@umcp/contracts';
+import {
+  describeFault,
+  describeIssues,
+  NAME_FAULT,
+  VERSION_FAULT,
+} from './fault-text.ts';
+import { describeCause } from './runtime-error-text.ts';
 import { probeFailureIn, reasonText } from './server-detail-model.ts';
 
 /** Who carries a Problem, as the operator reads it. */
@@ -106,7 +113,7 @@ const DETAILED: Partial<
       /^Discovery failed, no tool exposed: ([\s\S]*)$/,
       ([, cause = '']) => {
         const twice = probeFailureIn(cause);
-        return `découverte en échec, aucun tool exposé : ${twice === undefined ? cause : reasonText(twice)}`;
+        return `découverte en échec, aucun tool exposé : ${twice === undefined ? describeCause(cause) : reasonText(twice)}`;
       },
     ],
     [/^the server exposes no tool$/, () => 'le serveur n’expose aucun tool'],
@@ -235,6 +242,64 @@ const DETAILED: Partial<
   ],
 };
 
+const issues = (reasons: string) => describeIssues(reasons).join(' ');
+
+/** The messages of the codes above that hold English, turned into French. */
+const QUOTED: Partial<Record<ProblemCode, (message: string) => string>> = {
+  entry_invalid: issues,
+  entry_failed: describeCause,
+  setting_discarded: (message) => {
+    if (message === 'settings must be an object: the defaults apply') {
+      return 'settings doit être un objet : les valeurs par défaut s’appliquent.';
+    }
+    const [, field, reasons] =
+      /^settings\.([^:]+): ([\s\S]*); the default applies$/.exec(message) ?? [];
+    if (field === undefined || reasons === undefined) return message;
+    // `otel` is an object: its reasons each start with their own field.
+    const faults =
+      field === 'otel'
+        ? issues(reasons)
+        : reasons
+            .split('; ')
+            .map((reason) => describeFault(field, reason))
+            .join(' ');
+    return `settings.${field} : ${faults} La valeur par défaut s’applique.`;
+  },
+  profile_discarded: (message) => {
+    if (message === 'profiles must be an object: no Profile applies') {
+      return 'profiles doit être un objet : aucun Profil ne s’applique.';
+    }
+    if (message.startsWith('the Profile name must match ')) return NAME_FAULT;
+    if (message.startsWith('a Profile must be a list')) {
+      return 'Un Profil est une liste de noms d’entrées, ou un objet avec servers, hide et instructions.';
+    }
+    return message;
+  },
+  default_versions_discarded: (message) => {
+    if (message === 'defaultVersions must be an object: no line applies') {
+      return 'defaultVersions doit être un objet : aucune ligne ne s’applique.';
+    }
+    const registry =
+      /^defaultVersions\.(\S+) must be an object; the registry is dropped$/.exec(
+        message,
+      )?.[1];
+    if (registry !== undefined) {
+      return `defaultVersions.${registry} doit être un objet : tout le registre est écarté.`;
+    }
+    const line =
+      /^(defaultVersions\.[\s\S]+) must be an exact version; the line is dropped$/.exec(
+        message,
+      )?.[1];
+    return line === undefined ? message : `${line} : ${VERSION_FAULT}`;
+  },
+  default_profile_discarded: (message) => {
+    const reasons = /^defaultProfile: ([\s\S]*); treated as absent$/.exec(
+      message,
+    )?.[1];
+    return reasons === undefined ? message : issues(reasons);
+  },
+};
+
 /** Every Problem reads in French, with the names and the quote the Gateway gave. */
 export function problemText({ code, message, line, column }: Problem): string {
   const fixed = FIXED_TEXT[code];
@@ -245,12 +310,13 @@ export function problemText({ code, message, line, column }: Problem): string {
   }
   const lead = LEAD[code];
   if (lead === undefined) return message;
-  // The count of crashes around it is in English: only the two attempts stay.
+  // The two attempts say it all: the count of crashes around them is left out.
   const twice = code === 'entry_failed' ? probeFailureIn(message) : undefined;
   if (twice !== undefined) return `${lead} : ${reasonText(twice)}`;
   const place =
     line !== undefined && column !== undefined
       ? ` (ligne ${line}, colonne ${column})`
       : '';
-  return `${lead}${place} : ${message}`;
+  const quoted = QUOTED[code]?.(message) ?? message;
+  return `${lead}${place} : ${quoted}`;
 }

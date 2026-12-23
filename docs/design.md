@@ -506,7 +506,7 @@ La critique de l'UI V1 (`/impeccable critique`, 20/40) a relevé des défauts qu
 
 - le bouton destructif à 2,90:1 en sombre, couvert par `--destructive-foreground` et un vermillon à 6,9:1 ;
 - les bordures de champs et du Switch à 1,4:1, couvertes par `--input` à 3,6:1 au moins ;
-- la couleur de « Crashé » qui change d'un écran à l'autre, couverte par le tableau « Un état, une couleur, partout » ;
+- la couleur d’« Arrêt inattendu » qui change d'un écran à l'autre, couverte par le tableau « Un état, une couleur, partout » ;
 - l'absence de mono pour les valeurs techniques, couverte par Spline Sans Mono ;
 - le suffixe du bandeau à 3,86:1 dû à `opacity-80`, couvert par la règle du texte opaque.
 

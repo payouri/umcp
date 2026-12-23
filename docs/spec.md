@@ -900,7 +900,7 @@ La valeur machine est en anglais ; le terme français sert dans la doc et l'UI. 
 | Démarrage | `starting` | lancé, attend sa première réponse | attend |
 | Actif | `running` | répond | passe |
 | Arrêt | `stopping` | se vide de ses appels en cours | va à la nouvelle instance s'il y en a une, sinon « tool inconnu » |
-| Crashé | `crashed` | mort sans qu'on le demande, backoff en cours | attend la fin du délai, puis relance |
+| Arrêt inattendu | `crashed` | mort sans qu'on le demande, backoff en cours | attend la fin du délai, puis relance |
 | En échec | `failed` | 5 crashs consécutifs | échoue tout de suite |
 | Config manquante | `config_missing` | un Secret référencé est absent ou vide ; jamais lancé | échoue tout de suite |
 | Invalide | `invalid` | entrée rejetée par la validation | aucun tool |
@@ -1128,9 +1128,9 @@ L'UI est en français. Les états s'affichent par leur terme français (section 
 
 - **Serveurs**, l'écran d'accueil.
   - **Liste** : pour chaque Serveur agrégé, l'état, la RAM, le nombre de tools, les appels en cours, le compteur de crashs, la pastille d'un Problème et « dernière erreur il y a … ». Actions par ligne : l'interrupteur activer/désactiver, Relancer, Arrêter.
-  - **Mises à jour des Versions par défaut** : pour chaque paquet dont une version plus récente existe, « mettre à jour 3.2.2 → 3.3.0 ». Accepter modifie toutes les entrées qui suivent cette version. Un bouton lance la vérification à la demande. Une entrée épinglée ne reçoit aucune proposition.
+  - **Mises à jour des paquets** : le panneau définit la Version par défaut (celle que lancent toutes les entrées qui citent le paquet sans version ; l'accepter ici la change pour toutes). Pour chaque paquet dont une version plus récente existe, « mettre à jour 3.2.2 → 3.3.0 ». Accepter modifie toutes les entrées qui suivent cette version. Un bouton lance la vérification à la demande. Une entrée épinglée ne reçoit aucune proposition.
   - **Ajouter** : collage d'un bloc `mcpServers` (11.4).
-  - **Page de détail** : l'entrée dans son éditeur ; l'Instantané (tools et date de la Découverte, ou « Découverte en échec : aucun tool exposé ») ; le dernier crash, avec la fin de stderr masquée ; les Erreurs d'exécution récentes ; les appels en cours, avec pour chacun le Jeton, le tool et la durée écoulée ; Retirer, avec un dialogue de confirmation (qui liste les Profils touchés, et ne se confirme qu'une fois les Profils lus).
+  - **Page de détail** : l'entrée dans son éditeur ; l'Instantané (sa définition, les tools et la date de la Découverte, ou, dans l'en-tête, « La Découverte, qui lance le serveur pour lire ses tools, a échoué : aucun tool exposé », avec la cause) ; le dernier crash, avec la fin de stderr masquée ; les Erreurs d'exécution récentes ; les appels en cours, avec pour chacun le Jeton, le tool et la durée écoulée ; Retirer, avec un dialogue de confirmation (qui liste les Profils touchés, et ne se confirme qu'une fois les Profils lus).
 - **Profils** : la liste, la création (`all` refusé), la suppression, et le Profil par défaut avec son sélecteur et son interrupteur.
   - **Fiche de la liste** : une carte par Profil, avec son nom, ses membres, « N / M tools visibles » (la Sélection et le Masque appliqués ; les serveurs sans Instantané sont nommés et pas comptés), ses Problèmes, et un lien « Composer » vers `/profiles/<nom>`. La carte ne modifie rien.
   - **Page `/profiles/<nom>`** : les Problèmes du Profil ; les membres, une case par Serveur agrégé avec son état (désactivé, En échec) à côté du nom, un membre absent de la Config restant listé pour pouvoir être décoché ; le panneau des tools ; les instructions (section 7.4), avec le retour à celles que le Gateway assemble ; la suppression, avec un dialogue de confirmation. `all` n'a pas de page, la page le dit. Un nom inconnu aussi.
@@ -1142,12 +1142,17 @@ L'UI est en français. Les états s'affichent par leur terme français (section 
 - **Sauvegarde** : export et restauration (section 10.6).
 - **Réglages** : les réglages globaux dans un seul formulaire, le document OpenAPI (case à cocher, avec l'URL du document quand le Gateway le sert), le délai de repos, la mémoire maximale du Gateway et le niveau de journal. Sous le champ de la mémoire s'affichent les Problèmes du plafond (`gateway_memory_max_too_low`, `gateway_memory_max_ignored`, `gateway_memory_limit_failed`) tant qu'ils durent. Un seul bouton Enregistrer, qui n'envoie que les champs changés ; sans changement, rien n'est écrit et un toast le dit ; un délai ou un plafond invalide prend le focus ; un échec nomme le réglage qui n'a pas été enregistré.
 
+**Définitions.** Instantané, Découverte, Profil par défaut et Coffre sont définis par une phrase visible là où ils apparaissent, avec les termes de `CONTEXT.md` : la carte Instantané et l'en-tête d'un serveur dont la Découverte a échoué, le panneau des tools et la carte d'un Profil quand un serveur n'a pas d'Instantané, sous le sélecteur du Profil par défaut, sous le titre de la page Secrets et sous une valeur déjà rangée dans l'éditeur.
+
+**Fautes et causes.** L'UI affiche en français les fautes de validation (formulaire, 422, bandeau des Problèmes) et les causes d'installation et de lancement. Une faute de schéma inconnue se lit « Valeur invalide. ». Une cause inconnue est citée telle quelle. Les messages et les logs du Gateway restent en anglais.
+
 Préchauffer et Arrêter tout n'ont pas de bouton.
 
 ### 11.4 Éditeur d'entrée
 
 - **Ajouter** : on colle un bloc JSON, qui pré-remplit un formulaire. On ajuste, puis on enregistre. Le parsing du collage, la conversion des `${VAR}` et la détection des noms qui ressemblent à un secret vivent dans `contracts`, exécutés côté client ; le serveur revalide.
 - **Le formulaire montre toutes les options**, facultatives comprises, avec leur défaut. Il suit le schéma zod partagé.
+- **L'interrupteur « Activée »** est allumé quand `disabled` est absent. L'éteindre écrit `disabled: true`, l'allumer retire la clé.
 - **`env` s'affiche toujours en tableau** : nom, valeur en clair ou référence `${secret:…}` avec l'état du Secret (OK, vide, absent), case « secret », et pour un secret probable en clair l'action « déplacer dans le Coffre ».
 - **Une bascule fait passer le reste de l'entrée du formulaire au JSON brut**, et inversement. `env` n'apparaît jamais dans le JSON : une valeur secrète en cours de saisie ne peut pas y fuir.
 - **Révéler** : l'œil ne révèle que la valeur en cours de saisie. Une fois envoyée, elle n'est jamais renvoyée, et le champ revient vide.
@@ -1159,7 +1164,7 @@ Préchauffer et Arrêter tout n'ont pas de bouton.
 
 ### 11.5 Accès
 
-- **Le même bearer que les Sessions**, gardé dans `localStorage`. Page de connexion : on colle un Jeton, que vérifie `GET /api/whoami`. Le client de `contracts` l'envoie ensuite en `Authorization: Bearer`. Un 401 ramène à la page de connexion. La déconnexion vide le `localStorage`.
+- **Le même bearer que les Sessions**, gardé dans `localStorage`. Page de connexion : on colle un Jeton, que vérifie `GET /api/whoami`. Sous le champ, « Où trouver un Jeton ? » renvoie à la valeur de `UMCP_TOKEN` après `umcp install` (clé `env` de `~/.claude/settings.json`), et à `docker compose run --rm umcp token navigateur` dans un conteneur. Le client de `contracts` l'envoie ensuite en `Authorization: Bearer`. Un 401 ramène à la page de connexion. La déconnexion vide le `localStorage`.
 - **Pas de cookie** : sur `127.0.0.1`, les cookies ne sont pas isolés par port, et fuiraient vers un serveur de dev local. `localStorage` est isolé par origine, port compris.
 - **CSP stricte** (`default-src 'self'`), aucun script tiers. Les balises `<style>` que sonner et Radix ajoutent sont retirées au build (`tools/build.ts`), qui échoue s'il ne trouve plus le code à retirer.
 - **Exception de dev** : quand le mode live d'impeccable est injecté dans `index.html`, le build de `bun run dev` (`tools/build.ts --dev`, qui écrit `.dev/umcp`) sert la CSP ouverte par `live`, plus `style-src 'self' 'unsafe-inline'` et `img-src data:`, avec un script qui recharge la page quand le bundle change. Sans `live`, la CSP de dev est la même qu'en prod. Le build de prod échoue si `index.html` porte le script ou la CSP de `live` (`tools/live-mode.ts`).

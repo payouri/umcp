@@ -18,6 +18,32 @@ import { useErrorFocus } from './focus.ts';
 import { PageTitle } from './page-title.tsx';
 import { loginResource } from './resource-keys.ts';
 
+/** Where a Jeton comes from, for who has not read the docs. */
+function TokenSources() {
+  return (
+    <div className="flex flex-col gap-2 text-sm text-(color:--muted-foreground)">
+      <p className="font-medium text-(color:--foreground)">
+        Où trouver un Jeton ?
+      </p>
+      <p>
+        Après <code className="mono-inline">umcp install</code> : la valeur de{' '}
+        <code className="mono-inline">UMCP_TOKEN</code>, rangée par défaut dans
+        la clé <code className="mono-inline">env</code> de{' '}
+        <code className="mono-inline break-all">~/.claude/settings.json</code>.
+      </p>
+      <p>
+        Dans un conteneur :{' '}
+        <code className="mono-inline">
+          docker compose run <span className="whitespace-nowrap">--rm</span>{' '}
+          umcp token navigateur
+        </code>{' '}
+        en crée un et l'affiche une fois. Si le Gateway tourne déjà, lancez
+        ensuite <code className="mono-inline">docker compose restart</code>.
+      </p>
+    </div>
+  );
+}
+
 export function Login({
   clientFor,
   onLogin,
@@ -93,6 +119,7 @@ export function Login({
                   }}
                 />
                 <FieldError id="token-error">{refusal}</FieldError>
+                <TokenSources />
               </div>
               {message !== undefined && (
                 <Alert variant="destructive" role="alert">
