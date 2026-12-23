@@ -13,3 +13,17 @@ export function errorProps(
   if (invalid) return { 'aria-invalid': true, 'aria-describedby': errorId };
   return helpId === undefined ? {} : { 'aria-describedby': helpId };
 }
+
+/** Les ids des textes sous un champ, d'après le sien. */
+export function messageIds(fieldId: string) {
+  return { errorId: `${fieldId}-error`, helpId: `${fieldId}-help` };
+}
+
+/** `errorProps` pour un champ suivi d'un `FieldMessage`. */
+export function messageProps(
+  fieldId: string,
+  error: string | undefined,
+): FieldState {
+  const { errorId, helpId } = messageIds(fieldId);
+  return errorProps(errorId, error !== undefined, helpId);
+}

@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import {
   looksLikeSecretName,
+  SECRET_NAME_MAX_LENGTH,
+  SECRET_NAME_PATTERN,
   secretRefName,
   secretRefs,
   secretUseFaults,
 } from './secrets.ts';
+
+test('SECRET_NAME_PATTERN stops at SECRET_NAME_MAX_LENGTH', () => {
+  const longest = 'a'.repeat(SECRET_NAME_MAX_LENGTH);
+  expect(SECRET_NAME_PATTERN.test(longest)).toBe(true);
+  expect(SECRET_NAME_PATTERN.test(`${longest}a`)).toBe(false);
+});
 
 describe('secretRefName', () => {
   test('names the Secret of a whole reference', () => {

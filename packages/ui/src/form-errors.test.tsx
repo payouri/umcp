@@ -101,11 +101,15 @@ test('Nouveau Secret: the line under the name holds the help, then the error, th
   const messages = () => field.parentElement?.querySelectorAll('p').length ?? 0;
   const line = () => describedBy(field)?.textContent;
 
-  expect(line()).toStartWith('Lettres, chiffres et _ . / -');
+  expect(line()).toStartWith('Lettres sans accent, chiffres');
   expect(messages()).toBe(1);
 
+  // A live region speaks of what enters it: it has to be there before the warning.
+  const live = field.parentElement?.querySelector('[aria-live="polite"]');
+  expect(live?.textContent).toBe('');
+
   type(field, 'clé');
-  expect(line()).toContain('est refusé');
+  expect(line()).toStartWith('Retirez');
   expect(messages()).toBe(1);
 
   type(field, 'echo/KEY');
@@ -114,9 +118,10 @@ test('Nouveau Secret: the line under the name holds the help, then the error, th
   );
   expect(field.getAttribute('aria-invalid')).toBeNull();
   expect(messages()).toBe(1);
+  expect(describedBy(field)?.closest('[aria-live="polite"]')).toBe(live);
 
   type(field, 'echo/KEY2');
-  expect(line()).toStartWith('Lettres, chiffres et _ . / -');
+  expect(line()).toStartWith('Lettres sans accent, chiffres');
 });
 
 test('Nouveau Secret: a refused write shows its alert below the row, not among the fields', async () => {
@@ -134,6 +139,48 @@ test('Nouveau Secret: a refused write shows its alert below the row, not among t
   const save = screen.getByRole('button', { name: 'Enregistrer' });
   expect(save.parentElement?.contains(field)).toBe(true);
   expect(save.parentElement?.contains(alert)).toBe(false);
+});
+
+test('Nouveau Secret: the warning stays while a taken name is written, and a new name never gets it', async () => {
+  const held: (() => void)[] = [];
+  gateway = await openApp('/secrets', servers, {
+    answer: async (request) => {
+      if (request.method === 'PUT') {
+        await new Promise<void>((resolve) => held.push(resolve));
+      }
+      return undefined;
+    },
+  });
+  const field = await screen.findByLabelText<HTMLInputElement>('Nom du Secret');
+  const save = screen.getByRole('button', { name: 'Enregistrer' });
+  const lines: string[] = [];
+  const observer = new MutationObserver(() =>
+    lines.push(describedBy(field)?.textContent ?? ''),
+  );
+  observer.observe(document.body, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  const release = async () => {
+    await waitFor(() => expect(held.length).toBe(1));
+    held.pop()?.();
+    await waitFor(() => expect(field.value).toBe(''));
+  };
+
+  type(field, 'echo/KEY');
+  fireEvent.click(save);
+  await release();
+  await screen.findByRole('heading', { name: 'echo/KEY' });
+  expect(lines.filter((line) => line.includes('existe déjà'))).toEqual([]);
+
+  type(field, 'echo/KEY');
+  fireEvent.click(save);
+  await waitFor(() => expect(held.length).toBe(1));
+  expect(save.getAttribute('aria-disabled')).toBe('true');
+  expect(describedBy(field)?.textContent).toContain('existe déjà');
+  await release();
+  observer.disconnect();
 });
 
 test('Nouveau Jeton: a missing, then a taken name lead to the field', async () => {
@@ -156,6 +203,17 @@ test('Nouveau Profil: a missing name leads to the field', async () => {
   press('Créer le Profil');
   await expectFieldError(field, 'Donnez un nom au Profil.');
   expect(writes()).toEqual([]);
+});
+
+test('Nouveau Profil: the line under the name holds the help, then the error', async () => {
+  gateway = await openApp('/', servers);
+  const field = await screen.findByLabelText('Nouveau Profil');
+  const messages = () => field.parentElement?.querySelectorAll('p').length ?? 0;
+  expect(describedBy(field)?.textContent).toStartWith('Minuscules sans accent');
+  expect(messages()).toBe(1);
+  type(field, 'Work');
+  expect(describedBy(field)?.textContent).toStartWith('Retirez');
+  expect(messages()).toBe(1);
 });
 
 test('Nouveau Profil: an invalid name is marked while it is typed', async () => {

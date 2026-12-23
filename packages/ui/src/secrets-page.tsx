@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ApiError,
   type Client,
-  SECRET_NAME_PATTERN,
   type SecretInfo,
   type SecretState,
 } from '@umcp/contracts';
@@ -21,16 +20,15 @@ import {
 import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
-import { FieldError } from './components/ui/field-error.tsx';
-import { FieldHelp } from './components/ui/field-help.tsx';
+import { FieldMessage } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
-import { errorProps } from './field-state.ts';
+import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
-import { nameFault } from './name-fault.ts';
+import { nameFault, nameHelp, SECRET_NAME_RULE } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { SECRET_TOO_SHORT_TEXT } from './problem-text.ts';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
@@ -50,12 +48,6 @@ const SECRET_STATE_VARIANTS = {
   empty: 'warning',
   orphan: 'idle',
 } as const satisfies Record<SecretState, string>;
-
-const SECRET_NAME_RULE = {
-  pattern: SECRET_NAME_PATTERN,
-  characters: 'lettres sans accent, chiffres, _ . / -',
-  maxLength: 128,
-};
 
 function NewSecretForm({
   client,
@@ -78,9 +70,11 @@ function NewSecretForm({
   const missingError = nameMissing ? 'Donnez un nom au Secret.' : undefined;
   const nameError =
     name === '' ? missingError : nameFault(name, SECRET_NAME_RULE);
-  // The list is read again before the field clears: without this, the name just
-  // created would read as taken.
-  const replaces = existing.includes(name) && !resource.working('create');
+  const taken = existing.includes(name);
+  // The list is read again before the field clears: without what was true at
+  // the start, the name just created would read as taken.
+  const [takenAtStart, setTakenAtStart] = useState(false);
+  const replaces = resource.working('create') ? takenAtStart : taken;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -92,6 +86,7 @@ function NewSecretForm({
     void resource.run(() => write.mutateAsync({ name, value }), {
       label: 'create',
       onStart: () => {
+        setTakenAtStart(taken);
         setFailed(undefined);
         onSaved(undefined);
       },
@@ -118,11 +113,7 @@ function NewSecretForm({
             <Input
               id="new-secret-name"
               className="mono-inline"
-              {...errorProps(
-                'new-secret-name-error',
-                nameError !== undefined,
-                'new-secret-name-help',
-              )}
+              {...messageProps('new-secret-name', nameError)}
               autoComplete="off"
               spellCheck={false}
               placeholder="heroku/HEROKU_API_KEY"
@@ -132,14 +123,16 @@ function NewSecretForm({
                 setNameMissing(false);
               }}
             />
-            <FieldError id="new-secret-name-error">{nameError}</FieldError>
-            {nameError === undefined && (
-              <FieldHelp id="new-secret-name-help" warning={replaces} live>
-                {replaces
+            <FieldMessage
+              fieldId="new-secret-name"
+              error={nameError}
+              warning={
+                replaces
                   ? 'Ce Secret existe déjà : enregistrer remplacera sa valeur.'
-                  : `Lettres, chiffres et _ . / -, ${SECRET_NAME_RULE.maxLength} caractères au plus.`}
-              </FieldHelp>
-            )}
+                  : undefined
+              }
+              help={nameHelp(SECRET_NAME_RULE)}
+            />
           </div>
           <div className="flex flex-1 flex-col gap-2">
             <Label htmlFor="new-secret-value">Valeur</Label>

@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Entries and Profiles: the name is a URL segment and the tool prefix. */
 export const SERVER_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
+/** The longest name SERVER_NAME_PATTERN takes. */
+export const SERVER_NAME_MAX_LENGTH = 32;
+
 /** A number and a unit (`ms`, `s`, `m`, `h`): "60s", "5m". */
 export const DURATION_PATTERN = /^\d+(ms|s|m|h)$/;
 

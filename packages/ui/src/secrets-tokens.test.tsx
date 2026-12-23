@@ -589,6 +589,8 @@ test('a value of 1 to 7 characters is warned about in both forms, and still save
   fireEvent.change(value, { target: { value: '1234567' } });
   expect(warning()).not.toBeNull();
   expect(value.getAttribute('aria-describedby')).toBe(warning()?.id ?? '');
+  // The value is masked all the same: only the reliability is in doubt.
+  expect(warning()?.textContent).toContain('masquée dans les journaux');
   const line = warning();
   expect(value.getAttribute('aria-invalid')).toBeNull();
   fireEvent.change(value, { target: { value: '12345678' } });

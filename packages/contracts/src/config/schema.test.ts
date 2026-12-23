@@ -6,6 +6,7 @@ import {
   DefaultVersionsSchema,
   EMPTY_CONFIG_TEXT,
   isExactVersion,
+  SERVER_NAME_MAX_LENGTH,
   SERVER_NAME_PATTERN,
   ServerEntrySchema,
   SettingsSchema,
@@ -305,6 +306,12 @@ describe('ServerEntrySchema', () => {
 });
 
 describe('SERVER_NAME_PATTERN', () => {
+  test('stops at SERVER_NAME_MAX_LENGTH', () => {
+    const longest = 'a'.repeat(SERVER_NAME_MAX_LENGTH);
+    expect(SERVER_NAME_PATTERN.test(longest)).toBe(true);
+    expect(SERVER_NAME_PATTERN.test(`${longest}a`)).toBe(false);
+  });
+
   test.each(['mongo', 'mongo-write', 'a1'])('accepts %s', (name) => {
     expect(SERVER_NAME_PATTERN.test(name)).toBe(true);
   });

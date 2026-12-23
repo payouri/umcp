@@ -53,7 +53,7 @@ export function ValueField({
       </div>
       <FieldHelp id={helpId} warning={short}>
         {short
-          ? "Valeur courte : son masquage dans les journaux n'est pas fiable."
+          ? 'Valeur courte : masquée dans les journaux, sans garantie.'
           : `${MIN_RELIABLE_SECRET_LENGTH} caractères au moins pour un masquage fiable dans les journaux.`}
       </FieldHelp>
     </div>

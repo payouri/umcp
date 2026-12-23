@@ -5,10 +5,10 @@ import {
   joinInstructionBlocks,
   ownsTool,
   type Problem,
-  ProfileNameSchema,
   type ServerState,
   type StateServer,
 } from '@umcp/contracts';
+import { nameFault, SERVER_NAME_RULE } from './name-fault.ts';
 
 /** The Profile of every server: it is in the default selector, never in the list. */
 export const ALL_PROFILE = 'all';
@@ -22,9 +22,8 @@ export function profileNameError(
   if (name === ALL_PROFILE) {
     return 'Le nom all est réservé : il désigne tous les Serveurs.';
   }
-  if (!ProfileNameSchema.safeParse(name).success) {
-    return 'Un nom ne prend que des lettres minuscules, des chiffres et des tirets, 32 caractères au plus.';
-  }
+  const fault = nameFault(name, SERVER_NAME_RULE);
+  if (fault !== undefined) return fault;
   if (existing.includes(name)) return 'Un Profil porte déjà ce nom.';
   return undefined;
 }

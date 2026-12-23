@@ -406,7 +406,7 @@ Fond `--card`, bordure 1 px de la couleur d'état, témoin ou icône de cette co
 
 ### Inputs / Fields
 
-Champ, zone de texte, liste : 34 px de haut, fond transparent, bordure `--input`, `--radius`. Placeholder en `--muted-foreground`. En erreur : bordure `--destructive`, `aria-invalid="true"`, message en `--destructive` sous le champ (`FieldError`), relié par `aria-describedby`. Quand un champ d'une rangée a un message, les autres restent alignés en haut. Dans une rangée, une aide en `--muted-foreground` (`FieldHelp`) occupe la ligne sous le champ dès le départ, et l'avertissement ou l'erreur prend sa place : rien ne bouge pendant la frappe. Les valeurs techniques s'y saisissent en mono.
+Champ, zone de texte, liste : 34 px de haut, fond transparent, bordure `--input`, `--radius`. Placeholder en `--muted-foreground`. En erreur : bordure `--destructive`, `aria-invalid="true"`, message en `--destructive` sous le champ (`FieldError`), relié par `aria-describedby`. Quand un champ d'une rangée a un message, les autres restent alignés en haut. Dans les formulaires de création en rangée (Secret, Jeton, Profil) et sous une valeur de Secret, une aide de 12 px en `--muted-foreground` (`FieldMessage`, `FieldHelp`) est là dès le départ, et l'avertissement ou l'erreur, en 14 px, prend sa place. La hauteur du message le plus long est réservée, une ligne dans un champ large et deux dans un champ étroit : rien ne bouge pendant la frappe. Ces messages tiennent donc en deux lignes à 390 px. Les valeurs techniques s'y saisissent en mono.
 
 - **Switch.** 36 × 20 px. Éteint : bordure et pouce `--input`. Allumé : fond et bordure `--primary`, pouce `--primary-foreground`.
 - **Case à cocher.** Native, 16 px, `accent-color: var(--primary)`.

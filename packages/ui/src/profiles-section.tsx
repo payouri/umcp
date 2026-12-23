@@ -11,14 +11,15 @@ import { Link } from 'wouter';
 import { ResourceScope, useInitialLoad } from './action.tsx';
 import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
-import { FieldError } from './components/ui/field-error.tsx';
+import { FieldMessage } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
-import { errorProps } from './field-state.ts';
+import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
+import { nameHelp, SERVER_NAME_RULE } from './name-fault.ts';
 import { ProfileProblem } from './profile-page.tsx';
 import { failureText, useProfileWrites } from './profile-writes.ts';
 import {
@@ -107,7 +108,6 @@ export function ProfilesSection({
   const [draft, setDraft] = useState('');
   const [draftError, setDraftError] = useState<string>();
   const nameId = useId();
-  const errorId = useId();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   const list = profiles.data?.profiles ?? [];
@@ -229,13 +229,17 @@ export function ProfilesSection({
                   id={nameId}
                   value={draft}
                   autoComplete="off"
-                  {...errorProps(errorId, nameError !== undefined)}
+                  {...messageProps(nameId, nameError)}
                   onChange={(event) => {
                     setDraft(event.currentTarget.value);
                     setDraftError(undefined);
                   }}
                 />
-                <FieldError id={errorId}>{nameError}</FieldError>
+                <FieldMessage
+                  fieldId={nameId}
+                  error={nameError}
+                  help={nameHelp(SERVER_NAME_RULE)}
+                />
               </div>
               <Button
                 type="submit"

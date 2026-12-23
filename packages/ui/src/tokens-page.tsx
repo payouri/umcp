@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ApiError,
   type Client,
-  SERVER_NAME_PATTERN,
   type TokenCreated,
   type TokenInfo,
 } from '@umcp/contracts';
@@ -16,17 +15,16 @@ import {
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
-import { FieldError } from './components/ui/field-error.tsx';
-import { FieldHelp } from './components/ui/field-help.tsx';
+import { FieldMessage } from './components/ui/field-help.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { CopyButton } from './copy-button.tsx';
-import { errorProps } from './field-state.ts';
+import { messageProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
-import { nameFault } from './name-fault.ts';
+import { nameFault, nameHelp, SERVER_NAME_RULE } from './name-fault.ts';
 import { PageTitle } from './page-title.tsx';
 import { tokenCreateResource, tokenResource } from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
@@ -110,12 +108,6 @@ function CreatedToken({
   );
 }
 
-const TOKEN_NAME_RULE = {
-  pattern: SERVER_NAME_PATTERN,
-  characters: 'minuscules sans accent, chiffres, tirets',
-  maxLength: 32,
-};
-
 function NewTokenForm({
   client,
   created,
@@ -133,7 +125,7 @@ function NewTokenForm({
   const [failure, setFailure] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
-  const fault = name === '' ? undefined : nameFault(name, TOKEN_NAME_RULE);
+  const fault = name === '' ? undefined : nameFault(name, SERVER_NAME_RULE);
   const nameError = fault ?? refusal;
 
   const submit = (event: FormEvent) => {
@@ -177,11 +169,7 @@ function NewTokenForm({
             <Input
               id="new-token-name"
               className="mono-inline"
-              {...errorProps(
-                'new-token-name-error',
-                nameError !== undefined,
-                'new-token-name-help',
-              )}
+              {...messageProps('new-token-name', nameError)}
               autoComplete="off"
               spellCheck={false}
               placeholder="agent-ci"
@@ -191,13 +179,11 @@ function NewTokenForm({
                 setRefusal(undefined);
               }}
             />
-            <FieldError id="new-token-name-error">{nameError}</FieldError>
-            {nameError === undefined && (
-              <FieldHelp id="new-token-name-help">
-                Minuscules, chiffres et tirets, {TOKEN_NAME_RULE.maxLength}{' '}
-                caractères au plus.
-              </FieldHelp>
-            )}
+            <FieldMessage
+              fieldId="new-token-name"
+              error={nameError}
+              help={nameHelp(SERVER_NAME_RULE)}
+            />
           </div>
           <Button type="submit" working className="md:mt-7">
             Créer un Jeton

@@ -1,6 +1,9 @@
 /** A Secret name: the Vault key, and what `${secret:<name>}` points at. */
 export const SECRET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$/;
 
+/** The longest name SECRET_NAME_PATTERN takes. */
+export const SECRET_NAME_MAX_LENGTH = 128;
+
 /** One value of an entry's `env`: plain, or a flat object serialized at launch. */
 export type EnvValue = string | Record<string, string>;
 
