@@ -144,6 +144,8 @@ Un Agent (Codex, un script CI, un autre poste) a son propre Jeton, pour que ses 
 
 Tous les Jetons donnent les mêmes droits. Le Jeton sert seulement à savoir qui fait l'appel. Pour retirer un Agent, révoquez son Jeton dans l'UI. Les autres Agents ne sont pas touchés.
 
+Un Agent qui a un shell peut aussi piloter une entrée comme une commande, sans charger les schémas de ses tools : voir [docs/cli.md](cli.md).
+
 ## 5. Retirer les entrées stdio que le Gateway reprend
 
 Une entrée stdio et l'entrée `umcp` exposent les mêmes tools deux fois, et le Gateway lancerait alors un second process. Pour chaque Serveur agrégé déjà présent dans Claude Code :
