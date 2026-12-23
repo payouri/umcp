@@ -196,13 +196,12 @@ test('a collision is replaced after a conflict check, or renamed', async () => {
   );
 
   fireEvent.click(screen.getByRole('button', { name: 'Importer' }));
-  await screen.findByText(/choisissez de remplacer ou de renommer/);
+  await screen.findByText('Choisissez de remplacer ou de renommer.');
   await screen.findByText('Importée : other');
   expect(await readFile(configFile(g), 'utf8')).toContain('"old"');
 
   fireEvent.click(card('echo').getByLabelText("Remplacer l'entrée existante"));
   await waitFor(() => expect(answered).toContain('GET /api/servers/echo'));
-  await waitFor(() => expect(importButton().disabled).toBe(false));
   fireEvent.click(importButton());
   await screen.findByText('Importée : echo');
   const file = await readFile(configFile(g), 'utf8');
@@ -224,7 +223,6 @@ test('a replace whose entry changed on disk is refused with 412', async () => {
   );
   fireEvent.click(card('echo').getByLabelText("Remplacer l'entrée existante"));
   await waitFor(() => expect(answered).toContain('GET /api/servers/echo'));
-  await waitFor(() => expect(importButton().disabled).toBe(false));
   await writeFile(
     configFile(g),
     JSON.stringify({ mcpServers: { echo: { command: 'by-hand' } } }),
@@ -588,10 +586,10 @@ test('the import bar counts the cards, stays with three of them, and goes once a
     c: { command: 'npx' },
   });
   expect(screen.getByText('3 entrées à importer')).toBeDefined();
-  const bar = importButton().closest('[data-import-bar]') as HTMLElement;
+  const bar = importButton().closest('[data-sticky-bar]') as HTMLElement;
   expect(bar.className).toContain('sticky');
   expect(bar.className).toContain('bottom-0');
   fireEvent.click(importButton());
   await screen.findByText('Importée : c');
-  expect(document.querySelector('[data-import-bar]')).toBeNull();
+  expect(document.querySelector('[data-sticky-bar]')).toBeNull();
 });

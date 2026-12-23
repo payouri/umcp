@@ -39,7 +39,8 @@ async function openPage(
       <App fetch={gateway.fetch} clock={INSTANT_CLOCK} />
     </Router>,
   );
-  await screen.findByRole('heading', { name, level: 2 });
+  // The h1 already shows while the state loads: the header comes with the server.
+  await screen.findByRole('region', { name });
 }
 
 const command = () => screen.getByLabelText<HTMLInputElement>('Commande');
@@ -147,7 +148,7 @@ test('an edited entry asks before Forward leaves, and Annuler stays with the dra
   fireEvent.click(nav.getByRole('link', { name: 'Secrets' }));
   await waitFor(() => expect(location.pathname).toBe('/ui/secrets'));
   history.back();
-  await screen.findByRole('heading', { name: 'a', level: 2 });
+  await screen.findByRole('heading', { name: 'a', level: 1 });
   await unfold();
   fireEvent.change(command(), { target: { value: 'mine' } });
 
@@ -190,7 +191,7 @@ test('opening another server from the Problems asks first, and its page starts a
   fireEvent.click(
     within(dialog).getByRole('button', { name: 'Quitter la page' }),
   );
-  await screen.findByRole('heading', { name: 'b', level: 2 });
+  await screen.findByRole('heading', { name: 'b', level: 1 });
   expect(location.pathname).toBe('/ui/servers/b');
   expect(entryToggle().getAttribute('aria-expanded')).toBe('false');
 });

@@ -20,6 +20,7 @@ import { crashCause } from './crash-text.ts';
 import { ago, duration } from './format.ts';
 import { LEVEL_LABELS } from './labels.ts';
 import { cn } from './lib/utils.ts';
+import { PageTitle } from './page-title.tsx';
 import { RemoveServer } from './remove-server.tsx';
 import type { ServerLabel } from './resource-keys.ts';
 import { describeRuntimeError } from './runtime-error-text.ts';
@@ -51,7 +52,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Card>
       <CardHeader>
-        <h3 className="text-base leading-tight font-semibold">{title}</h3>
+        <h2 className="text-base leading-tight font-semibold">{title}</h2>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">{children}</CardContent>
     </Card>
@@ -167,12 +168,11 @@ function StateHeader({
       <ResourceScope resource={control.resource}>
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 md:flex-1">
-            <h2
+            <PageTitle
               id="server-name"
-              className="min-w-0 font-mono text-xl font-semibold break-all"
-            >
-              {name}
-            </h2>
+              title={name}
+              className="min-w-0 font-mono break-all"
+            />
             <StateLabel state={server.state} className="shrink-0" />
           </div>
           <div className="flex items-center gap-4">
@@ -410,12 +410,12 @@ function EntrySection({
       className="flex flex-col rounded-(--radius-card) border bg-(color:--card) text-(color:--card-foreground)"
     >
       <div className="flex items-center gap-3 px-5 py-3">
-        <h3
+        <h2
           id={`${bodyId}-title`}
           className="text-base leading-tight font-semibold"
         >
           Entrée de la Config
-        </h3>
+        </h2>
         <Button
           variant="outline"
           size="sm"
@@ -450,7 +450,6 @@ function EntrySection({
                 variant="outline"
                 size="sm"
                 className="ml-auto"
-                disabled={removing}
                 onClick={() => setRemoving(true)}
               >
                 Retirer
@@ -461,7 +460,7 @@ function EntrySection({
             <RemoveServer
               client={client}
               name={name}
-              onCancel={() => setRemoving(false)}
+              onClose={() => setRemoving(false)}
               onRemoved={() => navigate('/')}
             />
           )}
@@ -506,6 +505,7 @@ export function ServerDetail({
     return (
       <div className="flex flex-col gap-3">
         <BackLink />
+        <PageTitle title={name} className="font-mono break-all" />
         <div aria-busy="true" className="flex justify-center py-8">
           {load.spinner && <Spinner className="size-6" />}
         </div>
@@ -517,6 +517,7 @@ export function ServerDetail({
     return (
       <div className="flex flex-col gap-3">
         <BackLink />
+        <PageTitle title={name} className="font-mono break-all" />
         {loaded && <p>Aucun serveur ne s’appelle {name}.</p>}
       </div>
     );

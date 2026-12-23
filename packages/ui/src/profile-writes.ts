@@ -30,15 +30,15 @@ export function useProfileWrites(client: Client) {
     label: ProfileLabel,
     action: ProfileAction,
     done?: () => void,
-    failed?: () => void,
+    /** Takes a failure a field explains: when it returns true, no alert shows. */
+    shownByField?: (error: unknown) => boolean,
   ) => {
     void resource.run(() => write(action), {
       label,
       onStart: () => setFailure(undefined),
       onSuccess: () => done?.(),
       onError: (error) => {
-        setFailure({ error });
-        failed?.();
+        if (shownByField?.(error) !== true) setFailure({ error });
       },
     });
   };

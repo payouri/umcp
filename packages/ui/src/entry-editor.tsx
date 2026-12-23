@@ -2,6 +2,8 @@ import {
   entryOptions,
   type Fault,
   looksLikeSecretName,
+  SECRET_NAME_PATTERN,
+  secretNameFor,
   type SecretState,
 } from '@umcp/contracts';
 import { ChevronRight, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
@@ -9,6 +11,7 @@ import { useId, useState } from 'react';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Switch } from './components/ui/switch.tsx';
@@ -67,20 +70,37 @@ const SECRET_STATE_LABELS: Record<SecretState | 'absent', string> = {
 const under = (faults: readonly Fault[], path: string) =>
   faults.filter((f) => f.path === path || f.path.startsWith(`${path}.`));
 
-function FieldErrors({
-  faults,
-  id,
-}: {
-  faults: readonly Fault[];
-  id?: string;
-}) {
-  if (faults.length === 0) return null;
+function FaultList({ faults }: { faults: readonly Fault[] }) {
   return (
-    <ul id={id} className="text-sm text-(color:--destructive)">
+    <ul>
       {faults.map((fault) => (
         <li key={`${fault.path}|${fault.message}`}>{fault.message}</li>
       ))}
     </ul>
+  );
+}
+
+/** The faults no field carries: sending leads to the list itself (`useErrorFocus`). */
+function StrayFaults({ faults }: { faults: readonly Fault[] }) {
+  if (faults.length === 0) return null;
+  return (
+    <div
+      role="alert"
+      data-error-list
+      tabIndex={-1}
+      className="focus-ring rounded-(--radius) text-sm text-(color:--destructive) outline-none"
+    >
+      <FaultList faults={faults} />
+    </div>
+  );
+}
+
+function FieldErrors({ faults, id }: { faults: readonly Fault[]; id: string }) {
+  if (faults.length === 0) return null;
+  return (
+    <div id={id} role="alert" className="text-sm text-(color:--destructive)">
+      <FaultList faults={faults} />
+    </div>
   );
 }
 
@@ -112,6 +132,15 @@ function Field({
 
 const lineLabel = (line: EnvLine) =>
   line.key === undefined ? line.variable : `${line.variable}.${line.key}`;
+
+/** Whether the fault of a line comes from its name, and not from its value. */
+const misnamed = (line: EnvLine, server: string, env: readonly EnvLine[]) =>
+  line.variable === '' ||
+  env.some(
+    (other) => other.id !== line.id && lineLabel(other) === lineLabel(line),
+  ) ||
+  (line.secret &&
+    !SECRET_NAME_PATTERN.test(line.reference ?? secretNameFor(server, line)));
 
 function EnvTable({
   state,
@@ -154,9 +183,16 @@ function EnvTable({
             line.reference === undefined || secrets === undefined
               ? undefined
               : (secrets.get(line.reference) ?? 'absent');
-          const lineFaults = under(faults, `env.${label}`);
+          // An empty name has no path of its own: its fault is on `env`.
+          const lineFaults =
+            line.variable === ''
+              ? faults.filter(({ path }) => path === 'env')
+              : under(faults, `env.${label}`);
           const lineErrorId = `env-${line.id}-error`;
-          const lineField = errorProps(lineErrorId, lineFaults.length > 0);
+          const nameAtFault =
+            line.key === undefined && misnamed(line, state.name, state.env);
+          const field = (atFault: boolean) =>
+            errorProps(lineErrorId, atFault && lineFaults.length > 0);
           return (
             <li
               key={line.id}
@@ -165,7 +201,7 @@ function EnvTable({
               <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                 {line.key === undefined ? (
                   <Input
-                    {...lineField}
+                    {...field(nameAtFault)}
                     className="mono-inline"
                     aria-label="Nom de la variable"
                     placeholder="NOM"
@@ -183,7 +219,7 @@ function EnvTable({
                 )}
                 <div className="flex items-center gap-2">
                   <Input
-                    {...lineField}
+                    {...field(!nameAtFault)}
                     className="mono-inline"
                     aria-label={`Valeur de ${label}`}
                     type={masked ? 'password' : 'text'}
@@ -298,10 +334,10 @@ function stringField(draft: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
+/** The paths a field of the form shows; the Switch of `disabled` shows none. */
 const FORM_PATHS = [
   'command',
   'args',
-  'disabled',
   'name',
   'env',
   ...entryOptions().map((o) => o.key),
@@ -424,7 +460,7 @@ export function EntryEditor({
       </Field>
 
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-medium">Entrée</h3>
+        <h2 className="font-medium">Entrée</h2>
         <Button
           type="button"
           variant="outline"
@@ -447,15 +483,7 @@ export function EntryEditor({
                 value={state.jsonText}
                 onChange={(e) => onChange(editJson(state, e.target.value))}
               />
-              {state.jsonError !== undefined && (
-                <p
-                  id={`${id}-error`}
-                  role="alert"
-                  className="text-sm text-(color:--destructive)"
-                >
-                  {state.jsonError}
-                </p>
-              )}
+              <FieldError id={`${id}-error`}>{state.jsonError}</FieldError>
             </>
           )}
         </Field>
@@ -511,10 +539,10 @@ export function EntryEditor({
           </div>
         </>
       )}
-      <FieldErrors faults={stray} />
+      <StrayFaults faults={stray} />
 
       <div className="flex flex-col gap-3">
-        <h3 className="font-medium">Variables d'environnement</h3>
+        <h2 className="font-medium">Variables d'environnement</h2>
         <EnvTable
           state={state}
           onChange={onChange}

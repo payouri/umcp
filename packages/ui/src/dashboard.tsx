@@ -4,6 +4,7 @@ import { Link, Route, Switch } from 'wouter';
 import { useInitialLoad } from './action.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
+import { PageTitle } from './page-title.tsx';
 import { ProfilePage } from './profile-page.tsx';
 import { ProfilesSection } from './profiles-section.tsx';
 import { ServerDetail } from './server-detail.tsx';
@@ -84,7 +85,7 @@ function DashboardBody({
         )}
       </Route>
       <Route>
-        <p>Page introuvable</p>
+        <PageTitle title="Page introuvable" />
       </Route>
     </Switch>
   );
@@ -114,9 +115,7 @@ function ServersSection({
       className="flex flex-col gap-3"
     >
       <div className="flex items-baseline gap-3">
-        <h2 id="servers-title" className="text-xl leading-tight font-semibold">
-          Serveurs
-        </h2>
+        <PageTitle id="servers-title" title="Serveurs" />
         {servers.length > 0 && (
           <p className="text-xs text-(color:--muted-foreground)">
             {servers.length} {servers.length > 1 ? 'serveurs' : 'serveur'},{' '}

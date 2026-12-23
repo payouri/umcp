@@ -62,25 +62,28 @@ async function openServerPage(
   return { g: started, release: gate.release };
 }
 
-const save = () => screen.getByRole('button', { name: 'Enregistrer' });
+// `hidden`: the dialog of the removal takes the page behind it out of the tree.
+const save = () =>
+  screen.getByRole('button', { name: 'Enregistrer', hidden: true });
 const move = () =>
-  screen.getByRole('button', { name: 'Déplacer dans le Coffre' });
+  screen.getByRole('button', { name: 'Déplacer dans le Coffre', hidden: true });
 const retire = () => screen.getByRole('button', { name: 'Retirer' });
 const command = () => screen.getByLabelText<HTMLInputElement>('Commande');
 const confirmRemoval = async () => {
   fireEvent.click(retire());
-  const dialog = await screen.findByRole('alertdialog');
+  const dialog = await screen.findByRole('dialog');
   await waitFor(() =>
     expect(
       within(dialog)
         .getByRole('button', { name: 'Confirmer le retrait' })
-        .getAttribute('disabled'),
+        .getAttribute('aria-disabled'),
     ).toBeNull(),
   );
-  fireEvent.click(
-    within(dialog).getByRole('button', { name: 'Confirmer le retrait' }),
-  );
-  return dialog;
+  const confirm = within(dialog).getByRole('button', {
+    name: 'Confirmer le retrait',
+  });
+  fireEvent.click(confirm);
+  return { dialog, confirm };
 };
 const sent = (g: TestGateway) => g.requests.filter((r) => !r.startsWith('GET'));
 
@@ -111,7 +114,7 @@ test('while Enregistrer or Déplacer runs, the removal does not open', async () 
   expect(retire().getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(retire());
   await settle();
-  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   release();
 });
 
@@ -149,21 +152,13 @@ test('a double click on Déplacer dans le Coffre sends one request', async () =>
 
 const spinnersIn = (element: HTMLElement) => spinners(element);
 
-test('saving the entry shows the indicator on Enregistrer, not on Confirmer le retrait', async () => {
-  const { release } = await openServerPage((r) => r.method === 'PUT');
-  fireEvent.click(retire());
-  const dialog = await screen.findByRole('alertdialog');
-  const confirm = within(dialog).getByRole('button', {
-    name: 'Confirmer le retrait',
-  });
-  await waitFor(() => expect(confirm.getAttribute('disabled')).toBeNull());
-
-  const saving = save();
-  fireEvent.click(saving);
-  await waitFor(() => expect(spinnersIn(saving).length).toBe(1));
-  expect(spinnersIn(confirm).length).toBe(0);
+test('the removal shows its indicator in the dialog, not on Enregistrer', async () => {
+  const { g, release } = await openServerPage((r) => r.method === 'DELETE');
+  const { confirm } = await confirmRemoval();
+  await waitFor(() => expect(g.requests).toContain('DELETE /api/servers/a'));
+  await waitFor(() => expect(spinnersIn(confirm).length).toBe(1));
+  expect(spinnersIn(save()).length).toBe(0);
   release();
-  await screen.findByText('Entrée enregistrée.');
 });
 
 test('Déplacer dans le Coffre shows the indicator on the row it was clicked in', async () => {
@@ -189,13 +184,13 @@ test('Déplacer dans le Coffre shows the indicator on the row it was clicked in'
 
 test('Annuler of the removal ignores clicks while the removal runs', async () => {
   const { g, release } = await openServerPage((r) => r.method === 'DELETE');
-  const dialog = await confirmRemoval();
+  const { dialog } = await confirmRemoval();
   await waitFor(() => expect(g.requests).toContain('DELETE /api/servers/a'));
 
   const cancel = within(dialog).getByRole('button', { name: 'Annuler' });
   expect(cancel.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(cancel);
-  expect(screen.queryByRole('alertdialog')).not.toBeNull();
+  expect(screen.queryByRole('dialog')).not.toBeNull();
   release();
 });
 
@@ -205,7 +200,7 @@ test('a failed removal explains itself in an alert inside the dialog', async () 
     (r) =>
       r.method === 'DELETE' ? new Response('{}', { status: 500 }) : undefined,
   );
-  const dialog = await confirmRemoval();
+  const { dialog } = await confirmRemoval();
   const alert = await within(dialog).findByRole('alert');
   expect(alert.textContent).toContain('Impossible de retirer a.');
   expect(

@@ -498,7 +498,7 @@ test('Retirer lists the Profiles it touches, warns of an empty one, and removes 
 
   await openEntry();
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
-  const dialog = await screen.findByRole('alertdialog');
+  const dialog = await screen.findByRole('dialog');
   await waitFor(() =>
     expect(dialog.textContent).toContain(
       'Profils touchés : duo, solo. Le serveur en sera retiré.',
@@ -539,12 +539,12 @@ test('cancelling the confirmation removes nothing', async () => {
   fireEvent.click(row('echo').getByRole('link', { name: 'echo' }));
   await openEntry();
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
-  const dialog = await screen.findByRole('alertdialog');
+  const dialog = await screen.findByRole('dialog');
   expect(
-    within(dialog).getByText('Aucun Profil ne liste ce serveur.'),
+    await within(dialog).findByText('Aucun Profil ne liste ce serveur.'),
   ).toBeDefined();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
-  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(gateway.requests.some((r) => r.startsWith('DELETE'))).toBe(false);
 });
 

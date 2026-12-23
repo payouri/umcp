@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -48,7 +49,8 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
   const [, navigate] = useLocation();
   const [held, setHeld] = useState<readonly Held[]>([]);
   const [leave, setLeave] = useState<() => void>();
-  const allowed = useRef(false);
+  /** The page that holds a draft, until the operator chooses to leave it. */
+  const heldPage = useRef<{ href: string; historyState: unknown }>(undefined);
   const holding = held.length > 0;
 
   const hold = useCallback((description: string) => {
@@ -78,24 +80,35 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
     [holding, go],
   );
 
-  useEffect(() => {
-    if (!holding) return;
-    allowed.current = false;
-    const here = window.location.href;
-    // The router has already followed the history entry: the page's own goes
+  // A layout effect, added once: Chrome calls the listeners of `window` in the
+  // order they were added, and React shows the next page between two of them.
+  // Added after the one of wouter, this one would be gone before its turn.
+  useLayoutEffect(() => {
+    // The router is about to follow the history entry: the page's own goes
     // back on top until the answer, and leaving goes back to the one asked for.
+    // It keeps its own state, so the arrival rule sees that nothing moved.
     const onPopState = () => {
-      if (allowed.current) return;
-      window.history.pushState(window.history.state, '', here);
+      const page = heldPage.current;
+      if (page === undefined) return;
+      window.history.pushState(page.historyState, '', page.href);
       setLeave(() => () => {
-        allowed.current = true;
+        heldPage.current = undefined;
         window.history.back();
       });
     };
-    window.addEventListener('popstate', onPopState, true);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!holding) return;
+    heldPage.current = {
+      href: window.location.href,
+      historyState: window.history.state,
+    };
     window.addEventListener('beforeunload', promptOnUnload);
     return () => {
-      window.removeEventListener('popstate', onPopState, true);
+      heldPage.current = undefined;
       window.removeEventListener('beforeunload', promptOnUnload);
     };
   }, [holding]);

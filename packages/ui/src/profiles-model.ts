@@ -18,6 +18,7 @@ export function profileNameError(
   name: string,
   existing: readonly string[],
 ): string | undefined {
+  if (name === '') return 'Donnez un nom au Profil.';
   if (name === ALL_PROFILE) {
     return 'Le nom all est réservé : il désigne tous les Serveurs.';
   }

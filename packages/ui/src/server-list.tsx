@@ -110,7 +110,7 @@ export function ServerRow({
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
           <div className="flex min-w-0 items-center gap-3 md:flex-1">
             <EnabledSwitch name={name} server={server} control={control} />
-            <h3 className="min-w-0 truncate mono-inline font-medium">
+            <h2 className="min-w-0 truncate mono-inline font-medium">
               <Link
                 href={`/servers/${encodeURIComponent(name)}`}
                 title={name}
@@ -118,7 +118,7 @@ export function ServerRow({
               >
                 {name}
               </Link>
-            </h3>
+            </h2>
             <ProblemDot problems={problems} />
             <StateLabel
               state={server.state}

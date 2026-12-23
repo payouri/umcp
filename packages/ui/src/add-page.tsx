@@ -14,6 +14,7 @@ import { ResourceScope, useInitialLoad, useResource } from './action.tsx';
 import { BackLink } from './back-link.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Radio } from './components/ui/radio.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
@@ -29,10 +30,13 @@ import {
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
 import { errorProps } from './field-state.ts';
+import { useErrorFocus } from './focus.ts';
+import { PageTitle } from './page-title.tsx';
 import { addImportResource, addReadResource } from './resource-keys.ts';
 import { secretStates } from './server-page.tsx';
 import { Shell } from './shell.tsx';
 import { STATE_KEY, stateQueryOptions } from './state-query.ts';
+import { StickyBar } from './sticky-bar.tsx';
 
 type Collision = 'replace' | 'rename';
 
@@ -44,6 +48,8 @@ interface Item {
   /** The fingerprint of the entry to replace, read when the operator chose to replace it. */
   etag?: string;
   faults: Fault[];
+  /** The import was asked before the operator chose to replace or to rename. */
+  choiceMissing?: boolean;
   status: 'idle' | 'done' | 'failed';
   message?: string;
 }
@@ -64,6 +70,12 @@ const itemOf = (entry: PastedEntry, key: number): Item => ({
 /** The card of the form filled in by hand: nothing to start from. */
 const blankItem = (key: number): Item =>
   itemOf({ name: '', draft: {}, env: [], warnings: [] }, key);
+
+/** The faults of an entry whose name cannot be used: every field in error is marked. */
+const withNameFault = (faults: readonly Fault[], message: string): Fault[] => [
+  { path: 'name', message },
+  ...faults.filter(({ path }) => path !== 'name'),
+];
 
 const countOf = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
@@ -112,6 +124,8 @@ export function AddPage({
   // and this is all that stays of it, so no value lingers on screen.
   const [lastRead, setLastRead] = useState<string[]>();
   const [pasting, setPasting] = useState(true);
+  const paste = useRef<HTMLTextAreaElement>(null);
+  const { container, focusError } = useErrorFocus<HTMLUListElement>();
   // A card's key never repeats, whatever its origin: a block pasted later or a
   // blank card must not take the key of a card still on screen.
   const nextKey = useRef(0);
@@ -181,6 +195,7 @@ export function AddPage({
       change(item.key, (current) => ({
         ...current,
         collision,
+        choiceMissing: false,
         etag: undefined,
         status: 'idle',
         message: undefined,
@@ -208,6 +223,7 @@ export function AddPage({
           change(item.key, (current) => ({
             ...current,
             collision: 'replace',
+            choiceMissing: false,
             etag,
             status: 'idle',
             message: undefined,
@@ -232,25 +248,29 @@ export function AddPage({
     if (duplicates(item)) {
       return {
         status: 'failed',
-        faults: [
-          {
-            path: 'name',
-            message: 'Une autre entrée de la liste porte ce nom : changez-le.',
-          },
-        ],
+        faults: withNameFault(
+          planned.faults,
+          'Une autre entrée de la liste porte ce nom : changez-le.',
+        ),
         message: undefined,
       };
     }
     if (replacing && item.collision === undefined) {
       return {
         status: 'failed',
-        message: 'Ce nom existe déjà : choisissez de remplacer ou de renommer.',
+        choiceMissing: true,
+        faults: planned.faults,
+        message: undefined,
       };
     }
     if (replacing && item.collision === 'rename') {
       return {
         status: 'failed',
-        faults: [{ path: 'name', message: 'Ce nom existe déjà : changez-le.' }],
+        faults: withNameFault(
+          planned.faults,
+          'Ce nom existe déjà : changez-le.',
+        ),
+        message: undefined,
       };
     }
     if (planned.faults.length > 0) {
@@ -313,10 +333,12 @@ export function AddPage({
       },
       {
         label: 'import',
-        onSuccess: (outcomes) =>
+        onSuccess: (outcomes) => {
           setItems((all) =>
             all.map((item) => ({ ...item, ...outcomes.get(item.key) })),
-          ),
+          );
+          focusError();
+        },
         onError: refusedOnError,
       },
     );
@@ -329,16 +351,18 @@ export function AddPage({
         <section aria-labelledby="add-title" className="flex flex-col gap-6">
           <div className="flex flex-col gap-3">
             <BackLink />
-            <h2 id="add-title" className="text-xl leading-tight font-semibold">
-              Ajouter des serveurs
-            </h2>
+            <PageTitle
+              id="add-title"
+              title="Ajouter des serveurs"
+              field={paste}
+            />
           </div>
           <div aria-busy={load.busy} className="flex flex-col gap-6">
             {pasting || lastRead === undefined ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="paste">Bloc mcpServers</Label>
                 <Textarea
-                  ref={lastRead === undefined ? undefined : focusOnMount}
+                  ref={lastRead === undefined ? paste : focusOnMount}
                   id="paste"
                   {...errorProps('paste-error', error !== undefined)}
                   rows={8}
@@ -349,15 +373,7 @@ export function AddPage({
                   value={text}
                   onChange={(e) => read(e.target.value)}
                 />
-                {error !== undefined && (
-                  <p
-                    id="paste-error"
-                    role="alert"
-                    className="text-sm text-(color:--destructive)"
-                  >
-                    {error}
-                  </p>
-                )}
+                <FieldError id="paste-error">{error}</FieldError>
               </div>
             ) : (
               <p
@@ -398,7 +414,7 @@ export function AddPage({
               </div>
             )}
 
-            <ul className="flex flex-col gap-6">
+            <ul ref={container} className="flex flex-col gap-6">
               {(load.busy ? [] : items).map((item) => (
                 <li
                   key={item.key}
@@ -460,6 +476,10 @@ export function AddPage({
                           <Radio
                             id={`collision-${item.key}-replace`}
                             name={`collision-${item.key}`}
+                            {...errorProps(
+                              `collision-${item.key}-error`,
+                              item.choiceMissing === true,
+                            )}
                             checked={item.collision === 'replace'}
                             onChange={() => choose(item, 'replace')}
                           />
@@ -472,6 +492,10 @@ export function AddPage({
                           <Radio
                             id={`collision-${item.key}-rename`}
                             name={`collision-${item.key}`}
+                            {...errorProps(
+                              `collision-${item.key}-error`,
+                              item.choiceMissing === true,
+                            )}
                             checked={item.collision === 'rename'}
                             onChange={() => choose(item, 'rename')}
                           />
@@ -496,6 +520,11 @@ export function AddPage({
                             </Button>
                           )}
                         </label>
+                        <FieldError id={`collision-${item.key}-error`}>
+                          {item.choiceMissing === true
+                            ? 'Choisissez de remplacer ou de renommer.'
+                            : undefined}
+                        </FieldError>
                       </fieldset>
                     </ResourceScope>
                   )}
@@ -510,6 +539,7 @@ export function AddPage({
                                 ...current,
                                 editor,
                                 collision: undefined,
+                                choiceMissing: false,
                                 etag: undefined,
                               },
                         )
@@ -525,10 +555,7 @@ export function AddPage({
 
             {!load.busy && pending.length > 0 && (
               <ResourceScope resource={importing}>
-                <div
-                  data-import-bar
-                  className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-3 border-t bg-(color:--background) px-4 py-3"
-                >
+                <StickyBar className="items-center justify-between gap-3">
                   <p className="text-sm">
                     {countOf(
                       pending.length,
@@ -545,7 +572,7 @@ export function AddPage({
                   >
                     Importer
                   </Button>
-                </div>
+                </StickyBar>
               </ResourceScope>
             )}
           </div>

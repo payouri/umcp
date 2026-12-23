@@ -327,7 +327,7 @@ function UnlistedSelected({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">Retenus sans tool</h3>
+      <h2 className="text-sm font-medium">Retenus sans tool</h2>
       <p className="text-sm text-(color:--muted-foreground)">
         Aucun Instantané de <span className="mono-inline">{server}</span> ne
         liste ces noms : ils n'exposent rien, et la Sélection s'applique si le
@@ -651,7 +651,7 @@ export function ProfileToolsPanel({
 
       {unlisted.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Masqués sans switch</h3>
+          <h2 className="text-sm font-medium">Masqués sans switch</h2>
           <p className="text-sm text-(color:--muted-foreground)">
             Aucun switch ne montre ces noms : aucun Instantané d'un Serveur du
             Profil ne les liste, ou leur serveur est en Sélection, qui ignore le

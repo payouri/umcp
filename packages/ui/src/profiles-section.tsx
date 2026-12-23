@@ -1,16 +1,24 @@
-import { useQuery } from '@tanstack/react-query';
-import type { Client, Problem, State, StateServer } from '@umcp/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ApiError,
+  type Client,
+  type Problem,
+  type State,
+  type StateServer,
+} from '@umcp/contracts';
 import { useId, useState } from 'react';
 import { Link } from 'wouter';
 import { ResourceScope, useInitialLoad } from './action.tsx';
 import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Switch } from './components/ui/switch.tsx';
 import { errorProps } from './field-state.ts';
+import { useErrorFocus } from './focus.ts';
 import { ProfileProblem } from './profile-page.tsx';
 import { failureText, useProfileWrites } from './profile-writes.ts';
 import {
@@ -92,6 +100,7 @@ export function ProfilesSection({
   client: Client;
   state: State;
 }) {
+  const queryClient = useQueryClient();
   const profiles = useQuery(profilesQueryOptions(client));
   const { resource, failure, setFailure, perform } = useProfileWrites(client);
   const load = useInitialLoad(profiles.isPending);
@@ -99,11 +108,33 @@ export function ProfilesSection({
   const [draftError, setDraftError] = useState<string>();
   const nameId = useId();
   const errorId = useId();
+  const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   const list = profiles.data?.profiles ?? [];
   const names = list.map(({ name }) => name);
   const current = state.default_profile;
   const loaded = profiles.data !== undefined && !load.busy;
+
+  // A 409 also stands for a Config file in error: the list, read again by then, tells them apart.
+  const nameTaken = (error: unknown) => {
+    if (!(error instanceof ApiError) || error.status !== 409) return false;
+    const reread = queryClient.getQueryData(
+      profilesQueryOptions(client).queryKey,
+    );
+    const refusal = profileNameError(
+      draft,
+      reread?.profiles.map(({ name }) => name) ?? [],
+    );
+    if (refusal === undefined) return false;
+    setDraftError(refusal);
+    focusError();
+    return true;
+  };
+
+  // A name already taken is said on sending only: once a create has reread the
+  // list, the name it just wrote would read as taken.
+  const nameError =
+    draftError ?? (draft === '' ? undefined : profileNameError(draft, []));
 
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -112,8 +143,16 @@ export function ProfilesSection({
     if (resource.blocked) return;
     const error = profileNameError(draft, names);
     setDraftError(error);
-    if (error !== undefined) return;
-    perform('create', { kind: 'create', name: draft }, () => setDraft(''));
+    if (error !== undefined) {
+      focusError();
+      return;
+    }
+    perform(
+      'create',
+      { kind: 'create', name: draft },
+      () => setDraft(''),
+      nameTaken,
+    );
   };
 
   return (
@@ -179,6 +218,7 @@ export function ProfilesSection({
             </div>
 
             <form
+              ref={container}
               onSubmit={submit}
               noValidate
               className="flex flex-col gap-2 sm:flex-row sm:items-start"
@@ -189,24 +229,16 @@ export function ProfilesSection({
                   id={nameId}
                   value={draft}
                   autoComplete="off"
-                  {...errorProps(errorId, draftError !== undefined)}
+                  {...errorProps(errorId, nameError !== undefined)}
                   onChange={(event) => {
                     setDraft(event.currentTarget.value);
                     setDraftError(undefined);
                   }}
                 />
-                {draftError !== undefined && (
-                  <p
-                    id={errorId}
-                    className="text-sm text-(color:--destructive)"
-                  >
-                    {draftError}
-                  </p>
-                )}
+                <FieldError id={errorId}>{nameError}</FieldError>
               </div>
               <Button
                 type="submit"
-                disabled={draft.length === 0}
                 working={resource.working('create')}
                 className="sm:mt-7"
               >

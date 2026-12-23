@@ -20,22 +20,6 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-function CardTitle({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<'h2'>) {
-  return (
-    <h2
-      data-slot="card-title"
-      className={cn('text-base leading-tight font-semibold', className)}
-      {...props}
-    >
-      {children}
-    </h2>
-  );
-}
-
 function CardDescription({ className, ...props }: React.ComponentProps<'p'>) {
   return (
     <p
@@ -59,4 +43,4 @@ function CardContent({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-export { Card, CardContent, CardDescription, CardHeader, CardTitle };
+export { Card, CardContent, CardDescription, CardHeader };

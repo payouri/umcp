@@ -115,7 +115,7 @@ const profileRow = async (name: string) => {
 const pageOf = async (name: string) => {
   const card = await profileRow(name);
   fireEvent.click(card.getByRole('link', { name: `Composer ${name}` }));
-  await screen.findByRole('heading', { level: 2, name });
+  await screen.findByRole('heading', { level: 1, name });
   return within(document.body);
 };
 
@@ -441,7 +441,7 @@ test('the visible tools of the page follow the draft, and the card follows the C
   expect(group()).toContain('0 / 1');
 });
 
-test('instructions over 4096 characters block the save', async () => {
+test('saving instructions over 4096 characters leads to them and writes nothing', async () => {
   const started = await open({ profiles: { workspace: ['echo'] } });
   const page = await pageOf('workspace');
   fireEvent.change(page.getByLabelText('Instructions du Profil'), {
@@ -450,8 +450,11 @@ test('instructions over 4096 characters block the save', async () => {
   const button: HTMLButtonElement = page.getByRole('button', {
     name: 'Enregistrer',
   });
-  expect(button.disabled).toBe(true);
+  expect(button.disabled).toBe(false);
   fireEvent.click(button);
+  const field = page.getByLabelText('Instructions du Profil');
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  expect(field.getAttribute('aria-invalid')).toBe('true');
   expect(puts(started)).toEqual([]);
 });
 
@@ -528,7 +531,7 @@ test('Back with a draft stays on the page until the dialog says to leave', async
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(page.getByText('1 changement')).toBeDefined();
   expect(
-    page.getByRole('heading', { level: 2, name: 'workspace' }),
+    page.getByRole('heading', { level: 1, name: 'workspace' }),
   ).toBeDefined();
 
   history.back();

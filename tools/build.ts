@@ -15,22 +15,51 @@ const root = resolve(import.meta.dir, '..');
 const { embedded, pinned } = installedTailwindVersions();
 assertTailwindVersion(embedded, pinned);
 
-// sonner adds its sheet through a <style> tag, which the CSP refuses: the
-// browser logs an error on each load. The UI sheet imports
-// sonner/dist/styles.css instead, and the call that adds the tag goes.
-const SONNER_INSERT_CSS = /^__insertCSS\(".*"\);$/m;
-async function loadSonnerWithoutStyleTag({ path }: { path: string }) {
-  const source = await readFile(path, 'utf8');
-  if (!SONNER_INSERT_CSS.test(source)) {
-    throw new Error(
-      `${path}: no __insertCSS call to remove, check how this sonner adds its styles`,
-    );
-  }
-  return {
-    contents: source.replace(SONNER_INSERT_CSS, ''),
-    loader: 'js' as const,
-  };
-}
+// The CSP refuses the <style> tags that libraries add: the browser logs an
+// error each time. The code that adds them goes, and the build stops when it is
+// no longer there to remove.
+const STYLE_TAGS = [
+  {
+    // The UI sheet imports sonner/dist/styles.css instead.
+    name: 'sonner-without-style-tag',
+    file: /[\\/]sonner[\\/]dist[\\/]index\.mjs$/,
+    code: /^__insertCSS\(".*"\);$/m,
+  },
+  {
+    // Radix locks the scroll behind a dialog or a list through this one.
+    name: 'scroll-lock-without-style-tag',
+    file: /[\\/]react-style-singleton[\\/]dist[\\/]es\d+[\\/]singleton\.js$/,
+    code: /^ *if \(\(stylesheet = makeStyleTag\(\)\)\) \{\n(?:.*;\n)+ *\}$/m,
+  },
+];
+
+const withoutStyleTag = ({
+  name,
+  file,
+  code,
+}: (typeof STYLE_TAGS)[number]): typeof tailwind => ({
+  name,
+  setup(build) {
+    let loaded = false;
+    build.onLoad({ filter: file }, async ({ path }) => {
+      loaded = true;
+      const source = await readFile(path, 'utf8');
+      if (!code.test(source)) {
+        throw new Error(
+          `${path}: no style tag to remove, check how this version adds its styles`,
+        );
+      }
+      return { contents: source.replace(code, ''), loader: 'js' };
+    });
+    build.onEnd(() => {
+      if (!loaded) {
+        throw new Error(
+          `${name}: no file matches ${file}, nothing was removed`,
+        );
+      }
+    });
+  },
+});
 
 // `bun build --compile` on the CLI ignores the `[serve.static]` plugins of
 // bunfig.toml, so the Tailwind plugin only runs through the JS API.
@@ -64,18 +93,7 @@ function build(target: Target) {
   // oxlint-disable-next-line no-restricted-globals -- Tailwind's plugin only applies through Bun.build
   return Bun.build({
     entrypoints: [resolve(root, 'packages/cli/src/main.ts')],
-    plugins: [
-      tailwind,
-      {
-        name: 'sonner-without-style-tag',
-        setup(build) {
-          build.onLoad(
-            { filter: /[\\/]sonner[\\/]dist[\\/]index\.mjs$/ },
-            loadSonnerWithoutStyleTag,
-          );
-        },
-      },
-    ],
+    plugins: [tailwind, ...STYLE_TAGS.map(withoutStyleTag)],
     // Without these the UI bundle ships React's development build.
     minify: true,
     define: { 'process.env.NODE_ENV': '"production"' },

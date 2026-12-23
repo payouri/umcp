@@ -80,17 +80,18 @@ test('the export needs the passphrase twice, then downloads the age file', async
   fireEvent.change(screen.getByLabelText('Phrase de passe'), {
     target: { value: PASSPHRASE },
   });
-  expect(submit.disabled).toBe(true);
+  fireEvent.click(submit);
+  expect(gateway?.requests).not.toContain('POST /api/backup/export');
   fireEvent.change(screen.getByLabelText('Confirmer la phrase de passe'), {
     target: { value: 'something else' },
   });
   await screen.findByText(/ne sont pas identiques/);
-  expect(submit.disabled).toBe(true);
+  fireEvent.click(submit);
+  expect(gateway?.requests).not.toContain('POST /api/backup/export');
 
   fireEvent.change(screen.getByLabelText('Confirmer la phrase de passe'), {
     target: { value: PASSPHRASE },
   });
-  expect(submit.disabled).toBe(false);
   fireEvent.click(submit);
 
   await screen.findByText(/est téléchargé/);

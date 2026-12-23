@@ -78,7 +78,7 @@ test('opened directly, the page is busy and never says the server does not exist
   gate.release();
   await settle();
   act(() => clock.advance(clock.minDuration));
-  await screen.findByRole('heading', { name: 'a', level: 2 });
+  await screen.findByRole('heading', { name: 'a', level: 1 });
   expect(document.body.textContent).not.toContain('Aucun serveur');
   expect(spinners().length).toBe(0);
 });
@@ -99,7 +99,7 @@ test('the entry editor shows a delayed spinner on its first load, not the placeh
     </Router>,
   );
 
-  await screen.findByRole('heading', { name: 'a', level: 2 });
+  await screen.findByRole('heading', { name: 'a', level: 1 });
   await openEntry();
   await settle();
   expect(document.body.textContent).not.toContain('Chargement');
@@ -162,11 +162,11 @@ test('a removal keeps the page and its spinner until the indicator is done, then
   );
   await openEntry();
   fireEvent.click(await screen.findByRole('button', { name: 'Retirer' }));
-  const dialog = await screen.findByRole('alertdialog');
+  const dialog = await screen.findByRole('dialog');
   const confirm = within(dialog).getByRole('button', {
     name: 'Confirmer le retrait',
   });
-  await waitFor(() => expect(confirm.getAttribute('disabled')).toBeNull());
+  await waitFor(() => expect(confirm.getAttribute('aria-disabled')).toBeNull());
   fireEvent.click(confirm);
   await waitFor(() =>
     expect(gateway?.requests).toContain('DELETE /api/servers/a'),
@@ -176,7 +176,7 @@ test('a removal keeps the page and its spinner until the indicator is done, then
 
   gate.release();
   await settle();
-  expect(screen.queryByRole('alertdialog')).not.toBeNull();
+  expect(screen.queryByRole('dialog')).not.toBeNull();
   expect(location.pathname).toBe('/ui/servers/a');
   act(() => clock.advance(clock.minDuration));
   await waitFor(() => expect(location.pathname).toBe('/ui/'));

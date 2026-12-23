@@ -107,17 +107,20 @@
 }
 
 /* Outside any layer: the controls also carry outline-none, a utility, and the
-   utilities layer comes after components, so a layered ring would lose. */
-.focus-ring:focus-visible {
+   utilities layer comes after components, so a layered ring would lose.
+   data-focus-shown (src/focus.ts) marks a focus moved from code: after a click,
+   :focus-visible may not match a radio, a list or a file field. */
+.focus-ring:focus-visible,
+.focus-ring[data-focus-shown]:focus {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   box-shadow: 0 0 calc(10px * var(--halo))
     color-mix(in oklab, var(--ring) 60%, transparent);
 }
 
-/* The sticky import bar must not cover a field the keyboard scrolls into view:
+/* A sticky action bar must not cover a field the focus scrolls into view:
    the page keeps the bar's height (and the focus ring's) free at the bottom. */
-html:has([data-import-bar]) {
+html:has([data-sticky-bar]) {
   scroll-padding-bottom: 6rem;
 }
 

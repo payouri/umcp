@@ -9,6 +9,7 @@ import { Button } from './components/ui/button.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { GlobalBanner, NoProblems, useBannerState } from './global-banner.tsx';
 import { Nav } from './nav.tsx';
+import { MAIN_ID } from './skip-link.tsx';
 
 export function whoamiQueryOptions(client: Client) {
   return queryOptions({
@@ -20,7 +21,7 @@ export function whoamiQueryOptions(client: Client) {
 
 export type ShellState = ReturnType<typeof useBannerState>;
 
-/** The frame of a screen: the title, the screens, the Jeton in use and the logout. */
+/** The frame of a screen: the brand, the screens, the Jeton in use and the logout. */
 export function Shell({
   client,
   onLogout,
@@ -38,9 +39,7 @@ export function Shell({
     <div className="flex min-h-dvh flex-col">
       <div className="header-rule">
         <header className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 pt-3 md:flex-nowrap md:pt-0">
-          <h1 className="flex shrink-0 items-center">
-            <Brand to="/" />
-          </h1>
+          <Brand to="/" className="shrink-0" />
           <Nav />
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 py-2 md:order-last">
             <NoProblems state={state} unreachable={unreachable} />
@@ -64,7 +63,11 @@ export function Shell({
           </div>
         </header>
       </div>
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6">
+      <main
+        id={MAIN_ID}
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 outline-none"
+      >
         <GlobalBanner
           state={state}
           unseen={seen.unseen}
@@ -74,7 +77,7 @@ export function Shell({
         {typeof children === 'function'
           ? children({ state, seen, unreachable })
           : children}
-      </div>
+      </main>
     </div>
   );
 }

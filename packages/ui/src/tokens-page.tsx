@@ -16,13 +16,16 @@ import {
 import { Alert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { CopyButton } from './copy-button.tsx';
 import { errorProps } from './field-state.ts';
+import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
+import { PageTitle } from './page-title.tsx';
 import { tokenCreateResource, tokenResource } from './resource-keys.ts';
 import { Shell, whoamiQueryOptions } from './shell.tsx';
 
@@ -120,25 +123,38 @@ function NewTokenForm({
   const resource = useResource(tokenCreateResource);
   const [name, setName] = useState('');
   const [failure, setFailure] = useState<string>();
+  const [refusal, setRefusal] = useState<string>();
+  const { container, focusError } = useErrorFocus<HTMLFormElement>();
   const validName = SERVER_NAME_PATTERN.test(name);
-  // An empty field is not an error yet: the button stays off until a name is typed.
-  const nameInvalid = name !== '' && !validName;
+  const nameError =
+    name === '' || validName
+      ? refusal
+      : 'Minuscules, chiffres et tirets, en commençant par une lettre ou un chiffre, 32 caractères au plus.';
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validName) return;
+    if (!validName) {
+      if (name === '') setRefusal('Donnez un nom au Jeton.');
+      focusError();
+      return;
+    }
     void resource.run(() => create.mutateAsync(name), {
-      onStart: () => setFailure(undefined),
+      onStart: () => {
+        setFailure(undefined);
+        setRefusal(undefined);
+      },
       onSuccess: (token) => {
         onCreated(token);
         setName('');
       },
-      onError: (error) =>
-        setFailure(
-          error instanceof ApiError && error.status === 409
-            ? 'Un Jeton porte déjà ce nom.'
-            : 'Impossible de créer le Jeton.',
-        ),
+      onError: (error) => {
+        if (error instanceof ApiError && error.status === 409) {
+          setRefusal('Un Jeton porte déjà ce nom.');
+          focusError();
+        } else {
+          setFailure('Impossible de créer le Jeton.');
+        }
+      },
     });
   };
 
@@ -146,34 +162,29 @@ function NewTokenForm({
     <div className="flex flex-col gap-3">
       <ResourceScope resource={resource}>
         <form
+          ref={container}
           onSubmit={submit}
           aria-label="Nouveau Jeton"
-          className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-end"
+          className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-start"
         >
           <div className="flex flex-1 flex-col gap-2">
             <Label htmlFor="new-token-name">Nom du Jeton</Label>
             <Input
               id="new-token-name"
               className="mono-inline"
-              {...errorProps('new-token-name-error', nameInvalid)}
+              {...errorProps('new-token-name-error', nameError !== undefined)}
               autoComplete="off"
               spellCheck={false}
               placeholder="agent-ci"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setRefusal(undefined);
+              }}
             />
-            {nameInvalid && (
-              <p
-                id="new-token-name-error"
-                role="alert"
-                className="text-sm text-(color:--destructive)"
-              >
-                Minuscules, chiffres et tirets, en commençant par une lettre ou
-                un chiffre, 32 caractères au plus.
-              </p>
-            )}
+            <FieldError id="new-token-name-error">{nameError}</FieldError>
           </div>
-          <Button type="submit" disabled={!validName} working>
+          <Button type="submit" working className="md:mt-7">
             Créer un Jeton
           </Button>
         </form>
@@ -202,7 +213,7 @@ function TokenRow({
   return (
     <li className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) md:flex-row md:items-center md:gap-6">
       <div className="flex min-w-0 items-center gap-3 md:w-64">
-        <h3 className="truncate mono-inline font-medium">{token.name}</h3>
+        <h2 className="truncate mono-inline font-medium">{token.name}</h2>
         {own && <Badge>Utilisé par cette UI</Badge>}
       </div>
       <dl className="grid flex-1 gap-3 text-sm md:grid-cols-2">
@@ -305,9 +316,7 @@ export function TokensPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <h2 id="tokens-title" className="text-xl font-semibold">
-          Jetons
-        </h2>
+        <PageTitle id="tokens-title" title="Jetons" />
         <p className="text-sm text-(color:--muted-foreground)">
           Un Jeton par Agent. Sa valeur s'affiche une seule fois, à sa création.
         </p>

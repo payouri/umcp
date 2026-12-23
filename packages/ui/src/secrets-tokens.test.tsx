@@ -310,7 +310,7 @@ test('a Jeton name the pattern rejects says why, starting with the first charact
   );
   expect(screen.getByRole('button', { name: 'Créer un Jeton' })).toHaveProperty(
     'disabled',
-    true,
+    false,
   );
 });
 
@@ -466,7 +466,6 @@ test('the openapi box is saved with the one button, which then shows the URL of 
   const save = screen.getByRole('button', { name: 'Enregistrer' });
   await waitFor(() => expect(box.getAttribute('aria-disabled')).toBeNull());
   expect((box as HTMLInputElement).checked).toBe(false);
-  expect(save.hasAttribute('disabled')).toBe(true);
   expect(screen.queryAllByTestId('openapi-url').length).toBe(0);
 
   const timers = started.platform.pendingTimers;
@@ -474,7 +473,6 @@ test('the openapi box is saved with the one button, which then shows the URL of 
   // Checked but not saved: no URL yet, and nothing sent.
   expect(screen.queryAllByTestId('openapi-url').length).toBe(0);
   expect(started.requests).not.toContain('PATCH /api/settings');
-  expect(save.hasAttribute('disabled')).toBe(false);
   fireEvent.click(save);
   await waitFor(() =>
     expect(started.requests).toContain('PATCH /api/settings'),
@@ -482,7 +480,6 @@ test('the openapi box is saved with the one button, which then shows the URL of 
   expect((await screen.findByTestId('openapi-url')).textContent).toBe(
     'http://127.0.0.1:7337/api/openapi.json',
   );
-  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(true));
   // The Gateway serves the setting once the watcher reloads the file: a clock
   // moved before the file event lands would leave that reload pending.
   await waitFor(() =>
@@ -502,11 +499,15 @@ test('saving sends the changed settings only, and the delay is checked before it
   const save = screen.getByRole('button', { name: 'Enregistrer' });
   await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
   expect((input as HTMLInputElement).value).toBe('10m');
-  expect(save.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(save);
+  expect(await screen.findByText('Aucun réglage n’a changé.')).toBeDefined();
 
   fireEvent.change(input, { target: { value: 'soon' } });
-  expect(await screen.findByText(/Ni une durée/)).toBeDefined();
-  expect(save.hasAttribute('disabled')).toBe(true);
+  const reason = await screen.findByText(/Ni une durée/);
+  expect(input.getAttribute('aria-describedby')).toContain(reason.id);
+  fireEvent.click(save);
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect(started.requests).not.toContain('PATCH /api/settings');
   fireEvent.change(input, { target: { value: 'never' } });
   fireEvent.click(save);
   await waitFor(() =>
@@ -514,7 +515,7 @@ test('saving sends the changed settings only, and the delay is checked before it
       ['PATCH /api/settings'],
     ),
   );
-  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(true));
+  await waitFor(() => expect(save.hasAttribute('aria-disabled')).toBe(false));
 
   const level = await screen.findByLabelText('Niveau de journal');
   await chooseOption(level, 'debug');
@@ -547,7 +548,6 @@ test('a setting that does not go through is named, and the others are saved', as
   expect(settings.idleTimeout).toBe('never');
   expect(settings.logLevel).not.toBe('debug');
   expect(level.textContent).toBe('debug');
-  expect(save.hasAttribute('disabled')).toBe(false);
 }, 15_000);
 
 test('the global Problems banner shows on the Secrets screen, and a Secret Problem leads to its row', async () => {

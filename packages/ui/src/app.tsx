@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Route, Switch } from 'wouter';
 import { ActionsProvider, type Clock, DEFAULT_CLOCK } from './action.tsx';
 import { AddPage } from './add-page.tsx';
+import { ArrivalsProvider, createArrivals } from './arrival.tsx';
 import { BackupPage } from './backup-page.tsx';
 import { Dashboard } from './dashboard.tsx';
 import { LeaveGuardProvider } from './leave-guard.tsx';
@@ -11,6 +12,7 @@ import { Login } from './login.tsx';
 import { OrphanOffer } from './orphan-offer.tsx';
 import { SecretsPage } from './secrets-page.tsx';
 import { SettingsPage } from './settings-page.tsx';
+import { SkipLink } from './skip-link.tsx';
 import { clearToken, readToken, saveToken } from './token-store.ts';
 import { TokensPage } from './tokens-page.tsx';
 
@@ -25,6 +27,7 @@ export function App({
 }) {
   const [token, setToken] = useState(readToken);
   const [notice, setNotice] = useState<string>();
+  const [arrivals] = useState(createArrivals);
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
@@ -42,10 +45,11 @@ export function App({
     (reason?: string) => {
       clearToken();
       queryClient.clear();
+      arrivals.expect();
       setNotice(reason);
       setToken(undefined);
     },
-    [queryClient],
+    [queryClient, arrivals],
   );
   // A refused Jeton, from any query or mutation, sends back to the login page.
   useEffect(() => {
@@ -74,6 +78,7 @@ export function App({
       notice={notice}
       onLogin={(value) => {
         saveToken(value);
+        arrivals.expect();
         setNotice(undefined);
         setToken(value);
       }}
@@ -86,37 +91,40 @@ export function App({
   return (
     <QueryClientProvider client={queryClient}>
       <ActionsProvider clock={clock}>
-        {client === undefined ? (
-          login
-        ) : (
-          <LeaveGuardProvider>
-            <OrphanOffer client={client} />
-            <Switch>
-              <Route path="/add">
-                <AddPage
-                  client={client}
-                  onLogout={signOut}
-                  onRefused={refused}
-                />
-              </Route>
-              <Route path="/secrets">
-                <SecretsPage client={client} onLogout={signOut} />
-              </Route>
-              <Route path="/backup">
-                <BackupPage client={client} onLogout={signOut} />
-              </Route>
-              <Route path="/settings">
-                <SettingsPage client={client} onLogout={signOut} />
-              </Route>
-              <Route path="/tokens">
-                <TokensPage client={client} onLogout={signOut} />
-              </Route>
-              <Route>
-                <Dashboard client={client} onLogout={signOut} />
-              </Route>
-            </Switch>
-          </LeaveGuardProvider>
-        )}
+        <ArrivalsProvider arrivals={arrivals}>
+          {client === undefined ? (
+            login
+          ) : (
+            <LeaveGuardProvider>
+              <SkipLink />
+              <OrphanOffer client={client} />
+              <Switch>
+                <Route path="/add">
+                  <AddPage
+                    client={client}
+                    onLogout={signOut}
+                    onRefused={refused}
+                  />
+                </Route>
+                <Route path="/secrets">
+                  <SecretsPage client={client} onLogout={signOut} />
+                </Route>
+                <Route path="/backup">
+                  <BackupPage client={client} onLogout={signOut} />
+                </Route>
+                <Route path="/settings">
+                  <SettingsPage client={client} onLogout={signOut} />
+                </Route>
+                <Route path="/tokens">
+                  <TokensPage client={client} onLogout={signOut} />
+                </Route>
+                <Route>
+                  <Dashboard client={client} onLogout={signOut} />
+                </Route>
+              </Switch>
+            </LeaveGuardProvider>
+          )}
+        </ArrivalsProvider>
       </ActionsProvider>
     </QueryClientProvider>
   );

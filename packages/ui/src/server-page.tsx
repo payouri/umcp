@@ -35,6 +35,7 @@ import {
   writeSecrets,
 } from './entry-api.ts';
 import { EntryEditor } from './entry-editor.tsx';
+import { useErrorFocus } from './focus.ts';
 import { useLeaveGuard } from './leave-guard.tsx';
 import {
   moveLabel,
@@ -112,6 +113,7 @@ function Editing({
         ).faults,
   );
   const [message, setMessage] = useState<string>();
+  const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   // The queries are read again inside the action: the indicator waits for the
   // screen to be up to date before it gives way.
@@ -153,6 +155,7 @@ function Editing({
         setFaults(found);
         setMessage(undefined);
         if (found.length === 0) toast.success('Entrée enregistrée.');
+        else focusError();
       },
       onError: (error) => {
         const refusal: Refusal = refusalOf(error);
@@ -162,6 +165,7 @@ function Editing({
           );
         } else if (refusal.kind === 'invalid') {
           setFaults(refusal.faults);
+          if (refusal.faults.length > 0) focusError();
           setMessage(
             refusal.faults.length === 0
               ? "Le Gateway a refusé l'entrée."
@@ -194,6 +198,7 @@ function Editing({
   return (
     <ResourceScope resource={resource}>
       <form
+        ref={container}
         className="flex flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();

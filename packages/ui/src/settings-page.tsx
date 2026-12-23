@@ -19,12 +19,15 @@ import {
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Select, SelectItem } from './components/ui/select.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { CopyButton } from './copy-button.tsx';
 import { errorProps } from './field-state.ts';
+import { useErrorFocus } from './focus.ts';
+import { PageTitle } from './page-title.tsx';
 import { settingsResource } from './resource-keys.ts';
 import { Shell } from './shell.tsx';
 
@@ -64,6 +67,7 @@ function SettingsForm({
   const resource = useResource(settingsResource);
   const [draft, setDraft] = useState<Draft>({});
   const [failure, setFailure] = useState<string>();
+  const { container, focusError } = useErrorFocus<HTMLFormElement>();
 
   const idle = settings.idleTimeout ?? DEFAULT_IDLE_TIMEOUT;
   const level = settings.logLevel ?? LOG_LEVEL_DEFAULT;
@@ -96,7 +100,14 @@ function SettingsForm({
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (changed.length === 0 || idleInvalid) return;
+    if (idleInvalid) {
+      focusError();
+      return;
+    }
+    if (changed.length === 0) {
+      toast('Aucun réglage n’a changé.');
+      return;
+    }
     const writes = changed.map((name) => ({ name, write: writeOf(name) }));
     void resource.run(
       async () => {
@@ -143,6 +154,7 @@ function SettingsForm({
   return (
     <ResourceScope resource={resource}>
       <form
+        ref={container}
         onSubmit={save}
         aria-label="Réglages globaux"
         className="flex flex-col gap-5 rounded-(--radius-card) border bg-(color:--card) p-4"
@@ -204,15 +216,11 @@ function SettingsForm({
             Une durée comme <code>10m</code> ou <code>{IDLE_NEVER}</code> pour
             garder les serveurs lancés. Une entrée qui fixe le sien le garde.
           </p>
-          {idleInvalid && (
-            <p
-              id="idle-timeout-error"
-              role="alert"
-              className="text-sm text-(color:--destructive)"
-            >
-              Ni une durée ni «&nbsp;{IDLE_NEVER}&nbsp;».
-            </p>
-          )}
+          <FieldError id="idle-timeout-error">
+            {idleInvalid ? (
+              <>Ni une durée ni «&nbsp;{IDLE_NEVER}&nbsp;».</>
+            ) : undefined}
+          </FieldError>
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="log-level">{SETTING_LABEL.logLevel}</Label>
@@ -236,11 +244,7 @@ function SettingsForm({
           </Alert>
         )}
         <div>
-          <Button
-            type="submit"
-            working={resource.working('save')}
-            disabled={changed.length === 0 || idleInvalid}
-          >
+          <Button type="submit" working={resource.working('save')}>
             Enregistrer
           </Button>
         </div>
@@ -271,9 +275,7 @@ export function SettingsPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <h2 id="settings-title" className="text-xl font-semibold">
-          Réglages
-        </h2>
+        <PageTitle id="settings-title" title="Réglages" />
         <p className="text-sm text-(color:--muted-foreground)">
           Les réglages du Gateway. Un seul bouton les enregistre.
         </p>

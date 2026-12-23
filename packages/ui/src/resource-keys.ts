@@ -31,15 +31,15 @@ export type ServerLabel =
   | 'disable'
   | 'restart'
   | 'stop'
-  | 'remove'
   | 'save'
+  | ConfirmLabel
   | `move:${number}`;
 export type ProfileLabel =
   | 'create'
   | 'save'
   | 'default-profile'
   | 'default-enabled'
-  | `delete:${string}`;
+  | ConfirmLabel;
 
 export const secretResource = (name: string) =>
   key<SecretLabel>(`secret:${name}`);
@@ -61,5 +61,3 @@ export const leaveResource = key<ConfirmLabel>('leave');
 
 /** The move to the Coffre writes every plain value, but only the button clicked shows it. */
 export const moveLabel = (lineId: number): `move:${number}` => `move:${lineId}`;
-export const deleteProfileLabel = (name: string): `delete:${string}` =>
-  `delete:${name}`;

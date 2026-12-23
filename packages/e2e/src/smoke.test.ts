@@ -187,6 +187,17 @@ test('the toasts are styled by the sheet, since the CSP refuses the style tag so
   expect(script.includes('[data-sonner-toaster]')).toBe(false);
 });
 
+test('opening a dialog or a list adds no style tag, which the CSP would refuse', async () => {
+  const index = await (await fetch(`${binary.origin}/ui/`)).text();
+  const js = /src="([^"]+\.js)"/.exec(index)?.[1];
+  if (js === undefined) throw new Error(`the index links no script:\n${index}`);
+
+  const script = await (await fetch(`${binary.origin}${js}`)).text();
+  // The scroll lock of Radix is there, without the code that fills its tag.
+  expect(script.includes('data-scroll-locked')).toBe(true);
+  expect(script.includes('styleSheet.cssText')).toBe(false);
+});
+
 test('the pulse of a working control stops under prefers-reduced-motion', async () => {
   const index = await (await fetch(`${binary.origin}/ui/`)).text();
   const css = /href="([^"]+\.css)"/.exec(index)?.[1];

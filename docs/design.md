@@ -406,10 +406,38 @@ Fond `--card`, bordure 1 px de la couleur d'état, témoin ou icône de cette co
 
 ### Inputs / Fields
 
-Champ, zone de texte, liste : 34 px de haut, fond transparent, bordure `--input`, `--radius`. Placeholder en `--muted-foreground`. En erreur : bordure `--destructive`, `aria-invalid="true"`, message en `--destructive` sous le champ, relié par `aria-describedby`. Les valeurs techniques s'y saisissent en mono.
+Champ, zone de texte, liste : 34 px de haut, fond transparent, bordure `--input`, `--radius`. Placeholder en `--muted-foreground`. En erreur : bordure `--destructive`, `aria-invalid="true"`, message en `--destructive` sous le champ (`FieldError`), relié par `aria-describedby`. Quand un champ d'une rangée a un message, les autres restent alignés en haut. Les valeurs techniques s'y saisissent en mono.
 
 - **Switch.** 36 × 20 px. Éteint : bordure et pouce `--input`. Allumé : fond et bordure `--primary`, pouce `--primary-foreground`.
 - **Case à cocher.** Native, 16 px, `accent-color: var(--primary)`.
+
+### Envoi d'un formulaire
+
+Le bouton d'envoi reste actif, et l'envoi mène au champ en erreur. Un bouton éteint ne dit pas ce qui manque, et un lecteur d'écran ne le trouve pas toujours.
+
+- Une saisie vide n'est marquée qu'à l'envoi. Une saisie invalide l'est pendant la frappe.
+- À l'envoi, tous les champs en erreur sont marqués, et le premier dans l'ordre de la page prend le focus (`useErrorFocus`). Une section repliée s'ouvre d'abord. Une faute qu'aucun champ ne porte mène à la liste des erreurs.
+- L'anneau se voit même après un clic de souris, sur un radio, une liste ou un champ de fichier compris (`focusWithRing`).
+- Un refus du Gateway qui vise un champ suit la même règle : Jeton refusé, nom déjà pris, phrase de passe fausse. Un autre échec reste une alerte, et le focus ne bouge pas.
+- Le message dit quoi faire : « Donnez un nom au Jeton. »
+
+Seule l'action en cours bloque le bouton (§11.6).
+
+### Arrivée sur une page
+
+Chaque page a un seul `h1`, posé par `PageTitle`, qui écrit aussi le titre de l'onglet (« Jetons · umcp ») et reçoit le focus. Il est là pendant le chargement, et quand la page ou ce qu'elle nomme n'existe pas.
+
+| Arrivée | Défilement | Focus |
+|---|---|---|
+| Lien vers un élément précis (bandeau des Problèmes) | jusqu'à l'élément | l'élément |
+| `/add` et la connexion | en haut | leur champ, avec l'anneau |
+| Autre page, par un lien ou par le code | en haut | le `h1`, sans anneau |
+| Précédent ou Suivant | la position quittée, une fois le contenu chargé | le `h1`, sans anneau |
+| Premier chargement | celui du navigateur | celui du navigateur, sauf `/add` et la connexion |
+
+Seules `/add` et la connexion sont faites pour une action. Une page qui contient aussi un formulaire s'ouvre sur son titre. Un départ que l'opérateur annule ne bouge ni la page ni le brouillon.
+
+« Aller au contenu » est le premier arrêt de Tab. Il ne se voit qu'avec le focus.
 
 ### Navigation
 
@@ -419,7 +447,7 @@ Champ, zone de texte, liste : 34 px de haut, fond transparent, bordure `--input`
 ### Cards / Containers
 
 - **Carte.** Fond `--card`, bordure `--border`, rayon de 3 px, pas d'ombre en sombre. Titre en 16 px 600.
-- **Dialogue.** Fond `--card`, bordure `--primary`, rayon de 4 px, sur `--overlay`. Titre en 16 px 600, boutons alignés à droite. L'action destructive est à droite, et le focus va d'abord sur « Annuler ».
+- **Dialogue.** Fond `--card`, bordure `--primary`, rayon de 4 px, sur `--overlay`. Titre en 16 px 600, boutons alignés à droite. L'action destructive est à droite, et le focus va d'abord sur « Annuler ». À la fermeture, il revient à ce qui a ouvert le dialogue, ou au `h1` si ce contrôle n'existe plus. Toute action destructive passe par `ConfirmDialog`.
 - **Toast (sonner).** Fond `--secondary`, bordure `--border`, rayon de 3 px, ombre en clair seulement. Ses styles viennent de `styles.css`, la CSP refusant le `<style>` que sonner injecte.
 
 ### Liste de serveurs
@@ -432,7 +460,7 @@ Un `<details>` natif, pour ce qui sert rarement : les « Réglages avancés » d
 
 ### Barre d'action collée
 
-La barre d'une page dont la liste peut s'allonger (l'ajout de serveurs) : `position: sticky` au bas de l'écran, fond `--background`, filet de 1 px `--border` au-dessus, 12 px de marge verticale. À gauche, le compte en 14 px (« 2 entrées à importer »), à droite l'action principale de la zone, seule en `--primary`. Elle n'a ni ombre ni halo, et disparaît quand il n'y a plus rien à faire. Elle ne cache ni le dernier champ de la page, puisqu'elle est dans le flux, ni un champ atteint au clavier : `styles.css` réserve sa hauteur en `scroll-padding-bottom` tant qu'elle est là (`[data-import-bar]`).
+La barre d'une page dont la liste peut s'allonger (l'ajout de serveurs, le brouillon d'un Profil) : `position: sticky` au bas de l'écran, fond `--background`, filet de 1 px `--border` au-dessus, 12 px de marge verticale. À gauche, le compte en 14 px (« 2 entrées à importer »), à droite l'action principale de la zone, seule en `--primary`. Elle n'a ni ombre ni halo, et disparaît quand il n'y a plus rien à faire. Elle ne cache ni le dernier champ de la page, puisqu'elle est dans le flux, ni un champ atteint au clavier : `styles.css` réserve sa hauteur en `scroll-padding-bottom` tant qu'elle est là (`[data-sticky-bar]`).
 
 ### Bloc de code et stderr
 
@@ -440,7 +468,7 @@ Fond `--background`, bordure `--border`, mono 13 px, interligne de 1,5. Le texte
 
 ### Focus et cycle d'action
 
-- **Anneau de focus.** `outline: 2px solid var(--ring)`, décalé de 2 px, avec halo en sombre. Le même sur tous les contrôles.
+- **Anneau de focus.** `outline: 2px solid var(--ring)`, décalé de 2 px, avec halo en sombre. Le même sur tous les contrôles. Quand le code déplace le focus vers un champ, `data-focus-shown` le montre jusqu'à ce que le focus en parte.
 - **En cours (`data-pending`).** Inchangé : opacité 50 % sur les contrôles de la ressource, `pending-pulse` sur le contrôle qui travaille, `pending-bar` en `--ring` sous la liste qui travaille.
 
 ## Do's and Don'ts

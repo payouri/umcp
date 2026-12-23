@@ -21,12 +21,15 @@ import {
 import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
+import { useErrorFocus } from './focus.ts';
 import { formatDate } from './format.ts';
+import { PageTitle } from './page-title.tsx';
 import { SECRET_TOO_SHORT_TEXT } from './problem-text.ts';
 import { type SecretLabel, secretResource } from './resource-keys.ts';
 import { secretRowId } from './secret-row-id.ts';
@@ -58,13 +61,26 @@ function NewSecretForm({
   const [value, setValue] = useState('');
   const [failed, setFailed] = useState<string>();
   const resource = useResource(secretResource(name));
+  // An empty field is not an error until it is sent.
+  const [nameMissing, setNameMissing] = useState(false);
+  const { container, focusError } = useErrorFocus<HTMLFormElement>();
   const validName = SECRET_NAME_PATTERN.test(name);
-  // An empty field is not an error yet: the button stays off until a name is typed.
-  const nameInvalid = name !== '' && !validName;
+  const nameError =
+    name === ''
+      ? nameMissing
+        ? 'Donnez un nom au Secret.'
+        : undefined
+      : validName
+        ? undefined
+        : 'Lettres, chiffres et _ . / -, en commençant par une lettre ou un chiffre, 128 caractères au plus.';
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!validName) return;
+    if (!validName) {
+      setNameMissing(name === '');
+      focusError();
+      return;
+    }
     void resource.run(() => write.mutateAsync({ name, value }), {
       label: 'create',
       onStart: () => {
@@ -83,32 +99,27 @@ function NewSecretForm({
   return (
     <ResourceScope resource={resource}>
       <form
+        ref={container}
         onSubmit={submit}
         aria-label="Nouveau Secret"
-        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-end"
+        className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 md:flex-row md:items-start"
       >
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="new-secret-name">Nom du Secret</Label>
           <Input
             id="new-secret-name"
             className="mono-inline"
-            {...errorProps('new-secret-name-error', nameInvalid)}
+            {...errorProps('new-secret-name-error', nameError !== undefined)}
             autoComplete="off"
             spellCheck={false}
             placeholder="heroku/HEROKU_API_KEY"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNameMissing(false);
+            }}
           />
-          {nameInvalid && (
-            <p
-              id="new-secret-name-error"
-              role="alert"
-              className="text-sm text-(color:--destructive)"
-            >
-              Lettres, chiffres et _ . / -, en commençant par une lettre ou un
-              chiffre, 128 caractères au plus.
-            </p>
-          )}
+          <FieldError id="new-secret-name-error">{nameError}</FieldError>
         </div>
         <div className="flex flex-1 flex-col gap-2">
           <Label htmlFor="new-secret-value">Valeur</Label>
@@ -121,8 +132,8 @@ function NewSecretForm({
         </div>
         <Button
           type="submit"
-          disabled={!validName}
           working={resource.working('create')}
+          className="md:mt-7"
         >
           Enregistrer
         </Button>
@@ -238,9 +249,9 @@ function SecretRow({
         className="flex flex-col gap-3 rounded-(--radius-card) border bg-(color:--card) p-4 text-(color:--card-foreground) outline-none focus:outline-2 focus:-outline-offset-2 focus:outline-(color:--ring)"
       >
         <div className="flex flex-wrap items-center gap-3">
-          <h3 className="min-w-0 truncate mono-inline font-medium">
+          <h2 className="min-w-0 truncate mono-inline font-medium">
             {secret.name}
-          </h3>
+          </h2>
           <Badge variant={SECRET_STATE_VARIANTS[secret.state]}>
             {SECRET_STATE_LABELS[secret.state]}
           </Badge>
@@ -382,9 +393,7 @@ export function SecretsPage({
         aria-busy={load.busy}
         className="flex flex-col gap-3"
       >
-        <h2 id="secrets-title" className="text-xl font-semibold">
-          Secrets
-        </h2>
+        <PageTitle id="secrets-title" title="Secrets" />
         <p className="text-sm text-(color:--muted-foreground)">
           Une valeur s'écrit et ne se relit jamais, pas même en aperçu.
         </p>

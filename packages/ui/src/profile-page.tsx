@@ -15,11 +15,15 @@ import { BackLink } from './back-link.tsx';
 import { Alert, DismissibleAlert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
+import { FieldError } from './components/ui/field-error.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Spinner } from './components/ui/spinner.tsx';
 import { Textarea } from './components/ui/textarea.tsx';
+import { ConfirmDialog } from './confirm-dialog.tsx';
 import { errorProps } from './field-state.ts';
+import { useErrorFocus } from './focus.ts';
 import { useLeaveGuard } from './leave-guard.tsx';
+import { PageTitle } from './page-title.tsx';
 import { problemText } from './problem-text.ts';
 import {
   draftChanges,
@@ -41,8 +45,13 @@ import {
   toggleMember,
   toolCount,
 } from './profiles-model.ts';
-import { type ProfileAction, profilesQueryOptions } from './profiles-state.ts';
-import { deleteProfileLabel, type ProfileLabel } from './resource-keys.ts';
+import {
+  type ProfileAction,
+  profilesQueryOptions,
+  useProfileAction,
+} from './profiles-state.ts';
+import { profilesResource } from './resource-keys.ts';
+import { StickyBar } from './sticky-bar.tsx';
 import { ToolCountLine } from './tool-count-line.tsx';
 
 export function ProfileProblem({ problem }: { problem: Problem }) {
@@ -76,6 +85,7 @@ function InstructionsEditor({
   onChange: (text: string | undefined) => void;
 }) {
   const counterId = useId();
+  const errorId = useId();
 
   return (
     <div className="flex flex-col gap-2">
@@ -84,21 +94,18 @@ function InstructionsEditor({
         id={id}
         value={text}
         rows={6}
-        {...errorProps(counterId, blocked, counterId)}
+        {...errorProps(errorId, blocked, counterId)}
         placeholder="Vide : Claude Code reçoit le texte assemblé des Serveurs."
         onChange={(event) => onChange(event.currentTarget.value)}
       />
-      <p
-        id={counterId}
-        className={
-          blocked
-            ? 'text-sm text-(color:--destructive)'
-            : 'text-sm text-(color:--muted-foreground)'
-        }
-      >
+      <p id={counterId} className="text-sm text-(color:--muted-foreground)">
         {text.length} / {INSTRUCTIONS_LIMIT} caractères
-        {blocked && ' : le Profil ne s’enregistre pas avec un texte plus long.'}
       </p>
+      <FieldError id={errorId}>
+        {blocked
+          ? `Raccourcissez les instructions : ${INSTRUCTIONS_LIMIT} caractères au plus.`
+          : undefined}
+      </FieldError>
       {text === '' && (
         <div className="flex flex-col gap-1 text-sm">
           <span className="text-(color:--muted-foreground)">
@@ -138,7 +145,6 @@ function ProfileBody({
   blocked,
   servers,
   problems,
-  working,
   onChange,
   onDelete,
 }: {
@@ -150,11 +156,10 @@ function ProfileBody({
   blocked: boolean;
   servers: Record<string, StateServer>;
   problems: Problem[];
-  working: (label: ProfileLabel) => boolean;
   onChange: (change: Partial<ProfileValue>) => void;
+  /** Asks for the deletion: the page confirms it. */
   onDelete: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
   const instructionsId = useId();
   const { servers: members, hide, only, instructions } = value;
   // A member the Config no longer holds stays listed, so it can be unchecked.
@@ -162,7 +167,6 @@ function ProfileBody({
     ...Object.keys(servers),
     ...members.filter((member) => servers[member] === undefined),
   ];
-  const deleteLabel = deleteProfileLabel(name);
   const tools = memberTools(members, servers);
   const assembled = assembledInstructions(members, servers);
   const count = toolCount(members, { hide, only }, servers);
@@ -170,36 +174,15 @@ function ProfileBody({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-mono text-xl font-semibold break-all">{name}</h2>
-        <div className="ml-auto flex gap-2">
-          {confirming ? (
-            <>
-              <Button
-                variant="destructive"
-                size="sm"
-                working={working(deleteLabel)}
-                onClick={onDelete}
-              >
-                Confirmer la suppression
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setConfirming(false)}
-              >
-                Annuler
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setConfirming(true)}
-            >
-              Supprimer {name}
-            </Button>
-          )}
-        </div>
+        <PageTitle title={name} className="font-mono break-all" />
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto"
+          onClick={onDelete}
+        >
+          Supprimer {name}
+        </Button>
       </div>
 
       {problems.length > 0 && (
@@ -286,7 +269,6 @@ function ProfileBody({
  */
 function DraftBar({
   changes,
-  blocked,
   working,
   failure,
   onCancel,
@@ -295,7 +277,6 @@ function DraftBar({
   onDismiss,
 }: {
   changes: number;
-  blocked: boolean;
   working: boolean;
   failure: { error: unknown } | undefined;
   onCancel: () => void;
@@ -306,7 +287,7 @@ function DraftBar({
   const stale =
     failure?.error instanceof ApiError && failure.error.status === 412;
   return (
-    <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-(color:--border) bg-(color:--card) px-4 py-3">
+    <StickyBar className="flex-col gap-2">
       {failure !== undefined &&
         (stale ? (
           <Alert
@@ -338,38 +319,130 @@ function DraftBar({
           <Button variant="ghost" onClick={onCancel}>
             Annuler
           </Button>
-          <Button disabled={blocked} working={working} onClick={onSave}>
+          <Button working={working} onClick={onSave}>
             Enregistrer
           </Button>
         </div>
       </div>
-    </div>
+    </StickyBar>
+  );
+}
+
+/** The deletion, with the confirmation every destructive action goes through. */
+function DeleteDialog({
+  client,
+  name,
+  etag,
+  onRunning,
+  onClose,
+}: {
+  client: Client;
+  name: string;
+  /** Of the Profile as it was read last: a refused deletion can be tried again on the new one. */
+  etag: string;
+  onRunning: (running: boolean) => void;
+  onClose: () => void;
+}) {
+  const [, navigate] = useLocation();
+  const write = useProfileAction(client);
+  const remove = async () => {
+    onRunning(true);
+    try {
+      await write({ kind: 'delete', name, etag });
+    } catch (error) {
+      onRunning(false);
+      throw error;
+    }
+  };
+  return (
+    <ConfirmDialog
+      resourceKey={profilesResource}
+      title={
+        <>
+          Supprimer le Profil <span className="mono-inline">{name}</span> ?
+        </>
+      }
+      description={
+        <p>
+          Les Serveurs qu’il liste restent dans la Config. Le Profil et ses
+          instructions seront perdus.
+        </p>
+      }
+      confirmLabel="Confirmer la suppression"
+      failureText={failureText}
+      task={remove}
+      onDone={() => navigate('/')}
+      onClose={onClose}
+    />
   );
 }
 
 /**
- * The page of one Profile, `/profiles/<name>`: what its dashboard card sums
- * up. Changes pile up in a draft and one save writes them all. An unknown name
- * (deleted elsewhere, a typo) says so and leads back.
+ * The page of one Profile, `/profiles/<name>`, and the dialog that deletes it.
+ * The dialog outlives the Profile: the list drops it a moment before the
+ * deletion ends.
  */
-export function ProfilePage({
-  client,
-  name,
-  state,
-  stateLoading,
-}: {
+export function ProfilePage(props: {
   client: Client;
   name: string;
   state: State | undefined;
   stateLoading: boolean;
 }) {
-  const [, navigate] = useLocation();
+  const { client, name } = props;
+  const profiles = useQuery(profilesQueryOptions(client)).data?.profiles;
+  const etag = profiles?.find((entry) => entry.name === name)?.etag;
+  const [deleting, setDeleting] = useState<{
+    etag: string;
+    running: boolean;
+  }>();
+
+  return (
+    <>
+      <ProfileContent
+        {...props}
+        deleting={deleting?.running === true}
+        onDelete={(read) => setDeleting({ etag: read, running: false })}
+      />
+      {deleting !== undefined && (deleting.running || etag !== undefined) && (
+        <DeleteDialog
+          client={client}
+          name={name}
+          etag={etag ?? deleting.etag}
+          onRunning={(running) => setDeleting({ ...deleting, running })}
+          onClose={() => setDeleting(undefined)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * What the dashboard card of the Profile sums up. Changes pile up in a draft
+ * and one save writes them all. An unknown name (deleted elsewhere, a typo)
+ * says so and leads back.
+ */
+function ProfileContent({
+  client,
+  name,
+  state,
+  stateLoading,
+  deleting,
+  onDelete,
+}: {
+  client: Client;
+  name: string;
+  state: State | undefined;
+  stateLoading: boolean;
+  /** The deletion runs: a Profile gone from the list is not « unknown ». */
+  deleting: boolean;
+  onDelete: (etag: string) => void;
+}) {
   const profiles = useQuery(profilesQueryOptions(client));
   const { resource, failure, setFailure, perform } = useProfileWrites(client);
   const load = useInitialLoad(profiles.isPending || stateLoading);
   const profile = profiles.data?.profiles.find((entry) => entry.name === name);
-  // The Profile is gone from the list a moment before the navigation: no « unknown » flash.
-  const [deleted, setDeleted] = useState(false);
+  const { container, focusError } = useErrorFocus<HTMLDivElement>();
+  const title = <PageTitle title={name} className="font-mono break-all" />;
   const [draft, setDraft] = useState<ProfileDraft>();
   const changes = draftChanges(draft, state?.servers);
   useLeaveGuard(
@@ -381,6 +454,7 @@ export function ProfilePage({
     return (
       <div className="flex flex-col gap-3">
         <BackLink />
+        {title}
         <div aria-busy="true" className="flex justify-center py-8">
           {load.spinner && <Spinner className="size-6" />}
         </div>
@@ -388,12 +462,13 @@ export function ProfilePage({
     );
   }
 
-  if (deleted && profile === undefined) return null;
+  if (deleting && profile === undefined) return title;
 
   if (profile !== undefined && state === undefined) {
     return (
       <div className="flex flex-col gap-3">
         <BackLink />
+        {title}
         <Alert variant="destructive" role="alert">
           L'état du Gateway ne se lit pas. Nouvel essai dans quelques secondes.
         </Alert>
@@ -405,6 +480,7 @@ export function ProfilePage({
     return (
       <div className="flex flex-col gap-3">
         <BackLink />
+        {title}
         {profiles.isError && (
           <Alert variant="destructive" role="alert">
             Les Profils ne se lisent pas. Nouvel essai dans quelques secondes.
@@ -439,7 +515,11 @@ export function ProfilePage({
     setFailure(undefined);
   };
   const save = () => {
-    if (draft === undefined || blocked) return;
+    if (draft === undefined) return;
+    if (blocked) {
+      focusError();
+      return;
+    }
     const { etag, body } = putRequest(draft);
     perform(
       'save',
@@ -449,7 +529,7 @@ export function ProfilePage({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={container} className="flex flex-col gap-4">
       <BackLink />
       {failure !== undefined && changes === 0 && (
         <DismissibleAlert
@@ -467,25 +547,12 @@ export function ProfilePage({
           blocked={blocked}
           servers={state.servers}
           problems={profileProblems(state.problems, name)}
-          working={resource.working}
           onChange={change}
-          onDelete={() => {
-            setDeleted(true);
-            perform(
-              deleteProfileLabel(name),
-              { kind: 'delete', name, etag: profile.etag },
-              () => {
-                setDraft(undefined);
-                navigate('/');
-              },
-              () => setDeleted(false),
-            );
-          }}
+          onDelete={() => onDelete(profile.etag)}
         />
         {changes > 0 && (
           <DraftBar
             changes={changes}
-            blocked={blocked}
             working={resource.working('save')}
             failure={failure}
             onCancel={discard}
