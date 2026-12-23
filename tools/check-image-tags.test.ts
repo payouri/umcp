@@ -8,8 +8,7 @@ const script = resolve(import.meta.dir, 'check-image-tags.sh');
 const bin = mkdtempSync(join(tmpdir(), 'umcp-check-image-tags-'));
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
-// Stands for Docker Hub: the token service, then the manifest of each tag,
-// whose HTTP status is the one STATUS_<tag> names.
+// The real Docker Hub would ask for the credentials of the release.
 writeFileSync(
   join(bin, 'curl'),
   `#!/bin/sh

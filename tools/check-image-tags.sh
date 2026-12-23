@@ -1,12 +1,9 @@
 #!/bin/sh
-# Fails unless every tag is free on Docker Hub. The published tags are
-# immutable (docs/spec.md, section 15.9), so the release workflow asks before
-# it pushes anything.
+# Usage: check-image-tags.sh <namespace/repo> <tag>...
 #
-#   sh tools/check-image-tags.sh <namespace/repo> <tag>...
-#
-# Reads DOCKERHUB_USERNAME and DOCKERHUB_TOKEN. Only a 404 counts as free: any
-# other answer stops the publication.
+# A published tag is immutable (docs/spec.md, section 15.9), so the release
+# workflow has to know about it before it pushes. Only a 404 counts as free,
+# because an outage or a refused login says nothing about the tag.
 set -eu
 : "${DOCKERHUB_USERNAME:?the repository secret is missing}"
 : "${DOCKERHUB_TOKEN:?the repository secret is missing}"
