@@ -20,6 +20,7 @@ import {
   useSetOpenapi,
   useSetSettings,
 } from './admin-queries.ts';
+import { BrowserSettings } from './browser-settings.tsx';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
@@ -347,45 +348,52 @@ export function SettingsPage({
   const openapi = useQuery(openapiQueryOptions(client));
   const settings = useQuery(settingsQueryOptions(client));
   const load = useInitialLoad(openapi.isPending || settings.isPending);
+  // It waits for the first load, so the form does not push it down. After a
+  // failure, a new read is pending again and must not take it away.
+  const [browserShown, setBrowserShown] = useState(false);
+  if (!load.busy && !browserShown) setBrowserShown(true);
 
   return (
     <Shell client={client} onLogout={onLogout}>
       {({ state }) => (
-        <section
-          aria-labelledby="settings-title"
-          aria-busy={load.busy}
-          className="flex flex-col gap-3"
-        >
-          <PageTitle id="settings-title" title="Réglages" />
-          <p className="text-sm text-(color:--muted-foreground)">
-            Les réglages du Gateway. Un seul bouton les enregistre.
-          </p>
-          {load.spinner && (
-            <div className="flex justify-center py-8">
-              <Spinner className="size-6" />
-            </div>
-          )}
-          {!load.busy && openapi.isError && (
-            <Alert variant="destructive" role="alert">
-              Impossible de lire l’état du document OpenAPI.
-            </Alert>
-          )}
-          {!load.busy && settings.isError && (
-            <Alert variant="destructive" role="alert">
-              Impossible de lire les réglages.
-            </Alert>
-          )}
-          {!load.busy &&
-            openapi.data !== undefined &&
-            settings.data !== undefined && (
-              <SettingsForm
-                client={client}
-                settings={settings.data}
-                openapi={openapi.data}
-                problems={state.data?.problems ?? []}
-              />
+        <>
+          <section
+            aria-labelledby="settings-title"
+            aria-busy={load.busy}
+            className="flex flex-col gap-3"
+          >
+            <PageTitle id="settings-title" title="Réglages" />
+            <p className="text-sm text-(color:--muted-foreground)">
+              Les réglages du Gateway. Un seul bouton les enregistre.
+            </p>
+            {load.spinner && (
+              <div className="flex justify-center py-8">
+                <Spinner className="size-6" />
+              </div>
             )}
-        </section>
+            {!load.busy && openapi.isError && (
+              <Alert variant="destructive" role="alert">
+                Impossible de lire l’état du document OpenAPI.
+              </Alert>
+            )}
+            {!load.busy && settings.isError && (
+              <Alert variant="destructive" role="alert">
+                Impossible de lire les réglages.
+              </Alert>
+            )}
+            {!load.busy &&
+              openapi.data !== undefined &&
+              settings.data !== undefined && (
+                <SettingsForm
+                  client={client}
+                  settings={settings.data}
+                  openapi={openapi.data}
+                  problems={state.data?.problems ?? []}
+                />
+              )}
+          </section>
+          {browserShown && <BrowserSettings />}
+        </>
       )}
     </Shell>
   );

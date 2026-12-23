@@ -45,6 +45,14 @@ export function writeSeen(seen: Seen): void {
   }
 }
 
+export function clearSeen(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Nothing was stored.
+  }
+}
+
 const NO_CURSOR: Readonly<Record<string, number>> = {};
 
 /** The cursors that apply to this run of the Gateway: another `boot_id` starts them over. */

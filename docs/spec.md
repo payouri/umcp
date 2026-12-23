@@ -1124,7 +1124,7 @@ Ils s'affichent dans le bandeau global (un compteur, et une liste cliquable qui 
 
 ### 11.3 Écrans
 
-L'UI est en français. Les états s'affichent par leur terme français (section 9.7). Six sections et un bandeau global des Problèmes :
+L'UI est en français, et ses textes passent en anglais écran par écran (section 11.7). Les états s'affichent par leur terme français (section 9.7). Six sections et un bandeau global des Problèmes :
 
 - **Serveurs**, l'écran d'accueil.
   - **Liste** : pour chaque Serveur agrégé, l'état, la RAM, le nombre de tools, les appels en cours, le compteur de crashs, la pastille d'un Problème et « dernière erreur il y a … ». Actions par ligne : l'interrupteur activer/désactiver, Relancer, Arrêter.
@@ -1140,7 +1140,7 @@ L'UI est en français. Les états s'affichent par leur terme français (section 
 - **Secrets** : la liste (nom, dates, entrées et en-têtes du Collecteur qui le référencent, état), l'écriture d'une valeur, la suppression avec confirmation.
 - **Jetons** : la liste avec la date de dernière utilisation, la création, la révocation. Toute révocation demande une confirmation, qui nomme le Jeton, donne sa dernière utilisation et dit que les Sessions qui l'utilisent perdront l'accès ; pour le Jeton que l'UI utilise elle-même, elle ajoute que l'UI reviendra à la page de connexion. Une fois créé, la valeur du Jeton s'affiche une seule fois, en deux étapes : la valeur à mettre dans `UMCP_TOKEN`, puis la commande `claude mcp add` qui référence `${UMCP_TOKEN}` (jamais la valeur, section 14.5) et vise `/mcp` à l'origine de la page.
 - **Sauvegarde** : export et restauration (section 10.6).
-- **Réglages** : les réglages globaux dans un seul formulaire, le document OpenAPI (case à cocher, avec l'URL du document quand le Gateway le sert), le délai de repos, la mémoire maximale du Gateway et le niveau de journal. Sous le champ de la mémoire s'affichent les Problèmes du plafond (`gateway_memory_max_too_low`, `gateway_memory_max_ignored`, `gateway_memory_limit_failed`) tant qu'ils durent. Un seul bouton Enregistrer, qui n'envoie que les champs changés ; sans changement, rien n'est écrit et un toast le dit ; un délai ou un plafond invalide prend le focus ; un échec nomme le réglage qui n'a pas été enregistré.
+- **Réglages** : les réglages globaux dans un seul formulaire, le document OpenAPI (case à cocher, avec l'URL du document quand le Gateway le sert), le délai de repos, la mémoire maximale du Gateway et le niveau de journal. Sous le champ de la mémoire s'affichent les Problèmes du plafond (`gateway_memory_max_too_low`, `gateway_memory_max_ignored`, `gateway_memory_limit_failed`) tant qu'ils durent. Un seul bouton Enregistrer, qui n'envoie que les champs changés ; sans changement, rien n'est écrit et un toast le dit ; un délai ou un plafond invalide prend le focus ; un échec nomme le réglage qui n'a pas été enregistré. Sous le formulaire, la section « Ce navigateur » choisit la langue (section 11.7).
 
 **Définitions.** Instantané, Découverte, Profil par défaut et Coffre sont définis par une phrase visible là où ils apparaissent, avec les termes de `CONTEXT.md` : la carte Instantané et l'en-tête d'un serveur dont la Découverte a échoué, le panneau des tools et la carte d'un Profil quand un serveur n'a pas d'Instantané, sous le sélecteur du Profil par défaut, sous le titre de la page Secrets et sous une valeur déjà rangée dans l'éditeur.
 
@@ -1164,7 +1164,7 @@ Préchauffer et Arrêter tout n'ont pas de bouton.
 
 ### 11.5 Accès
 
-- **Le même bearer que les Sessions**, gardé dans `localStorage`. Page de connexion : on colle un Jeton, que vérifie `GET /api/whoami`. Sous le champ, « Où trouver un Jeton ? » renvoie à la valeur de `UMCP_TOKEN` après `umcp install` (clé `env` de `~/.claude/settings.json`), et à `docker compose run --rm umcp token navigateur` dans un conteneur. Le client de `contracts` l'envoie ensuite en `Authorization: Bearer`. Un 401 ramène à la page de connexion. La déconnexion vide le `localStorage`.
+- **Le même bearer que les Sessions**, gardé dans `localStorage`. Page de connexion : on colle un Jeton, que vérifie `GET /api/whoami`. Sous le champ, « Où trouver un Jeton ? » renvoie à la valeur de `UMCP_TOKEN` après `umcp install` (clé `env` de `~/.claude/settings.json`), et à `docker compose run --rm umcp token navigateur` dans un conteneur. Le client de `contracts` l'envoie ensuite en `Authorization: Bearer`. Un 401 ramène à la page de connexion. La déconnexion efface du `localStorage` le Jeton et les erreurs vues, et garde la langue choisie (section 11.7).
 - **Pas de cookie** : sur `127.0.0.1`, les cookies ne sont pas isolés par port, et fuiraient vers un serveur de dev local. `localStorage` est isolé par origine, port compris.
 - **CSP stricte** (`default-src 'self'`), aucun script tiers. Les balises `<style>` que sonner et Radix ajoutent sont retirées au build (`tools/build.ts`), qui échoue s'il ne trouve plus le code à retirer.
 - **Exception de dev** : quand le mode live d'impeccable est injecté dans `index.html`, le build de `bun run dev` (`tools/build.ts --dev`, qui écrit `.dev/umcp`) sert la CSP ouverte par `live`, plus `style-src 'self' 'unsafe-inline'` et `img-src data:`, avec un script qui recharge la page quand le bundle change. Sans `live`, la CSP de dev est la même qu'en prod. Le build de prod échoue si `index.html` porte le script ou la CSP de `live` (`tools/live-mode.ts`).
@@ -1211,6 +1211,16 @@ Carte des ressources, c'est-à-dire les contrôles qui se bloquent ensemble. Un 
 - **Arrivée sur une page.** Le défilement et le focus suivent `docs/design.md`, « Arrivée sur une page ». La position quittée est gardée par entrée de l'historique, et dans `sessionStorage` le temps d'un rechargement.
 - **Formulaires et dialogues.** Pendant l'envoi, les champs, « Annuler », Échap et le clic sur le fond sont bloqués.
 - **Tests de timing.** Ils passent par `App`, avec un `fetch` qui retient les réponses et un ordonnanceur factice, sans faux timers globaux.
+
+### 11.7 Langue
+
+L'UI existe en français et en anglais. La connexion, la section « Ce navigateur » des Réglages et le libellé « En cours » des contrôles sont dans les deux langues. Les autres textes restent en français tant que leur écran n'est pas migré.
+
+- **Catalogue.** `packages/ui/src/i18n` contient un objet TypeScript par langue, avec un fichier par domaine et par langue (`fr/login.tsx`, `en/login.tsx`), sans bibliothèque. Le français fixe la forme et l'anglais est typé d'après lui : une clé absente ou en trop échoue au typecheck. Les termes anglais du domaine sont ceux de la table de la section 3.4.
+- **Phrases.** Un texte est une phrase entière. S'il contient une valeur ou un compte, c'est une fonction. Les pluriels passent par `Intl.PluralRules` (`i18n/plural.ts`), avec un cas « zéro » facultatif pour les phrases en « aucun » : zéro est au singulier en français et au pluriel en anglais.
+- **Lecture.** Les composants lisent le catalogue par le hook `useTexts`, les fonctions pures le reçoivent en argument. Aucun texte n'est lu au chargement d'un module. Un état garde la cause d'une erreur, pas son texte, pour qu'un message affiché change de langue.
+- **Choix.** Sans choix enregistré, la première langue de `navigator.languages` que l'UI connaît l'emporte (`fr-CA` compte pour le français), et l'anglais à défaut. Rien n'est alors écrit. Un choix explicite est gardé dans le `localStorage` (`umcp.language`), pour ce navigateur seulement : il n'entre pas dans la Config, et la déconnexion le garde. Une valeur inconnue est ignorée, et avec un stockage bloqué le choix vaut jusqu'au rechargement. L'attribut `lang` de la page suit la langue.
+- **Où choisir.** Sous la carte de connexion, deux boutons « Français » et « English », celui de la langue active enfoncé et souligné. Dans les Réglages, une liste, appliquée dès le choix, sans « Enregistrer », et affichée même quand les réglages du Gateway ne se chargent pas.
 
 ## 12. Serveur maison et Module fs
 

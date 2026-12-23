@@ -32,6 +32,12 @@ const STYLE_TAGS = [
     file: /[\\/]react-style-singleton[\\/]dist[\\/]es\d+[\\/]singleton\.js$/,
     code: /^ *if \(\(stylesheet = makeStyleTag\(\)\)\) \{\n(?:.*;\n)+ *\}$/m,
   },
+  {
+    // Only hides the scrollbar of a list, which then shows as the system's.
+    name: 'select-viewport-without-style-tag',
+    file: /[\\/]react-select[\\/]dist[\\/]index\.mjs$/,
+    code: /^ *\/\* @__PURE__ \*\/ jsx\(\n *"style",\n(?:.*\n)*? *\),$/m,
+  },
 ];
 
 const withoutStyleTag = ({

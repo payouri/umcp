@@ -23,7 +23,7 @@ export function saveToken(token: string): void {
 
 export function clearToken(): void {
   try {
-    localStorage.clear();
+    localStorage.removeItem(KEY);
   } catch {
     // Nothing was stored.
   }

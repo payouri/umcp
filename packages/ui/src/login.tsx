@@ -15,30 +15,37 @@ import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
 import { errorProps } from './field-state.ts';
 import { useErrorFocus } from './focus.ts';
+import { useTexts } from './i18n/context.tsx';
+import { LanguageSwitch } from './language-switch.tsx';
 import { PageTitle } from './page-title.tsx';
 import { loginResource } from './resource-keys.ts';
 
 /** Where a Jeton comes from, for who has not read the docs. */
 function TokenSources() {
+  const t = useTexts();
   return (
     <div className="flex flex-col gap-2 text-sm text-(color:--muted-foreground)">
       <p className="font-medium text-(color:--foreground)">
-        Où trouver un Jeton ?
+        {t.login.sourcesTitle}
       </p>
       <p>
-        Après <code className="mono-inline">umcp install</code> : la valeur de{' '}
-        <code className="mono-inline">UMCP_TOKEN</code>, rangée par défaut dans
-        la clé <code className="mono-inline">env</code> de{' '}
-        <code className="mono-inline break-all">~/.claude/settings.json</code>.
+        {t.login.afterInstall(
+          <code className="mono-inline">umcp install</code>,
+          <code className="mono-inline">UMCP_TOKEN</code>,
+          <code className="mono-inline">env</code>,
+          <code className="mono-inline break-all">
+            ~/.claude/settings.json
+          </code>,
+        )}
       </p>
       <p>
-        Dans un conteneur :{' '}
-        <code className="mono-inline">
-          docker compose run <span className="whitespace-nowrap">--rm</span>{' '}
-          umcp token navigateur
-        </code>{' '}
-        en crée un et l'affiche une fois. Si le Gateway tourne déjà, lancez
-        ensuite <code className="mono-inline">docker compose restart</code>.
+        {t.login.inContainer(
+          <code className="mono-inline">
+            docker compose run <span className="whitespace-nowrap">--rm</span>{' '}
+            umcp token navigateur
+          </code>,
+          <code className="mono-inline">docker compose restart</code>,
+        )}
       </p>
     </div>
   );
@@ -47,15 +54,18 @@ function TokenSources() {
 export function Login({
   clientFor,
   onLogin,
-  notice,
+  revoked = false,
 }: {
   clientFor: (token: string) => Client;
   onLogin: (token: string) => void;
-  notice?: string;
+  /** The Gateway refused the Jeton that was in use. */
+  revoked?: boolean;
 }) {
+  const t = useTexts();
   const [token, setToken] = useState('');
-  const [refusal, setRefusal] = useState<string>();
-  const [failure, setFailure] = useState<string>();
+  // The causes, not their texts: a message on screen follows the language.
+  const [refusal, setRefusal] = useState<'empty' | 'rejected'>();
+  const [unreachable, setUnreachable] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const { container, focusError } = useErrorFocus<HTMLFormElement>();
   const connecting = useResource(loginResource);
@@ -64,37 +74,37 @@ export function Login({
     event.preventDefault();
     const value = token.trim();
     if (value === '') {
-      setRefusal('Collez un Jeton.');
+      setRefusal('empty');
       focusError();
       return;
     }
     void connecting.run(() => clientFor(value).call(whoamiRoute), {
       onStart: () => {
         setRefusal(undefined);
-        setFailure(undefined);
+        setUnreachable(false);
       },
       onSuccess: () => onLogin(value),
       onError: (error) => {
         if (error instanceof ApiError && error.status === 401) {
-          setRefusal('Jeton refusé par le Gateway.');
+          setRefusal('rejected');
           focusError();
         } else {
-          setFailure('Le Gateway ne répond pas.');
+          setUnreachable(true);
         }
       },
     });
   };
 
-  const message = failure ?? (refusal === undefined ? notice : undefined);
+  let message: string | undefined;
+  if (unreachable) message = t.login.unreachable;
+  else if (refusal === undefined && revoked) message = t.login.revoked;
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-6">
       <Brand />
       <Card>
         <CardHeader>
-          <PageTitle title="Connexion" field={field} className="text-2xl" />
-          <CardDescription>
-            Collez un Jeton du Gateway pour administrer les serveurs.
-          </CardDescription>
+          <PageTitle title={t.login.title} field={field} className="text-2xl" />
+          <CardDescription>{t.login.intro}</CardDescription>
         </CardHeader>
         <CardContent>
           <ResourceScope resource={connecting}>
@@ -104,7 +114,7 @@ export function Login({
               className="flex flex-col gap-4"
             >
               <div className="flex flex-col gap-2">
-                <Label htmlFor="token">Jeton</Label>
+                <Label htmlFor="token">{t.login.token}</Label>
                 <Input
                   ref={field}
                   id="token"
@@ -118,7 +128,9 @@ export function Login({
                     setRefusal(undefined);
                   }}
                 />
-                <FieldError id="token-error">{refusal}</FieldError>
+                <FieldError id="token-error">
+                  {refusal === undefined ? undefined : t.login[refusal]}
+                </FieldError>
                 <TokenSources />
               </div>
               {message !== undefined && (
@@ -127,12 +139,13 @@ export function Login({
                 </Alert>
               )}
               <Button type="submit" working>
-                Se connecter
+                {t.login.submit}
               </Button>
             </form>
           </ResourceScope>
         </CardContent>
       </Card>
+      <LanguageSwitch />
     </main>
   );
 }

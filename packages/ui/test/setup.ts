@@ -30,3 +30,7 @@ for (const [name, polyfill] of [
     Object.defineProperty(Element.prototype, name, { value: polyfill });
   }
 }
+
+// The tests read the French texts. Those about the language choose their own.
+const { browserLanguages } = await import('./language.ts');
+browserLanguages('fr-FR');

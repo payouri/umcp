@@ -80,9 +80,13 @@ function Select({
             data-slot="select-content"
             position="popper"
             sideOffset={4}
-            className="z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-y-auto rounded-(--radius-card) border border-(color:--border) bg-(color:--card) p-1 text-(color:--card-foreground) shadow-(--floating-shadow)"
+            className="z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-(--radius-card) border border-(color:--border) bg-(color:--card) text-(color:--card-foreground) shadow-(--floating-shadow)"
           >
-            {children}
+            {/* Radix finds the options through the viewport: without it the
+                arrow keys and the typeahead of an open list do nothing. */}
+            <SelectPrimitive.Viewport className="p-1">
+              {children}
+            </SelectPrimitive.Viewport>
           </SelectPrimitive.Content>
         </SelectPrimitive.Portal>
       </SelectPrimitive.Root>
