@@ -74,6 +74,7 @@ case "$*" in
   'buildx imagetools inspect '*)
     [ -z "$INSPECT_FAILS" ] || exit 1
     echo '${DIGEST}' ;;
+  'buildx create '* | 'buildx build '*) ;;
   *) exit 2 ;;
 esac
 `,
@@ -132,6 +133,24 @@ const pushes = () =>
     .filter((call) => call.startsWith('buildx imagetools create --tag'));
 
 describe('release-image', () => {
+  test('preflight turns the release tag into the version of the build', () => {
+    const check = script('preflight', 'Refuse a tag that is not vX.Y.Z');
+    expect(run(check, { VERSION: '1.2.3' }).status).not.toBe(0);
+    expect(run(check).status).toBe(0);
+    expect(readFileSync(join(dir, 'output'), 'utf8')).toBe('version=1.2.3\n');
+  });
+
+  // Only the call counts: with no real build, there is no digest to read back.
+  test('build gives the version to the image', () => {
+    run(script('build', 'Build and push by digest'), {
+      ARCH: 'amd64',
+      UMCP_BUILD_VERSION: '1.2.3',
+    });
+    expect(readFileSync(calls, 'utf8')).toContain(
+      ' --build-arg UMCP_BUILD_VERSION=1.2.3 ',
+    );
+  });
+
   test('notes reads the digest itself and can be rerun', () => {
     const add = script('notes', 'Add the digest to the release notes');
     expect(run(add, { INSPECT_FAILS: '1' }).status).not.toBe(0);

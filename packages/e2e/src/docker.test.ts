@@ -9,7 +9,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { createClient, stateRoute } from '@umcp/contracts';
+import { createClient, healthRoute, stateRoute } from '@umcp/contracts';
 import { SESSION_REVISION, TOKEN } from './harness.ts';
 import { seedVault } from './vault-seed.ts';
 
@@ -23,6 +23,7 @@ const available =
 
 const project = `umcp-e2e-${process.pid}`;
 const API_KEY = 'e2e-fs-key';
+const VERSION = process.env.UMCP_BUILD_VERSION ?? '1.2.3';
 
 let dir: string;
 let origin: string;
@@ -111,6 +112,7 @@ beforeAll(async () => {
   env = {
     ...(process.env as Record<string, string>),
     UMCP_IMAGE: 'umcp:e2e',
+    UMCP_BUILD_VERSION: VERSION,
     UMCP_PORT: `${port}`,
     UMCP_CONFIG_DIR: dir,
     UMCP_DATA_DIR: dir,
@@ -170,6 +172,15 @@ test.skipIf(!available)(
     }
   },
   60_000,
+);
+
+test.skipIf(!available)(
+  '/health gives the version the image was built with',
+  async () => {
+    const api = createClient({ baseUrl: origin, token: TOKEN });
+    expect((await api.call(healthRoute)).version).toBe(VERSION);
+  },
+  10_000,
 );
 
 test.skipIf(!available)(

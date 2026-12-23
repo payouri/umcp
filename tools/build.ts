@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwind from 'bun-plugin-tailwind';
 import { hostTarget, selectTargets } from './build-host.ts';
+import { buildVersion } from './build-version.ts';
 import { assertNoLiveMode, devIndex } from './live-mode.ts';
 import {
   assertTailwindVersion,
@@ -71,6 +72,8 @@ const withoutStyleTag = ({
 });
 
 const index = resolve(root, 'packages/ui/index.html');
+
+const version = buildVersion(process.env['UMCP_BUILD_VERSION']);
 
 // `bun run dev` builds with --dev: the only build that serves live mode, into a
 // binary of its own, so that `dist/umcp install` never copies it.
@@ -156,7 +159,12 @@ function build(target: Target) {
     // Without these the UI bundle ships React's development build.
     minify: true,
     metafile: true,
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      ...(version === undefined
+        ? {}
+        : { UMCP_BUILD_VERSION: JSON.stringify(version) }),
+    },
     compile: {
       target: `bun-${target}`,
       outfile: resolve(root, outfile(target)),

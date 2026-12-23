@@ -42,6 +42,19 @@ test('/health answers through the typed client of contracts', async () => {
   expect(health.version).toMatch(/^\d+\.\d+\.\d+/);
 });
 
+// A release sets it for the build and for these tests, on the binary it attaches.
+const buildVersion = process.env.UMCP_BUILD_VERSION;
+test.skipIf(buildVersion === undefined)(
+  '/health gives the version the binary was built with',
+  async () => {
+    const client = createClient({
+      baseUrl: binary.origin,
+      token: binary.token,
+    });
+    expect((await client.call(healthRoute)).version).toBe(buildVersion ?? '');
+  },
+);
+
 // No delegation here: the fallback of spec section 9.1. The cgroup mode has
 // its own job (`test:e2e:cgroup`).
 test('/health reports the process-group fallback and no server memory', async () => {

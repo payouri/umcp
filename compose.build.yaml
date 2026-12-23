@@ -3,4 +3,7 @@
 #   UMCP_IMAGE=umcp:local docker compose -f compose.yaml -f compose.build.yaml build
 services:
   umcp:
-    build: .
+    build:
+      context: .
+      args:
+        - UMCP_BUILD_VERSION

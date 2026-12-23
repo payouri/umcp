@@ -8,9 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  # First, so that a bad tag costs no build.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Refuse a tag that is not vX.Y.Z
+        id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Exq 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::the release tag must be vX.Y.Z"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
   # One native runner per target: each binary attached is the one that was
   # built and tested here.
   build:
+    needs: version
     strategy:
       matrix:
         include:
@@ -30,7 +48,10 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run check
+      # Builds dist/umcp, the binary collected below, then tests it.
       - run: bun run test:e2e
+        env:
+          UMCP_BUILD_VERSION: ${{ needs.version.outputs.version }}
       - name: Collect the binary and the licenses
         env:
           TARGET: ${{ matrix.target }}

@@ -48,6 +48,35 @@ async function run(name: string, cwd: string, env: Record<string, string>) {
   });
 }
 
+describe('the tag of the release', () => {
+  async function version(tag: string) {
+    const dir = join(root, `tag-${runs++}`);
+    await file(dir, 'output', '');
+    const result = await run('Refuse a tag that is not vX.Y.Z', dir, {
+      TAG: tag,
+      GITHUB_OUTPUT: join(dir, 'output'),
+    });
+    const output = await readFile(join(dir, 'output'), 'utf8');
+    return { status: result.status, output };
+  }
+
+  test('gives its number to the build', async () => {
+    expect(await version('v1.7.0')).toEqual({
+      status: 0,
+      output: 'version=1.7.0\n',
+    });
+  });
+
+  test.each(['1.7.0', 'v1.7', 'v1.7.0-rc.1', 'nightly'])(
+    'refuses %s',
+    async (tag) => {
+      const { status, output } = await version(tag);
+      expect(status).not.toBe(0);
+      expect(output).toBe('');
+    },
+  );
+});
+
 // The attach job only runs on Linux, and so does its sha256sum.
 describe.skipIf(process.platform !== 'linux')('gathering the assets', () => {
   async function parts(licenses: Record<string, string>) {

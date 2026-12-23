@@ -5,6 +5,8 @@
 FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS build
 WORKDIR /src
 COPY . .
+# X.Y.Z for a release. Without it, umcp says it is a development build.
+ARG UMCP_BUILD_VERSION
 RUN bun install --frozen-lockfile && bun run build
 # Bun's license, for the runtime inside umcp, from the tag of the Bun that built it.
 RUN bun -e 'const r = await fetch(`https://raw.githubusercontent.com/oven-sh/bun/bun-v${Bun.version}/LICENSE.md`); if (!r.ok) throw new Error(`Bun license: HTTP ${r.status}`); await Bun.write("dist/LICENSE-bun.md", r)'
