@@ -50,8 +50,10 @@
         "@modelcontextprotocol/server": "catalog:",
         "@opentelemetry/api": "catalog:",
         "@opentelemetry/exporter-logs-otlp-http": "catalog:",
+        "@opentelemetry/exporter-trace-otlp-http": "catalog:",
         "@opentelemetry/resources": "catalog:",
         "@opentelemetry/sdk-logs": "catalog:",
+        "@opentelemetry/sdk-trace": "catalog:",
         "@umcp/contracts": "workspace:*",
         "@umcp/modules": "workspace:*",
         "@umcp/platform": "workspace:*",
@@ -114,8 +116,10 @@
     "@modelcontextprotocol/server": "2.5.0",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/exporter-logs-otlp-http": "0.303.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
     "@opentelemetry/resources": "3.2.0",
     "@opentelemetry/sdk-logs": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0",
     "@tanstack/react-query": "5.108.7",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
@@ -186,6 +190,8 @@
     "@opentelemetry/core": ["@opentelemetry/core@3.2.0", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-Hh6syhhRVNkgHAnFbW8Hcw/To9OfPkPhJpM6YHLloVZA9qNpnhTozadMFZf0yk6rEea05vymb4zWHnZfYEi+Qg=="],
 
     "@opentelemetry/exporter-logs-otlp-http": ["@opentelemetry/exporter-logs-otlp-http@0.303.0", "", { "dependencies": { "@opentelemetry/otlp-exporter-base": "0.303.0", "@opentelemetry/otlp-transformer": "0.303.0", "@opentelemetry/sdk-logs": "3.2.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-h30WnnqpTmPHaQnIf65YgLgsmomD40jsgfFYPqpEVPv5dFKM79Tul2VW1ubMK66i4GhSvGJ8wN3QncF1vNJvpg=="],
+
+    "@opentelemetry/exporter-trace-otlp-http": ["@opentelemetry/exporter-trace-otlp-http@0.303.0", "", { "dependencies": { "@opentelemetry/otlp-exporter-base": "0.303.0", "@opentelemetry/otlp-transformer": "0.303.0", "@opentelemetry/sdk-trace": "3.2.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-w05aFlzZa08fTfqmRPXK9/5t7ncPsqfpws9r7Hv3JqHHP18hIETszt5lG9nI9ue4C5PLRNEKRKJuJZu67ZX7ow=="],
 
     "@opentelemetry/otlp-exporter-base": ["@opentelemetry/otlp-exporter-base@0.303.0", "", { "dependencies": { "@opentelemetry/core": "3.2.0", "@opentelemetry/otlp-transformer": "0.303.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-K/gTSRau7NC3H7FTg0aY1mRNTMdwwhZtvoUCkDS2jv7EltRkDIrQHEfx3LRwZIOgvUQxXZEHGvbkWJKp7oLaoQ=="],
 

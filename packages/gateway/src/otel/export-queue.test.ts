@@ -3,12 +3,12 @@ import { createFakePlatform } from '@umcp/platform';
 import type { LogLine } from '../log/logger.ts';
 import {
   BATCH_MAX_LINES,
-  createLogExport,
+  createExportQueue,
   QUEUE_MAX_LINES,
   RETRY_DELAY_MS,
   SEND_DELAY_MS,
   STOP_FLUSH_MS,
-} from './log-export.ts';
+} from './export-queue.ts';
 
 const target = { endpoint: 'http://127.0.0.1:4318' };
 
@@ -25,7 +25,7 @@ function setup(
   const sent: string[][] = [];
   const opened: string[] = [];
   const closed: string[] = [];
-  const exporter = createLogExport({
+  const exporter = createExportQueue<LogLine>({
     platform,
     onLoadFailure: () => {},
     open: async ({ endpoint }) => {
@@ -42,12 +42,12 @@ function setup(
   return { platform, exporter, sent, opened, closed };
 }
 
-describe('log export', () => {
+describe('export queue', () => {
   test('without settings.otel nothing is kept, and the sender is never opened', async () => {
     const { platform, exporter, sent, opened } = setup();
-    exporter.line(line(1));
+    exporter.push(line(1));
     exporter.configure(undefined);
-    exporter.line(line(2));
+    exporter.push(line(2));
     await platform.advance(60_000);
     exporter.configure(target);
     await platform.advance(60_000);
@@ -58,9 +58,9 @@ describe('log export', () => {
 
   test('sends the lines of the start once the Config is read', async () => {
     const { platform, exporter, sent } = setup();
-    exporter.line(line(1));
+    exporter.push(line(1));
     exporter.configure(target);
-    exporter.line(line(2));
+    exporter.push(line(2));
     await platform.advance(SEND_DELAY_MS);
     expect(sent).toEqual([['e1', 'e2']]);
   });
@@ -75,10 +75,10 @@ describe('log export', () => {
       }
     });
     exporter.configure(target);
-    exporter.line(line(0));
+    exporter.push(line(0));
     await platform.advance(SEND_DELAY_MS);
     const total = QUEUE_MAX_LINES + 10;
-    for (let n = 1; n <= total; n++) exporter.line(line(n));
+    for (let n = 1; n <= total; n++) exporter.push(line(n));
     expect(sent).toHaveLength(1);
     gate.resolve();
     await exporter.close();
@@ -91,7 +91,7 @@ describe('log export', () => {
   test('does not wait to send a full batch', async () => {
     const { exporter, sent } = setup();
     exporter.configure(target);
-    for (let n = 0; n < BATCH_MAX_LINES; n++) exporter.line(line(n));
+    for (let n = 0; n < BATCH_MAX_LINES; n++) exporter.push(line(n));
     await Promise.resolve();
     await Promise.resolve();
     expect(sent.map((batch) => batch.length)).toEqual([BATCH_MAX_LINES]);
@@ -103,9 +103,9 @@ describe('log export', () => {
       if (down) throw new Error('ECONNREFUSED');
     });
     exporter.configure(target);
-    exporter.line(line(1));
+    exporter.push(line(1));
     await platform.advance(SEND_DELAY_MS);
-    exporter.line(line(2));
+    exporter.push(line(2));
     down = false;
     await platform.advance(RETRY_DELAY_MS);
     expect(sent).toEqual([['e1'], ['e1', 'e2']]);
@@ -117,10 +117,10 @@ describe('log export', () => {
       if (refuse) throw Object.assign(new Error('Bad Request'), { code: 400 });
     });
     exporter.configure(target);
-    exporter.line(line(1));
+    exporter.push(line(1));
     await platform.advance(SEND_DELAY_MS);
     refuse = false;
-    exporter.line(line(2));
+    exporter.push(line(2));
     await platform.advance(RETRY_DELAY_MS);
     expect(sent).toEqual([['e1'], ['e2']]);
   });
@@ -128,9 +128,9 @@ describe('log export', () => {
   test('a changed endpoint closes the old sender and takes over what waits', async () => {
     const { platform, exporter, sent, opened, closed } = setup();
     exporter.configure(target);
-    exporter.line(line(1));
+    exporter.push(line(1));
     await platform.advance(SEND_DELAY_MS);
-    exporter.line(line(2));
+    exporter.push(line(2));
     exporter.configure({ endpoint: 'http://other:4318' });
     await platform.advance(SEND_DELAY_MS);
     expect(opened).toEqual([target.endpoint, 'http://other:4318']);
@@ -141,10 +141,10 @@ describe('log export', () => {
   test('the same endpoint read again opens nothing new', async () => {
     const { platform, exporter, opened } = setup();
     exporter.configure(target);
-    exporter.line(line(1));
+    exporter.push(line(1));
     await platform.advance(SEND_DELAY_MS);
     exporter.configure({ ...target });
-    exporter.line(line(2));
+    exporter.push(line(2));
     await platform.advance(SEND_DELAY_MS);
     expect(opened).toEqual([target.endpoint]);
   });
@@ -152,7 +152,7 @@ describe('log export', () => {
   test('close sends what waits', async () => {
     const { exporter, sent, closed } = setup();
     exporter.configure(target);
-    exporter.line(line(1));
+    exporter.push(line(1));
     await exporter.close();
     expect(sent).toEqual([['e1']]);
     await Promise.resolve();
@@ -162,7 +162,7 @@ describe('log export', () => {
   test('close gives up on a collector that never answers', async () => {
     const { platform, exporter } = setup(() => new Promise(() => {}));
     exporter.configure(target);
-    exporter.line(line(1));
+    exporter.push(line(1));
     let done = false;
     const closing = exporter.close().then(() => {
       done = true;

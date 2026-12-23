@@ -27,7 +27,7 @@ Elles exigent le socket de l'hôte. Décommenter la ligne `/var/run/docker.sock`
 
 Les entrées atteignent un service de l'hôte par `host.docker.internal`.
 
-## Envoyer les logs à un Collecteur
+## Envoyer les logs et les traces à un Collecteur
 
 Le réglage est celui du binaire installé, dans la Config du volume `/config` : `"settings": { "otel": { "endpoint": "<URL>" } }`. L'adresse se lit depuis le conteneur, où `127.0.0.1` est le conteneur lui-même. Un Collecteur qui tourne sur l'hôte se joint par `http://host.docker.internal:4318`, et il doit écouter sur une adresse que le conteneur atteint, pas seulement sur le `127.0.0.1` de l'hôte. Un Collecteur ajouté au même compose se joint par son nom de service, par exemple `http://otel-collector:4318`.
 

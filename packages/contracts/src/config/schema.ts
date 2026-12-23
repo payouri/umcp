@@ -157,7 +157,7 @@ export const OtelSettingsSchema = z.object({
     .url({ protocol: /^https?$/, message: 'must be an http or https URL' })
     .meta({
       description:
-        'Base URL of an OTLP/HTTP collector, such as "http://127.0.0.1:4318". The Gateway posts to `<endpoint>/v1/logs`.',
+        'Base URL of an OTLP/HTTP collector, such as "http://127.0.0.1:4318". The Gateway posts to `<endpoint>/v1/logs` and `<endpoint>/v1/traces`.',
     }),
 });
 export type OtelSettings = z.infer<typeof OtelSettingsSchema>;
@@ -182,7 +182,7 @@ export const SettingsSchema = z.object({
   }),
   otel: OtelSettingsSchema.optional().meta({
     description:
-      'Sends every log line to an OpenTelemetry collector. Absent: nothing is sent.',
+      'Sends every log line and a span per tool call to an OpenTelemetry collector. Absent: nothing is sent.',
   }),
 });
 export type Settings = z.infer<typeof SettingsSchema>;

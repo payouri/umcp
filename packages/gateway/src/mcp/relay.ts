@@ -24,6 +24,7 @@ import {
 import type { Logger } from '../log/logger.ts';
 import type { Masker } from '../log/masker.ts';
 import { truncateBytes } from '../log/truncate.ts';
+import type { OtelExport } from '../otel/otel-export.ts';
 import type { AggregatedServer } from '../servers/aggregated-server.ts';
 import {
   CallCancelledError,
@@ -196,6 +197,8 @@ export interface RelayOptions {
   profile: string;
   masker: Masker;
   logPayloads?: boolean;
+  /** Gives each call its span, when the export is on. */
+  startCall?: OtelExport['startCall'];
   /** The `instructions` announced at `initialize`: the Profile's, assembled. */
   getInstructions?: () => string | undefined;
 }
@@ -219,7 +222,13 @@ function moduleErrorCode(result: CallToolResult): string | undefined {
 export function createRelay(
   getTable: () => ToolTable,
   log: Logger,
-  { profile, masker, logPayloads = false, getInstructions }: RelayOptions,
+  {
+    profile,
+    masker,
+    logPayloads = false,
+    startCall,
+    getInstructions,
+  }: RelayOptions,
 ): Relay {
   const safeError = (error: unknown) => {
     if (!(error instanceof Error)) return error;
@@ -264,22 +273,36 @@ export function createRelay(
         tool: request.params.name,
         argsBytes: byteLength(request.params.arguments),
       };
+      const span = startCall?.(
+        `tools/call ${request.params.name}`,
+        ctx.mcpReq._meta?.traceparent,
+      );
+      const traceIds = span && { traceId: span.traceId, spanId: span.spanId };
       log.debug('tool.call.start', {
         ...base,
+        ...traceIds,
         ...(logPayloads && { args: payload(request.params.arguments) }),
       });
-      const line = (fields: Record<string, unknown>) => ({
-        ...base,
-        durationMs: Math.round(performance.now() - started),
-        ...fields,
-      });
+      /** The one end of a call: its `tool.call` line, and its span. */
+      const done = (
+        level: 'info' | 'warn',
+        fields: { outcome: string } & Record<string, unknown>,
+      ) => {
+        const call = {
+          ...base,
+          durationMs: Math.round(performance.now() - started),
+          ...fields,
+        };
+        log[level]('tool.call', { ...call, ...traceIds });
+        span?.end(call);
+      };
 
       const route = getTable().routes.get(request.params.name);
       if (route === undefined) {
-        log.warn(
-          'tool.call',
-          line({ outcome: 'protocol_error', errorCode: 'unknown_tool' }),
-        );
+        done('warn', {
+          outcome: 'protocol_error',
+          errorCode: 'unknown_tool',
+        });
         throw new ProtocolError(
           ProtocolErrorCode.InvalidParams,
           masker.mask(`Unknown tool: ${request.params.name}`),
@@ -304,14 +327,11 @@ export function createRelay(
       // The Session lacks a capability: not a degraded service, so `info`.
       const refuse = (message: string) => {
         const errorCode = ConfirmationRefusedError.errorCode;
-        log.info(
-          'tool.call',
-          line({
-            server: route.server.name,
-            outcome: 'confirmation_refused',
-            errorCode,
-          }),
-        );
+        done('info', {
+          server: route.server.name,
+          outcome: 'confirmation_refused',
+          errorCode,
+        });
         return new ProtocolError(
           ProtocolErrorCode.InvalidRequest,
           masker.mask(message),
@@ -375,20 +395,18 @@ export function createRelay(
           outcome = 'ok';
           relayed = result;
         }
-        log.info(
-          'tool.call',
-          line({
-            server: route.server.name,
-            outcome,
-            ...(errorCode !== undefined && { errorCode }),
-            resultBytes: byteLength(result),
-          }),
-        );
+        done('info', {
+          server: route.server.name,
+          outcome,
+          ...(errorCode !== undefined && { errorCode }),
+          resultBytes: byteLength(result),
+        });
         if (logPayloads) {
           log.debug('tool.call.result', {
             requestId,
             tool: request.params.name,
             result: payload(relayed),
+            ...traceIds,
           });
         }
         return relayed;
@@ -397,17 +415,11 @@ export function createRelay(
           throw refuse(error.message);
         }
         if (error instanceof CallCancelledError) {
-          log.info(
-            'tool.call',
-            line({ server: route.server.name, outcome: 'cancelled' }),
-          );
+          done('info', { server: route.server.name, outcome: 'cancelled' });
           throw error;
         }
         if (error instanceof ServerCancelledError) {
-          log.info(
-            'tool.call',
-            line({ server: route.server.name, outcome: 'cancelled' }),
-          );
+          done('info', { server: route.server.name, outcome: 'cancelled' });
           await ctx.mcpReq
             .notify({
               method: 'notifications/cancelled',
@@ -423,28 +435,22 @@ export function createRelay(
           );
         }
         if (error instanceof ServerCallError) {
-          log.warn(
-            'tool.call',
-            line({
-              server: route.server.name,
-              outcome: 'gateway_error',
-              errorCode: error.errorCode,
-            }),
-          );
+          done('warn', {
+            server: route.server.name,
+            outcome: 'gateway_error',
+            errorCode: error.errorCode,
+          });
           throw new ProtocolError(
             ProtocolErrorCode.InternalError,
             masker.mask(error.message),
             { errorCode: error.errorCode },
           );
         }
-        log.warn(
-          'tool.call',
-          line({
-            server: route.server.name,
-            outcome: 'protocol_error',
-            errorCode: 'server_failed',
-          }),
-        );
+        done('warn', {
+          server: route.server.name,
+          outcome: 'protocol_error',
+          errorCode: 'server_failed',
+        });
         throw safeError(error);
       }
     });

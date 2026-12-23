@@ -1,8 +1,7 @@
 import type { OtelSettings } from '@umcp/contracts';
 import type { Platform, Timer } from '@umcp/platform';
-import type { LogLine } from '../log/logger.ts';
 
-/** The lines that may wait for the collector: past it, the oldest are lost. */
+/** What may wait for the collector, per signal: past it, the oldest is lost. */
 export const QUEUE_MAX_LINES = 2048;
 export const BATCH_MAX_LINES = 512;
 export const SEND_DELAY_MS = 1000;
@@ -15,48 +14,48 @@ export const RETRY_DELAY_MS = 5000;
  */
 export const STOP_FLUSH_MS = 2000;
 
-export interface LogSender {
-  /** Rejects when the collector did not take the lines. */
-  send(lines: readonly LogLine[]): Promise<void>;
+export interface ExportSender<Item> {
+  /** Rejects when the collector did not take the items. */
+  send(items: readonly Item[]): Promise<void>;
   close(): Promise<void>;
 }
 
-export type OpenLogSender = (target: OtelSettings) => Promise<LogSender>;
+export type OpenExportSender<Item> = (
+  target: OtelSettings,
+) => Promise<ExportSender<Item>>;
 
-export interface LogExport {
-  /** Takes a line of the logger. Never waits, never throws. */
-  line: (line: LogLine) => void;
+export interface ExportQueue<Item> {
+  /** Takes one item. Never waits, never throws. */
+  push: (item: Item) => void;
   /**
    * The `settings.otel` of the Config in service. Until the first call the
-   * lines are kept, so that those of the start leave too.
+   * items are kept, so that those of the start leave too.
    */
   configure(target: OtelSettings | undefined): void;
   /** Sends what waits, for `STOP_FLUSH_MS` at most. */
   close(): Promise<void>;
 }
 
-export interface LogExportOptions {
+export interface ExportQueueOptions<Item> {
   platform: Pick<Platform, 'setTimer'>;
   /** The SDK did not load, so nothing can leave. */
   onLoadFailure: (error: unknown) => void;
-  open?: OpenLogSender;
+  open: OpenExportSender<Item>;
 }
-
-// The one way to the SDK: with no `settings.otel`, none of it is evaluated.
-const openSdkSender: OpenLogSender = async (target) =>
-  (await import('./sdk.ts')).createSdkSender(target);
 
 /** A collector that answered with a refusal would refuse the same lines again. */
 const isRefusal = (error: unknown) =>
   error instanceof Error && 'code' in error && typeof error.code === 'number';
 
-export function createLogExport(options: LogExportOptions): LogExport {
-  const { platform, onLoadFailure, open = openSdkSender } = options;
+export function createExportQueue<Item>(
+  options: ExportQueueOptions<Item>,
+): ExportQueue<Item> {
+  const { platform, onLoadFailure, open } = options;
   let target: OtelSettings | undefined;
   let decided = false;
   let closed = false;
-  let queue: LogLine[] = [];
-  let sender: Promise<LogSender> | undefined;
+  let queue: Item[] = [];
+  let sender: Promise<ExportSender<Item>> | undefined;
   let sending: Promise<boolean> | undefined;
   let timer: Timer | undefined;
   let failing = false;
@@ -133,9 +132,9 @@ export function createLogExport(options: LogExportOptions): LogExport {
   };
 
   return {
-    line(line) {
+    push(item) {
       if (closed || (decided && target === undefined)) return;
-      queue.push(line);
+      queue.push(item);
       trim();
       schedule();
     },

@@ -1,0 +1,117 @@
+import { type OtelSettings, TraceparentSchema } from '@umcp/contracts';
+import type { Platform } from '@umcp/platform';
+import type { LogFields, LogLine } from '../log/logger.ts';
+import { createExportQueue, type OpenExportSender } from './export-queue.ts';
+
+/** A span that ended, as it waits for the collector. */
+export interface EndedSpan {
+  traceId: string;
+  spanId: string;
+  /** The span of the Session that this one continues. */
+  parentSpanId?: string;
+  name: string;
+  /** Epoch milliseconds. */
+  startTime: number;
+  endTime: number;
+  attributes: LogFields;
+  failed: boolean;
+}
+
+/**
+ * The span of one tool call while it runs. Its ids are the trace context of
+ * that call, and of no other.
+ */
+export interface CallSpan {
+  readonly traceId: string;
+  readonly spanId: string;
+  /** `attributes` are the fields of the `tool.call` line. */
+  end(attributes: LogFields & { durationMs: number; outcome: string }): void;
+}
+
+export interface OtelExport {
+  /** Takes a line of the logger. Never waits, never throws. */
+  line: (line: LogLine) => void;
+  /**
+   * `undefined` while the export is off. `traceparent` is the `_meta` value of
+   * the Session, whatever its shape: without a valid one, a new trace begins.
+   */
+  startCall: (name: string, traceparent: unknown) => CallSpan | undefined;
+  /** See `ExportQueue.configure`. */
+  configure(target: OtelSettings | undefined): void;
+  close(): Promise<void>;
+}
+
+export interface OtelExportOptions {
+  platform: Pick<Platform, 'setTimer'>;
+  /** The mask of the logger: the spans leave under the same one. */
+  mask: <T>(value: T) => T;
+  onLoadFailure: (error: unknown) => void;
+}
+
+const FAILED_OUTCOMES: ReadonlySet<string> = new Set([
+  'tool_error',
+  'protocol_error',
+  'gateway_error',
+]);
+
+// The one way to the SDK: with no `settings.otel`, none of it is evaluated.
+const openLogSender: OpenExportSender<LogLine> = async (target) =>
+  (await import('./sdk.ts')).createLogSender(target);
+const openSpanSender: OpenExportSender<EndedSpan> = async (target) =>
+  (await import('./sdk.ts')).createSpanSender(target);
+
+const randomId = (bytes: number) =>
+  crypto.getRandomValues(Buffer.alloc(bytes)).toString('hex');
+
+export function createOtelExport(options: OtelExportOptions): OtelExport {
+  const { platform, mask, onLoadFailure } = options;
+  const lines = createExportQueue({
+    platform,
+    onLoadFailure,
+    open: openLogSender,
+  });
+  const spans = createExportQueue({
+    platform,
+    onLoadFailure,
+    open: openSpanSender,
+  });
+  let on = false;
+
+  return {
+    line: lines.push,
+
+    startCall(name, traceparent) {
+      if (!on) return undefined;
+      const parent = TraceparentSchema.safeParse(traceparent).data;
+      const ids = {
+        traceId: parent?.traceId ?? randomId(16),
+        spanId: randomId(8),
+      };
+      const startTime = Date.now();
+      return {
+        ...ids,
+        end(attributes) {
+          spans.push({
+            ...ids,
+            ...(parent !== undefined && { parentSpanId: parent.parentSpanId }),
+            name: mask(name),
+            startTime,
+            endTime: startTime + attributes.durationMs,
+            attributes: mask(attributes),
+            failed: FAILED_OUTCOMES.has(attributes.outcome),
+          });
+        },
+      };
+    },
+
+    configure(target) {
+      on = target !== undefined;
+      lines.configure(target);
+      spans.configure(target);
+    },
+
+    async close() {
+      await Promise.all([lines.close(), spans.close()]);
+    },
+  };
+}

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
-import { SEND_DELAY_MS } from '../../src/otel/log-export.ts';
+import { SEND_DELAY_MS } from '../../src/otel/export-queue.ts';
 import { GATEWAY_VERSION } from '../../src/version.ts';
 import {
   editConfig,
@@ -32,6 +32,31 @@ const Payload = z.object({
               severityText: z.string(),
               body: Value,
               attributes: z.array(Attribute),
+              traceId: z.string().optional(),
+              spanId: z.string().optional(),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+const Traces = z.object({
+  resourceSpans: z.array(
+    z.object({
+      scopeSpans: z.array(
+        z.object({
+          spans: z.array(
+            z.object({
+              traceId: z.string(),
+              spanId: z.string(),
+              parentSpanId: z.string().optional(),
+              name: z.string(),
+              kind: z.number(),
+              startTimeUnixNano: z.string(),
+              endTimeUnixNano: z.string(),
+              attributes: z.array(Attribute),
+              status: z.object({ code: z.number().optional() }),
             }),
           ),
         }),
@@ -66,10 +91,12 @@ async function startCollector() {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('port');
+  const sentTo = (path: string) =>
+    bodies
+      .filter((_body, index) => paths[index] === path)
+      .map((body) => JSON.parse(body) as unknown);
   const payloads = () =>
-    bodies.flatMap(
-      (body) => Payload.parse(JSON.parse(body) as unknown).resourceLogs,
-    );
+    sentTo('/v1/logs').flatMap((body) => Payload.parse(body).resourceLogs);
   return {
     endpoint: `http://127.0.0.1:${address.port}`,
     paths,
@@ -84,6 +111,12 @@ async function startCollector() {
           })),
         ),
       ),
+    spans: () =>
+      sentTo('/v1/traces')
+        .flatMap((body) => Traces.parse(body).resourceSpans)
+        .flatMap((resource) => resource.scopeSpans)
+        .flatMap((scope) => scope.spans)
+        .map((span) => ({ ...span, fields: flat(span.attributes) })),
     close: () =>
       new Promise<void>((done) => {
         server.closeAllConnections();
@@ -141,7 +174,8 @@ describe('settings.otel', () => {
     await call('hi');
     await until(() => events(otel).includes('tool.call'));
 
-    expect(otel.paths[0]).toBe('/v1/logs');
+    // The span of the call leaves apart, before or after its lines.
+    expect(otel.paths).toContain('/v1/logs');
     expect(events(otel)).toEqual(ours().logs.map((line) => String(line.event)));
     const line = ours().logs.find((l) => l.event === 'tool.call');
     const record = otel.records().find((r) => r.fields.event === 'tool.call');
@@ -260,5 +294,219 @@ describe('settings.otel', () => {
         .gateway.problems()
         .map((p) => p.message),
     ).toContain('unknown key settings.otel.protocol, ignored');
+  });
+});
+
+const TRACE_ID = '0af7651916cd43dd8448eb211c80319c';
+const PARENT_ID = 'b7ad6b7169203331';
+const TRACEPARENT = `00-${TRACE_ID}-${PARENT_ID}-01`;
+/** `SPAN_KIND_SERVER` and `STATUS_CODE_ERROR` of OTLP. */
+const SERVER_KIND = 2;
+const ERROR_STATUS = 2;
+
+const callLines = () =>
+  ours().logs.filter((line) => line.event === 'tool.call');
+
+async function tracedHarness(extra: Record<string, unknown> = {}) {
+  const otel = await collector();
+  harness = await startHarness({ echo }, undefined, {
+    logPayloads: true,
+    settings: { ...settingsOf(otel.endpoint), logLevel: 'debug', ...extra },
+  });
+  return otel;
+}
+
+describe('the span of a tool call', () => {
+  test('covers the call, with the fields of its tool.call line', async () => {
+    const otel = await tracedHarness();
+    const before = Date.now();
+    await call('hi');
+    const after = Date.now();
+    await until(() => otel.spans().length > 0);
+
+    const [span, ...others] = otel.spans();
+    expect(others).toEqual([]);
+    expect(span?.name).toBe('tools/call echo_echo');
+    expect(span?.kind).toBe(SERVER_KIND);
+    expect(span?.status.code ?? 0).toBe(0);
+    expect(span?.parentSpanId).toBeUndefined();
+
+    const [line] = callLines();
+    const {
+      ts: _ts,
+      level: _level,
+      event: _event,
+      traceId,
+      spanId,
+      ...fields
+    } = line ?? {};
+    expect<unknown>(span?.fields).toEqual(fields);
+    expect<unknown>([span?.traceId, span?.spanId]).toEqual([traceId, spanId]);
+
+    const millis = (nanos = '0') => Number(BigInt(nanos) / 1_000_000n);
+    const start = millis(span?.startTimeUnixNano);
+    expect(start).toBeGreaterThanOrEqual(before);
+    expect(start).toBeLessThanOrEqual(after);
+    expect(millis(span?.endTimeUnixNano) - start).toBe(
+      Number(line?.durationMs),
+    );
+  });
+
+  test('is named by the three lines of the call, on stdout and in OTLP', async () => {
+    const otel = await tracedHarness();
+    await call('hi');
+    await until(
+      () =>
+        otel.spans().length > 0 && events(otel).includes('tool.call.result'),
+    );
+
+    const [span] = otel.spans();
+    const ids = { traceId: span?.traceId, spanId: span?.spanId };
+    expect(ids.traceId).toMatch(/^[0-9a-f]{32}$/);
+    for (const event of ['tool.call.start', 'tool.call', 'tool.call.result']) {
+      expect(ours().logs.find((line) => line.event === event)).toMatchObject(
+        ids,
+      );
+      expect(
+        otel.records().find((r) => r.body.stringValue === event),
+      ).toMatchObject(ids);
+    }
+    expect(
+      otel.records().find((r) => r.body.stringValue === 'gateway.started')
+        ?.traceId ?? '',
+    ).toBe('');
+  });
+
+  test.each([
+    ['echo_fail', 'tool_error'],
+    ['echo_nothing', 'protocol_error'],
+    ['echo_crash', 'gateway_error'],
+  ])('is in error when %s ends in %s', async (name, outcome) => {
+    const otel = await tracedHarness();
+    const session = await ours().connect();
+    await session.callTool({ name, arguments: {} }).catch(() => {});
+    await until(() => otel.spans().length > 0);
+    expect(otel.spans()[0]?.fields.outcome).toBe(outcome);
+    expect(otel.spans()[0]?.status.code).toBe(ERROR_STATUS);
+  });
+
+  test('takes the valid traceparent of the Session as its parent', async () => {
+    const otel = await tracedHarness();
+    const session = await ours().connect();
+    await session.callTool({
+      name: 'echo_echo',
+      arguments: { text: 'hi' },
+      _meta: { traceparent: TRACEPARENT },
+    });
+    await until(() => otel.spans().length > 0);
+    const [span] = otel.spans();
+    expect(span).toMatchObject({
+      traceId: TRACE_ID,
+      parentSpanId: PARENT_ID,
+    });
+    expect(span?.spanId).not.toBe(PARENT_ID);
+  });
+
+  test.each([
+    ['not a traceparent', 'nope'],
+    ['a number', 12],
+    ['a trace id of zeros', `00-${'0'.repeat(32)}-${PARENT_ID}-01`],
+  ])('starts a new trace on %s', async (_name, traceparent) => {
+    const otel = await tracedHarness();
+    const session = await ours().connect();
+    await session.callTool({
+      name: 'echo_echo',
+      arguments: { text: 'hi' },
+      _meta: { traceparent },
+    });
+    await until(() => otel.spans().length > 0);
+    const [span] = otel.spans();
+    expect(span?.traceId).toMatch(/^(?!0{32})[0-9a-f]{32}$/);
+    expect(span?.parentSpanId).toBeUndefined();
+  });
+
+  test('two calls in flight on one server keep their own trace', async () => {
+    const otel = await tracedHarness();
+    const session = await ours().connect();
+    const other = 'f'.repeat(32);
+    const aborts = [new AbortController(), new AbortController()];
+    const calls = [TRACE_ID, other].map((traceId, index) =>
+      session
+        .callTool(
+          {
+            name: 'echo_hang',
+            arguments: {},
+            _meta: { traceparent: `00-${traceId}-${PARENT_ID}-01` },
+          },
+          { signal: aborts[index]?.signal },
+        )
+        .catch(() => {}),
+    );
+    const started = () =>
+      ours().logs.filter((line) => line.event === 'tool.call.start');
+    await until(() => started().length === 2);
+    // The second one ends first.
+    aborts[1]?.abort();
+    await until(() => callLines().length === 1);
+    aborts[0]?.abort();
+    await Promise.all(calls);
+    await until(() => otel.spans().length === 2);
+
+    expect(callLines().map((line) => line.traceId)).toEqual([other, TRACE_ID]);
+    for (const span of otel.spans()) {
+      const lines = ours().logs.filter((line) => line.spanId === span.spanId);
+      expect(lines.map((line) => [line.event, line.traceId])).toEqual([
+        ['tool.call.start', span.traceId],
+        ['tool.call', span.traceId],
+      ]);
+    }
+    expect(new Set(otel.spans().map((span) => span.spanId)).size).toBe(2);
+  });
+
+  test('masks its name and attributes as a line is masked', async () => {
+    const otel = await tracedHarness();
+    await ours().gateway.fetch(
+      new Request(`http://127.0.0.1:${PORT}/api/secrets/known`, {
+        method: 'PUT',
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ value: 'sk-otel-witness-2' }),
+      }),
+    );
+    const session = await ours().connect();
+    await session
+      .callTool({ name: 'echo_sk-otel-witness-2', arguments: {} })
+      .catch(() => {});
+    await until(() => otel.spans().length > 0);
+    expect(otel.spans()[0]?.name).toBe('tools/call echo_«secret:known»');
+    expect(otel.spans()[0]?.fields.tool).toBe('echo_«secret:known»');
+    expect(otel.text()).not.toContain('sk-otel-witness-2');
+  });
+
+  test('does not follow logLevel', async () => {
+    const otel = await tracedHarness({ logLevel: 'error' });
+    await call('hi');
+    await until(() => otel.spans().length > 0);
+    expect(callLines()).toEqual([]);
+  });
+
+  test('does not exist while the export is off', async () => {
+    harness = await startHarness({ echo }, undefined, {
+      logPayloads: true,
+      settings: { logLevel: 'debug' },
+    });
+    const session = await ours().connect();
+    await session.callTool({
+      name: 'echo_echo',
+      arguments: { text: 'hi' },
+      _meta: { traceparent: TRACEPARENT },
+    });
+    for (const line of ours().logs) {
+      expect(line).not.toHaveProperty('traceId');
+      expect(line).not.toHaveProperty('spanId');
+    }
+    expect(callLines()).toHaveLength(1);
   });
 });

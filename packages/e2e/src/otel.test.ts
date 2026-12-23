@@ -57,9 +57,11 @@ const config = (endpoint: string, mcpServers: Record<string, unknown>) =>
 
 test('the lines of the binary reach a collector, the Secret masked', async () => {
   let received = '';
+  let traces = '';
   const endpoint = await listen((request, response) => {
     request.on('data', (chunk: Buffer) => {
       if (request.url === '/v1/logs') received += chunk.toString();
+      if (request.url === '/v1/traces') traces += chunk.toString();
     });
     request.on('end', () => {
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
@@ -114,7 +116,10 @@ test('the lines of the binary reach a collector, the Secret masked', async () =>
   ]) {
     expect(received).toContain(expected);
   }
+  expect(traces).toContain('"name":"tools/call echo_echo"');
+  expect(received).toContain('"traceId"');
   expect(received).not.toContain(WITNESS);
+  expect(traces).not.toContain(WITNESS);
   expect(binary.output()).not.toContain(WITNESS);
 });
 

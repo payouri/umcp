@@ -156,7 +156,7 @@ Sur macOS, `install` écrit un LaunchAgent à la place de l'unit `systemd --user
 
 [docs/branchement.md](docs/branchement.md) détaille l'installation, ses drapeaux, le choix d'un Profil par projet, l'exploitation du service (`systemctl --user`, `journalctl`) et la désinstallation.
 
-## Envoyer les logs à un Collecteur OpenTelemetry
+## Envoyer les logs et les traces à un Collecteur OpenTelemetry
 
 Le Gateway écrit son journal sur stdout. Il peut aussi l'envoyer en OTLP/HTTP à un Collecteur : ajoutez `settings.otel` à la Config (`~/.config/universal-mcp/config.jsonc`).
 
@@ -164,7 +164,7 @@ Le Gateway écrit son journal sur stdout. Il peut aussi l'envoyer en OTLP/HTTP �
 "settings": { "otel": { "endpoint": "http://127.0.0.1:4318" } }
 ```
 
-`endpoint` est l'adresse de base du Collecteur, et le Gateway poste sur `/v1/logs`. Le réglage s'applique sans redémarrage, et rien ne part sans lui. Toutes les lignes partent, stderr des serveurs compris, au niveau de `settings.logLevel`, avec les valeurs du Coffre masquées. Le reste n'est pas nettoyé : à filtrer dans le Collecteur. Avec un Collecteur lent ou arrêté, le Gateway garde les 2 048 dernières lignes en mémoire et perd les plus anciennes. Pour le conteneur, voir [docs/docker.md](docs/docker.md).
+`endpoint` est l'adresse de base du Collecteur, et le Gateway poste sur `/v1/logs` et `/v1/traces`. Le réglage s'applique sans redémarrage, et rien ne part sans lui. Toutes les lignes partent, stderr des serveurs compris, au niveau de `settings.logLevel`, et chaque appel de tool donne un span, dont le `traceId` figure sur les lignes de l'appel. Les valeurs du Coffre sont masquées dans les deux. Le reste n'est pas nettoyé : à filtrer dans le Collecteur. Avec un Collecteur lent ou arrêté, le Gateway garde en mémoire les 2 048 dernières lignes et les 2 048 derniers spans, et perd les plus anciens. Pour le conteneur, voir [docs/docker.md](docs/docker.md).
 
 ## Tests et vérifications
 

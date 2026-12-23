@@ -47,7 +47,7 @@ import {
   type ToolTable,
 } from './mcp/relay.ts';
 import { createMemoryCeiling } from './memory-ceiling.ts';
-import { createLogExport } from './otel/log-export.ts';
+import { createOtelExport } from './otel/otel-export.ts';
 import {
   configDir,
   configPath,
@@ -136,8 +136,9 @@ export interface Gateway {
 export function createGateway(deps: GatewayDeps): Gateway {
   // The logger is the only way out: it hides every Vault value (spec section 10.5).
   const masker = createMasker();
-  const logExport = createLogExport({
+  const otel = createOtelExport({
     platform: deps.platform,
+    mask: masker.maskDeep,
     onLoadFailure: (error) =>
       log.error('otel.load_failed', { message: messageOf(error) }),
   });
@@ -145,7 +146,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     write: deps.write ?? ((line) => void process.stdout.write(line)),
     format: deps.logFormat,
     mask: masker.maskDeep,
-    tap: logExport.line,
+    tap: otel.line,
   });
 
   let relaysByView: Map<string, Relay> | undefined;
@@ -587,6 +588,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
         profile: view,
         masker,
         logPayloads: deps.logPayloads,
+        startCall: otel.startCall,
         getInstructions: () =>
           assembleInstructions(store.config, view, instructionsOf).text,
       },
@@ -652,7 +654,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     });
     table = buildToolTable(servers, log);
     log.setLevel(after.logLevel ?? DEFAULT_LOG_LEVEL);
-    logExport.configure(after.settings.otel);
+    otel.configure(after.settings.otel);
 
     const views = new Set(viewNames(after));
     for (const [view, relay] of relaysByView ?? []) {
@@ -726,7 +728,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       await store.load();
       const config = store.config;
       log.setLevel(config.logLevel ?? DEFAULT_LOG_LEVEL);
-      logExport.configure(config.settings.otel);
+      otel.configure(config.settings.otel);
 
       await memoryCeiling.apply(config.gatewayMemoryMax);
 
@@ -810,7 +812,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       servers = [];
       retired.clear();
       // Last, so that the lines of the stop itself leave too.
-      await logExport.close();
+      await otel.close();
     },
   };
 }
