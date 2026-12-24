@@ -71,6 +71,8 @@ jobs:
           name: umcp-${{ matrix.target }}
           path: out/
           if-no-files-found: error
+          # A rerun of the job replaces the files of its first attempt.
+          overwrite: true
 
   # Runs only if the three targets passed, so a failure leaves the release empty.
   attach:
