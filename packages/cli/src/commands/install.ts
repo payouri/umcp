@@ -137,6 +137,7 @@ export async function install(
     );
   }
 
+  await service.assertSupported();
   await copyFileAtomic(binary, paths.binary);
   await service.write();
 

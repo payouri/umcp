@@ -116,6 +116,11 @@ export interface Timer {
 
 /** The `systemd --user` manager, as `umcp install` and `umcp uninstall` drive it. */
 export interface Systemd {
+  /**
+   * The major version of `systemctl --version` (`255`). Undefined when there is
+   * no `systemctl`, or when it does not give one.
+   */
+  version(): Promise<number | undefined>;
   daemonReload(): Promise<void>;
   /** Whether the unit is running now. */
   isActive(unit: string): Promise<boolean>;

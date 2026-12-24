@@ -63,6 +63,8 @@ dist/umcp install
 
 `install` ne fonctionne qu'avec le binaire compilé. Lancé depuis les sources, il s'arrête en affichant un message.
 
+Sous Linux, il vérifie d'abord que systemd est en version 256 ou plus récente. Sinon, ou si `systemctl --version` ne donne pas de version, il s'arrête sans rien écrire et renvoie à l'image Docker.
+
 Ce que fait `install`, dans l'ordre :
 
 1. copie le binaire dans `~/.local/bin/umcp`, par renommage atomique ;

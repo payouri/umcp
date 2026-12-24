@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   stat,
@@ -305,6 +306,29 @@ describe('install', () => {
       'restart umcp.service',
     ]);
     expect(platform.claudeAdded).toHaveLength(1);
+  });
+
+  test.each([
+    [255, 'found 255'],
+    [null, 'no version'],
+  ])('refuses systemd %p before it writes anything', async (version, found) => {
+    const platform = createFakePlatform({}, { systemdVersion: version });
+    const error = await failure(run([], platform));
+    expect(error).toBeInstanceOf(CommandError);
+    expect(String(error)).toContain('systemd 256');
+    expect(String(error)).toContain(found);
+    expect(String(error)).toContain('docs/docker.md');
+
+    expect(await readdir(home, { recursive: true })).toEqual(['built-umcp']);
+    expect(platform.sealedPaths).toEqual([]);
+    expect(platform.systemdCalls).toEqual([]);
+    expect(platform.claudeAdded).toEqual([]);
+    expect(output).toBe('');
+  });
+
+  test('installs on systemd 256, the oldest it takes', async () => {
+    const platform = createFakePlatform({}, { systemdVersion: 256 });
+    expect(await run([], platform)).toBe(0);
   });
 
   test('refuses to install the bun runtime', async () => {

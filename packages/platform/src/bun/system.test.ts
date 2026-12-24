@@ -67,6 +67,25 @@ describe('commands behind the Bun platform', () => {
     await platform().systemd.disableNow('umcp.service');
   });
 
+  test.each([
+    ['systemd 255 (255.4-1ubuntu8.10)', 255],
+    ['systemd 261 (261-1-arch)', 261],
+    ['systemd 257~rc1', 257],
+  ])('reads the major version of "%s"', async (line, version) => {
+    await fake('systemctl', `echo '${line}'; echo '+PAM +AUDIT 999'`);
+    expect(await platform().systemd.version()).toBe(version);
+    expect(await log()).toEqual(['systemctl --version']);
+  });
+
+  test('gives no version when systemctl is missing, fails or says something else', async () => {
+    const missing = createBunPlatform({ env: { PATH: dir } });
+    expect(await missing.systemd.version()).toBeUndefined();
+    await fake('systemctl', 'echo "systemd 261 (261-1-arch)"; exit 1');
+    expect(await platform().systemd.version()).toBeUndefined();
+    await fake('systemctl', 'echo "OpenRC 0.54"');
+    expect(await platform().systemd.version()).toBeUndefined();
+  });
+
   test('launchd bootout returns once launchd no longer knows the agent', async () => {
     const prints = join(dir, 'prints');
     await fake(

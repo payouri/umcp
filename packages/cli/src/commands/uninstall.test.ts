@@ -53,6 +53,15 @@ describe('uninstall', () => {
     ]);
   });
 
+  // What a half-done install left on such a machine still has to go.
+  test.each([255, null])('works on systemd %p', async (systemdVersion) => {
+    await installed();
+    const platform = createFakePlatform({}, { systemdVersion });
+    expect(await uninstall([], { platform, env: {}, home, print })).toBe(0);
+    expect(existsSync(paths().unit)).toBe(false);
+    expect(existsSync(paths().binary)).toBe(false);
+  });
+
   test('--purge erases everything once confirmed', async () => {
     const platform = await installed();
     const code = await uninstall(['--purge'], {

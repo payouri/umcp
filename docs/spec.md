@@ -1419,7 +1419,9 @@ WantedBy=default.target
 
 ### 14.4 `umcp install` et `umcp uninstall`
 
-`umcp install`, dans l'ordre :
+Sous Linux, `umcp install` lit d'abord la version de systemd par `systemctl --version`. En dessous de 256, sans `systemctl` ou sans version lisible, il s'arrête avant d'écrire quoi que ce soit et renvoie à [docker.md](docker.md) : l'étape 3 ou 7 échouerait, une fois le binaire et l'unit en place. `uninstall` ne fait pas ce contrôle.
+
+Ensuite, dans l'ordre :
 
 1. copier le binaire dans `~/.local/bin/umcp`, par renommage atomique ;
 2. écrire l'unit ;
@@ -1698,10 +1700,11 @@ Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`, repris sans compte Gi
 | Cible | Voie | Clé maître |
 | --- | --- | --- |
 | macOS Apple Silicon | binaire `umcp-darwin-arm64` et plist de la V1.1 | Keychain |
-| Linux arm64 avec systemd | binaire `umcp-linux-arm64`, unit comme en x64 | `systemd-creds` |
-| Linux avec systemd, sans TPM2 | binaire natif, sans code de plus | `systemd-creds`, scellé par la clé d'hôte (10.1) |
-| Linux sans systemd | image `yourikane/umcp` (amd64 et arm64) et compose de la V1.1 | secret monté |
+| Linux arm64 avec systemd 256 ou plus récent | binaire `umcp-linux-arm64`, unit comme en x64 | `systemd-creds` |
+| Linux avec systemd 256 ou plus récent, sans TPM2 | binaire natif, sans code de plus | `systemd-creds`, scellé par la clé d'hôte (10.1) |
+| Linux sans systemd, ou avec un systemd plus ancien | image `yourikane/umcp` (amd64 et arm64) et compose de la V1.1 | secret monté |
 
+- Sous Linux, le binaire demande systemd 256, la première version qui a `systemd-creds --user`. Ubuntu 24.04 (255) et Debian 12 (252) passent donc par l'image, et `umcp install` y refuse de s'installer (14.4).
 - Sur macOS, l'image tourne sous Docker Desktop, mais ce n'est pas une cible supportée : la RAM et l'isolation y sont celles de la VM. Sur un Linux sans systemd, `umcp serve` au premier plan marche aussi, avec le fichier de clé de `$XDG_DATA_HOME`, sans superviseur ni support.
 - La publication se déclenche sur une release GitHub publiée, par deux workflows indépendants qui publient chacun de leur côté. Les deux refusent un tag qui n'est pas `vX.Y.Z`, puis lancent `bun run check` et l'e2e avant de publier :
   - les binaires demandent les trois cibles au vert, `ubuntu-latest`, `ubuntu-24.04-arm` et `macos-latest`. Les trois sont alors attachés à la release avec `SHA256SUMS`, chacun construit sur le runner de sa cible. Si une cible échoue, aucun binaire n'est attaché. C'est aussi le cas quand GitHub annule le job macOS faute de machine : la release reste sans binaires. Il faut alors relancer les jobs en échec de « Release binaries », depuis l'onglet Actions (« Re-run failed jobs ») ou par `gh run rerun <run-id> --failed`, dans les 30 jours. Les cibles déjà passées ne sont pas refaites, et les trois binaires sont attachés une fois macOS au vert ;
@@ -1714,7 +1717,7 @@ Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`, repris sans compte Gi
 
 **Recette**
 
-Sur macOS Apple Silicon, Linux arm64, un Linux avec systemd sans TPM2 et un Linux sans systemd (par l'image) :
+Sur macOS Apple Silicon, un Linux arm64 et un Linux sans TPM2, tous deux avec systemd 256 ou plus récent, et un Linux sans systemd ou avec un systemd plus ancien (par l'image) :
 
 - Le Gateway s'installe depuis l'artefact publié, en suivant seulement la doc.
 - Une Session Claude Code se connecte et appelle un tool d'un Serveur agrégé lancé par `npx`, et deux Sessions ne lancent qu'un process du serveur.

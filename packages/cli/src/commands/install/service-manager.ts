@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { access, mkdir, open, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Platform } from '@umcp/platform';
+import { CommandError } from '../../usage.ts';
 import { DEFAULT_PORT } from '../serve.ts';
 import { writeFileAtomic } from './files.ts';
 import { AGENT_LABEL, type installPaths, UNIT_NAME } from './paths.ts';
@@ -15,6 +16,8 @@ type Print = (text: string) => void;
 export interface ServiceManager {
   /** Whether the service reads `environment.d`, where `--token-to environment.d` writes. */
   readonly readsEnvironmentD: boolean;
+  /** Rejects with a `CommandError` on a host whose service manager cannot run the service. */
+  assertSupported(): Promise<void>;
   /** Writes the unit or the plist. */
   write(): Promise<void>;
   /** The master key the service will read, made on first use. */
@@ -53,9 +56,26 @@ export function writablePaths(unitText: string, home: string): string[] {
   return paths;
 }
 
+// The first with `systemd-creds --user`, which seals the master key.
+const MIN_SYSTEMD = 256;
+const DOCKER_DOC = 'https://github.com/payouri/umcp/blob/main/docs/docker.md';
+
 function systemdService(platform: Platform, paths: Paths): ServiceManager {
   return {
     readsEnvironmentD: true,
+    async assertSupported() {
+      // Without a version, going on would only fail at the seal or at the start,
+      // with the binary and the unit already written.
+      const version = await platform.systemd.version();
+      if (version !== undefined && version >= MIN_SYSTEMD) return;
+      const found =
+        version === undefined
+          ? '`systemctl --version` gave no version'
+          : `found ${version}`;
+      throw new CommandError(
+        `install needs systemd ${MIN_SYSTEMD} or newer, ${found}. Nothing was written. Use the Docker image instead: ${DOCKER_DOC}`,
+      );
+    },
     async write() {
       const files = new Set(
         WRITABLE_FILES.map((file) => join(paths.home, file)),
@@ -104,6 +124,7 @@ function systemdService(platform: Platform, paths: Paths): ServiceManager {
 function launchdService(platform: Platform, paths: Paths): ServiceManager {
   return {
     readsEnvironmentD: false,
+    assertSupported: () => Promise.resolve(),
     async write() {
       await mkdir(dirname(paths.log), { recursive: true });
       await writeFileAtomic(
