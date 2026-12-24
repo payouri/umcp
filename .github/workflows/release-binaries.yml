@@ -1,0 +1,115 @@
+name: Release binaries
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  # First, so that a bad tag costs no build.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Refuse a tag that is not vX.Y.Z
+        id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Exq 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::the release tag must be vX.Y.Z"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  # One native runner per target: each binary attached is the one that was
+  # built and tested here.
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+          - runner: macos-latest
+            target: darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      # Builds dist/umcp, the binary collected below, then tests it.
+      - run: bun run test:e2e
+        env:
+          UMCP_BUILD_VERSION: ${{ needs.version.outputs.version }}
+      - name: Collect the binary and the licenses
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          host=$(bun -p 'process.platform + "-" + process.arch')
+          if [ "$host" != "$TARGET" ]; then
+            echo "::error::this runner is $host, not $TARGET"
+            exit 1
+          fi
+          mkdir out
+          cp dist/umcp "out/umcp-$TARGET"
+          cp dist/THIRD_PARTY_LICENSES.txt out/
+          curl -fsSL --retry 3 -o out/LICENSE-bun.md \
+            "https://raw.githubusercontent.com/oven-sh/bun/bun-v$(bun --version)/LICENSE.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: umcp-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+          # A rerun of the job replaces the files of its first attempt.
+          overwrite: true
+
+  # Runs only if the three targets passed, so a failure leaves the release empty.
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: parts
+      - name: Gather the assets and their checksums
+        run: |
+          mkdir assets
+          cp parts/umcp-linux-x64/THIRD_PARTY_LICENSES.txt \
+            parts/umcp-linux-x64/LICENSE-bun.md assets/
+          for part in parts/umcp-*; do
+            # The one license file attached has to hold for every binary.
+            cmp parts/umcp-linux-x64/THIRD_PARTY_LICENSES.txt \
+              "$part/THIRD_PARTY_LICENSES.txt"
+            cp "$part"/umcp-* assets/
+          done
+          cd assets
+          sha256sum umcp-* > SHA256SUMS
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # A published binary is never replaced: users hold its hash. The
+          # checksums go last, so an upload that stopped halfway can be rerun.
+          names=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name')
+          if printf '%s\n' "$names" | grep -qx SHA256SUMS; then
+            echo "::error::$TAG already has its SHA256SUMS, nothing is replaced"
+            exit 1
+          fi
+          gh release upload "$TAG" assets/umcp-* assets/THIRD_PARTY_LICENSES.txt \
+            assets/LICENSE-bun.md --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" assets/SHA256SUMS --repo "$GITHUB_REPOSITORY"

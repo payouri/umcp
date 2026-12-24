@@ -53,6 +53,15 @@ export function createSystemd(env: Env): Systemd {
   const systemctl = (...args: string[]) =>
     runChecked('systemctl', ['--user', ...args], env);
   return {
+    async version() {
+      // Bun.spawn throws when the command does not exist.
+      const finished = await run('systemctl', ['--version'], env).catch(
+        () => undefined,
+      );
+      if (finished?.code !== 0) return undefined;
+      const major = /^systemd (\d+)/.exec(finished.stdout)?.[1];
+      return major === undefined ? undefined : Number(major);
+    },
     async daemonReload() {
       await systemctl('daemon-reload');
     },

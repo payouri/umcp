@@ -68,6 +68,8 @@ export interface FakePlatformOptions {
   claudeEntries?: readonly string[];
   /** The units that are running: none by default. */
   activeUnits?: readonly string[];
+  /** What `systemd.version` gives: 256 by default, `null` for no version. */
+  systemdVersion?: number | null;
   /** `WatchdogSec` in milliseconds: no watchdog by default. */
   watchdogIntervalMs?: number;
 }
@@ -271,6 +273,12 @@ export function createFakePlatform(
       },
     },
     systemd: {
+      version: () =>
+        Promise.resolve(
+          settings.systemdVersion === null
+            ? undefined
+            : (settings.systemdVersion ?? 256),
+        ),
       daemonReload() {
         systemdCalls.push('daemon-reload');
         return Promise.resolve();

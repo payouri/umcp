@@ -9,12 +9,12 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { createClient, stateRoute } from '@umcp/contracts';
+import { createClient, healthRoute, stateRoute } from '@umcp/contracts';
 import { SESSION_REVISION, TOKEN } from './harness.ts';
 import { seedVault } from './vault-seed.ts';
 
 // The Gateway in the container of compose.yaml: the image is built from the
-// sources, the key comes from the mounted secret, and the port is reached on
+// sources through compose.build.yaml, the key comes from the mounted secret, and the port is reached on
 // the loopback of the host. Skipped where no docker daemon answers.
 const root = resolve(import.meta.dir, '../../..');
 const available =
@@ -23,6 +23,7 @@ const available =
 
 const project = `umcp-e2e-${process.pid}`;
 const API_KEY = 'e2e-fs-key';
+const VERSION = process.env.UMCP_BUILD_VERSION ?? '1.2.3';
 
 let dir: string;
 let origin: string;
@@ -31,11 +32,20 @@ let seenApiKey: string | undefined;
 let env: Record<string, string>;
 
 const compose = (...args: string[]) =>
-  spawnSync('docker', ['compose', '-p', project, ...args], {
-    cwd: root,
-    env,
-    encoding: 'utf8',
-  });
+  spawnSync(
+    'docker',
+    [
+      'compose',
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.build.yaml',
+      '-p',
+      project,
+      ...args,
+    ],
+    { cwd: root, env, encoding: 'utf8' },
+  );
 
 async function waitForGateway(deadline: number) {
   for (;;) {
@@ -101,6 +111,8 @@ beforeAll(async () => {
 
   env = {
     ...(process.env as Record<string, string>),
+    UMCP_IMAGE: 'umcp:e2e',
+    UMCP_BUILD_VERSION: VERSION,
     UMCP_PORT: `${port}`,
     UMCP_CONFIG_DIR: dir,
     UMCP_DATA_DIR: dir,
@@ -158,6 +170,38 @@ test.skipIf(!available)(
     } finally {
       await client.close();
     }
+  },
+  60_000,
+);
+
+test.skipIf(!available)(
+  '/health gives the version the image was built with',
+  async () => {
+    const api = createClient({ baseUrl: origin, token: TOKEN });
+    expect((await api.call(healthRoute)).version).toBe(VERSION);
+  },
+  10_000,
+);
+
+test.skipIf(!available)(
+  'the image carries the licenses of what umcp embeds',
+  () => {
+    const read = (file: string) =>
+      compose(
+        'run',
+        '--rm',
+        '--no-deps',
+        '--entrypoint',
+        'cat',
+        'umcp',
+        `/usr/share/doc/umcp/${file}`,
+      );
+    const packages = read('THIRD_PARTY_LICENSES.txt');
+    expect(packages.status).toBe(0);
+    expect(packages.stdout).toContain('SIL OPEN FONT LICENSE');
+    const bun = read('LICENSE-bun.md');
+    expect(bun.status).toBe(0);
+    expect(bun.stdout).toContain('JavaScriptCore');
   },
   60_000,
 );

@@ -1,9 +1,11 @@
-# The Gateway in a container (docs/docker.md). The port is published on the
+# The Gateway in a container (docs/docker.md), from the published image:
+# UMCP_IMAGE is `yourikane/umcp:vX.Y.Z` or `yourikane/umcp@sha256:…`.
+# compose.build.yaml builds it from the sources instead. The port is published on the
 # loopback of the host only, under the same number inside and outside: the
 # Host/Origin guard expects 127.0.0.1:<port> as the client wrote it.
 services:
   umcp:
-    build: .
+    image: "${UMCP_IMAGE:?set UMCP_IMAGE, such as yourikane/umcp:v1.7.0 (docs/docker.md)}"
     user: "${UMCP_UID:-1000}:${UMCP_GID:-1000}"
     command: ["serve", "--host", "0.0.0.0", "--port", "${UMCP_PORT:-7337}"]
     ports:

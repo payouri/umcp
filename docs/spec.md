@@ -1419,7 +1419,9 @@ WantedBy=default.target
 
 ### 14.4 `umcp install` et `umcp uninstall`
 
-`umcp install`, dans l'ordre :
+Sous Linux, `umcp install` lit d'abord la version de systemd par `systemctl --version`. En dessous de 256, sans `systemctl` ou sans version lisible, il s'arrête avant d'écrire quoi que ce soit et renvoie à [docker.md](docker.md) : l'étape 3 ou 7 échouerait, une fois le binaire et l'unit en place. `uninstall` ne fait pas ce contrôle.
+
+Ensuite, dans l'ordre :
 
 1. copier le binaire dans `~/.local/bin/umcp`, par renommage atomique ;
 2. écrire l'unit ;
@@ -1429,7 +1431,7 @@ WantedBy=default.target
 6. lancer `claude mcp add` (14.6), sauf avec `--no-claude` ;
 7. `daemon-reload`, puis `enable --now`, ou `restart` si le Gateway tourne déjà.
 
-Relancer `install` sert de mise à jour. `umcp uninstall` arrête et retire l'unit et le binaire, mais garde la Config, le Coffre, la clé et l'état ; `--purge` efface tout, après confirmation. Le binaire sort de `bun run build` dans le repo : pas de paquet (AUR, releases) en V1.
+Relancer `install` sert de mise à jour. `umcp uninstall` arrête et retire l'unit et le binaire, mais garde la Config, le Coffre, la clé et l'état ; `--purge` efface tout, après confirmation. En V1, le binaire sort de `bun run build` dans le repo, sans paquet (AUR, releases). Depuis la V1.7, les releases GitHub portent aussi les binaires (section 15.9).
 
 *Précision du spec* : à l'étape 4, `install` écrit l'empreinte du Jeton dans le Coffre, donc a besoin de la clé maître hors du service. Il la déchiffre avec `systemd-creds --user decrypt`, par le fournisseur de `platform`.
 
@@ -1476,7 +1478,7 @@ Pas de plist ni de Dockerfile dans ce spec, seulement les écarts à la V1 :
   - Réalisé : `tools/build.ts` produit aussi `dist/umcp-darwin-arm64`. `umcp install` écrit `~/Library/LaunchAgents/dev.universal-mcp.umcp.plist` et la charge par `launchctl bootstrap` ; `umcp uninstall` la décharge et la retire (`--purge` supprime aussi l'item du Keychain). La plist pose `UMCP_KEY_SOURCE=keychain` : le service lit la clé dans l'item `universal-mcp/universal-mcp-key` par `Platform.masterKey`, et `install` la crée par `Platform.keychainMasterKey`. Sans `/proc`, `/health` omet `memory.gateway_pss_mib`. `--at-boot` et `--token-to environment.d` n'existent pas sur macOS.
 - **Docker** : la clé vient d'un secret monté ; node et uv se téléchargent dans le conteneur ; les entrées lancées par `docker` exigent le socket docker monté, faute de quoi elles sont inutilisables.
 
-Le `Dockerfile` et le `compose.yaml` sont à la racine, et [docker.md](docker.md) les décrit. Quatre choix :
+Le `Dockerfile` et le `compose.yaml` sont à la racine, et [docker.md](docker.md) les décrit. Le compose tire l'image publiée (section 15.9) ; `compose.build.yaml` la construit depuis les sources. Quatre choix :
 
 - **Clé maître** : `UMCP_MASTER_KEY_FILE` désigne le fichier du secret monté. Le fournisseur le lit sans jamais le créer.
 - **Premier Jeton** : `umcp install` ne tourne pas dans le conteneur. `umcp token <nom>` crée un Jeton hors ligne dans le Coffre, avec la clé que lit le Gateway, et l'affiche une fois. Le compose le lance par `docker compose run --rm umcp token claude-code`, avant le premier `up`.
@@ -1698,19 +1700,24 @@ Passée le 2026-12-23 sur un clone neuf de `payouri/umcp`, repris sans compte Gi
 | Cible | Voie | Clé maître |
 | --- | --- | --- |
 | macOS Apple Silicon | binaire `umcp-darwin-arm64` et plist de la V1.1 | Keychain |
-| Linux arm64 avec systemd | binaire `umcp-linux-arm64`, unit comme en x64 | `systemd-creds` |
-| Linux avec systemd, sans TPM2 | binaire natif, sans code de plus | `systemd-creds`, scellé par la clé d'hôte (10.1) |
-| Linux sans systemd | image `yourikane/umcp` (amd64 et arm64) et compose de la V1.1 | secret monté |
+| Linux arm64 avec systemd 256 ou plus récent | binaire `umcp-linux-arm64`, unit comme en x64 | `systemd-creds` |
+| Linux avec systemd 256 ou plus récent, sans TPM2 | binaire natif, sans code de plus | `systemd-creds`, scellé par la clé d'hôte (10.1) |
+| Linux sans systemd, ou avec un systemd plus ancien | image `yourikane/umcp` (amd64 et arm64) et compose de la V1.1 | secret monté |
 
+- Sous Linux, le binaire demande systemd 256, la première version qui a `systemd-creds --user`. Ubuntu 24.04 (255) et Debian 12 (252) passent donc par l'image, et `umcp install` y refuse de s'installer (14.4).
 - Sur macOS, l'image tourne sous Docker Desktop, mais ce n'est pas une cible supportée : la RAM et l'isolation y sont celles de la VM. Sur un Linux sans systemd, `umcp serve` au premier plan marche aussi, avec le fichier de clé de `$XDG_DATA_HOME`, sans superviseur ni support.
-- La publication se déclenche sur une release GitHub publiée. `bun run check` et l'e2e tournent sur `ubuntu-latest`, `ubuntu-24.04-arm` et `macos-latest`. Au vert seulement, les trois binaires sont attachés à la release avec `SHA256SUMS`, chacun construit sur le runner de sa cible, et l'image est poussée. Un échec laisse la release vide.
-- L'image porte deux tags immuables, le SHA complet du commit et `vX.Y.Z`, sans `latest`. Le workflow refuse de pousser un tag qui existe déjà, et le repo Docker Hub a le réglage « immutable tags ». Le digest figure dans les notes de version.
+- La publication se déclenche sur une release GitHub publiée, par deux workflows indépendants qui publient chacun de leur côté. Les deux refusent un tag qui n'est pas `vX.Y.Z`, puis lancent `bun run check` et l'e2e avant de publier :
+  - les binaires demandent les trois cibles au vert, `ubuntu-latest`, `ubuntu-24.04-arm` et `macos-latest`. Les trois sont alors attachés à la release avec `SHA256SUMS`, chacun construit sur le runner de sa cible. Si une cible échoue, aucun binaire n'est attaché. C'est aussi le cas quand GitHub annule le job macOS faute de machine : la release reste sans binaires. Il faut alors relancer les jobs en échec de « Release binaries », depuis l'onglet Actions (« Re-run failed jobs ») ou par `gh run rerun <run-id> --failed`, dans les 30 jours. Les cibles déjà passées ne sont pas refaites, et les trois binaires sont attachés une fois macOS au vert ;
+  - l'image demande amd64 et arm64 au vert (`ubuntu-latest` et `ubuntu-24.04-arm`). Un échec sur macOS ne la retient pas : la release peut porter l'image sans les binaires, ou l'inverse. Un tag déjà pris sur Docker Hub ne retient lui aussi que l'image.
+- La version vient du tag de la release : `v1.7.0` donne `1.7.0` dans `/health`, le handshake MCP et OTEL, pour les binaires comme pour l'image. `tools/build.ts` la reçoit par `UMCP_BUILD_VERSION`, l'écrit dans le binaire et refuse tout ce qui n'est pas `X.Y.Z`. L'e2e teste ce même binaire. Sans cette variable, la version est `0.0.0-dev`. Le Gateway ne la lit jamais dans son environnement.
+- L'image porte deux tags immuables, le SHA complet du commit et `vX.Y.Z`, sans `latest`. Le workflow refuse de pousser un tag qui existe déjà. Si la pose s'arrête entre les deux tags, relancer le job `publish` ajoute celui qui manque, à condition que l'autre désigne exactement le même manifeste ; sinon le job échoue sans rien pousser. Le repo Docker Hub a le réglage « immutable tags ». Le digest figure dans les notes de version.
+- L'image contient le même exécutable que les binaires, avec ses licences dans `/usr/share/doc/umcp/` : `THIRD_PARTY_LICENSES.txt` et `LICENSE-bun.md`, celui du tag de Bun qui a construit le binaire.
 - Il n'y a ni attestation de provenance, ni signature Developer ID, ni notarisation Apple, ni script d'installation. La doc télécharge par `curl`, qui ne pose pas l'attribut de quarantaine de macOS.
 - La publication attend la V1.6 : un artefact d'un repo privé ne se télécharge pas sans authentification.
 
 **Recette**
 
-Sur macOS Apple Silicon, Linux arm64, un Linux avec systemd sans TPM2 et un Linux sans systemd (par l'image) :
+Sur macOS Apple Silicon, un Linux arm64 et un Linux sans TPM2, tous deux avec systemd 256 ou plus récent, et un Linux sans systemd ou avec un systemd plus ancien (par l'image) :
 
 - Le Gateway s'installe depuis l'artefact publié, en suivant seulement la doc.
 - Une Session Claude Code se connecte et appelle un tool d'un Serveur agrégé lancé par `npx`, et deux Sessions ne lancent qu'un process du serveur.

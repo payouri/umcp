@@ -6,6 +6,51 @@ Le Gateway écoute sur `127.0.0.1:7337`. Il n'est joignable que depuis le poste.
 
 ## 1. Installer
 
+Chaque [release GitHub](https://github.com/payouri/umcp/releases) porte un binaire par cible : Linux x64, Linux arm64 et macOS sur Apple Silicon. Téléchargez celui de la machine, vérifiez sa somme, puis lancez son `install`. Pour le construire soi-même, voir « Compiler depuis le repo » plus bas.
+
+Les binaires Linux demandent systemd 256 ou plus récent (`systemctl --version`) : `install` scelle la clé maître avec `systemd-creds --user`, apparu dans cette version. Un TPM2 n'est pas nécessaire : sans lui, la machine s'installe comme les autres, et `systemd-creds` scelle la clé maître avec la clé d'hôte ([spec, section 10.1](spec.md#101-coffre)). Un Linux sans systemd, ou avec un systemd plus ancien (Ubuntu 24.04 livre le 255, Debian 12 et Raspberry Pi OS bookworm le 252), passe par l'image Docker ([docker.md](docker.md)).
+
+### Linux x64
+
+```sh
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-linux-x64 &&
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS &&
+sha256sum -c --ignore-missing SHA256SUMS &&
+mv umcp-linux-x64 umcp &&
+chmod +x umcp &&
+./umcp install
+```
+
+### Linux arm64
+
+```sh
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-linux-arm64 &&
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS &&
+sha256sum -c --ignore-missing SHA256SUMS &&
+mv umcp-linux-arm64 umcp &&
+chmod +x umcp &&
+./umcp install
+```
+
+### macOS sur Apple Silicon
+
+```sh
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/umcp-darwin-arm64 &&
+curl -fLO https://github.com/payouri/umcp/releases/latest/download/SHA256SUMS &&
+shasum -a 256 -c --ignore-missing SHA256SUMS &&
+mv umcp-darwin-arm64 umcp &&
+chmod +x umcp &&
+./umcp install
+```
+
+Le binaire macOS n'est ni signé Developer ID ni notarisé. Un téléchargement par `curl` ne pose pas l'attribut de quarantaine. Après un téléchargement par navigateur, macOS refuse de le lancer : retirez l'attribut avec `xattr -d com.apple.quarantine umcp`.
+
+La vérification doit afficher `OK` (ou `Réussi`) pour le binaire téléchargé. `--ignore-missing` écarte les deux autres binaires listés dans `SHA256SUMS`. Les commandes de chaque bloc sont chaînées par `&&` : si un téléchargement ou la vérification échoue, les suivantes ne s'exécutent pas, et il ne faut pas les lancer à la main. Pour une version précise, remplacez `latest/download` par `download/vX.Y.Z`. Une release n'a ses fichiers qu'une fois les tests passés sur les trois cibles : avant cela, ou s'ils échouent, `curl` répond 404. Quand GitHub n'a pas trouvé de machine macOS, elle reste sans fichiers jusqu'à ce que le mainteneur relance le workflow ([spec, section 15.9](spec.md#159-v17--portabilité)).
+
+Les licences des dépendances embarquées sont attachées à la même release : `THIRD_PARTY_LICENSES.txt` pour les paquets et les polices, `LICENSE-bun.md` pour le runtime Bun que le binaire contient.
+
+### Compiler depuis le repo
+
 Depuis la racine du repo, compiler le binaire puis l'installer :
 
 ```sh
@@ -14,7 +59,11 @@ bun run build
 dist/umcp install
 ```
 
+### Ce que fait `install`
+
 `install` ne fonctionne qu'avec le binaire compilé. Lancé depuis les sources, il s'arrête en affichant un message.
+
+Sous Linux, il vérifie d'abord que systemd est en version 256 ou plus récente. Sinon, ou si `systemctl --version` ne donne pas de version, il s'arrête sans rien écrire et renvoie à l'image Docker.
 
 Ce que fait `install`, dans l'ordre :
 
@@ -33,6 +82,27 @@ Les drapeaux :
 - `--no-claude` : n'ajoute pas l'entrée à Claude Code. Utile si `claude` n'est pas dans le `PATH`, ou si l'entrée est gérée à la main.
 
 Relancer `install` sert de mise à jour : le binaire est remplacé, l'unit réécrite, le service redémarré. Les Jetons, la Config et le Coffre ne bougent pas.
+
+### Ajouter un premier serveur
+
+Après une première installation, la Config est vide et le Gateway n'expose aucun tool.
+
+1. Ouvrez l'UI sur <http://127.0.0.1:7337/ui/>.
+2. Collez la valeur du Jeton `claude-code`. `install` l'affiche à sa création et la range par défaut dans la clé `env.UMCP_TOKEN` de `~/.claude/settings.json` (les autres rangements sont au 2).
+3. Choisissez « Ajouter un serveur », collez un bloc `mcpServers`, puis importez-le. Par exemple, avec un serveur d'essai lancé par `npx` :
+
+```json
+{
+  "mcpServers": {
+    "everything": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    }
+  }
+}
+```
+
+Ouvrez ensuite une Session Claude Code et demandez-lui d'appeler le tool `everything_echo`.
 
 ## 2. L'entrée user et le Jeton
 
@@ -194,7 +264,7 @@ curl -s -H "Authorization: Bearer $UMCP_TOKEN" http://127.0.0.1:7337/health
 - `/health` donne l'état du Gateway et de chaque Serveur agrégé. Il demande le Jeton comme le reste de l'API, et répond 401 sans lui.
 - Le service redémarre tout seul après un crash (`Restart=on-failure`, une seconde d'attente). Si le port 7337 est déjà pris, le Gateway sort en erreur, et journald garde le message.
 
-**Mise à jour.** Dans le repo, recompilez puis relancez `install` :
+**Mise à jour.** Téléchargez le nouveau binaire et relancez son `install`, comme au 1. Depuis le repo, recompilez puis relancez `install` :
 
 ```sh
 bun run build
@@ -214,7 +284,7 @@ loginctl show-user "$USER" -p Linger
 
 ## 7 bis. Sur macOS
 
-Le binaire macOS arm64 sort de `bun run build` dans `dist/umcp` sur un Mac, ou dans `dist/umcp-darwin-arm64` quand on construit ailleurs. `dist/umcp install` fait alors les mêmes étapes qu'au 1, avec le Keychain et launchd à la place de `systemd-creds` et de systemd :
+Le binaire macOS arm64 se télécharge depuis la release (voir 1). Depuis le repo, il sort de `bun run build` dans `dist/umcp` sur un Mac, ou dans `dist/umcp-darwin-arm64` quand on construit ailleurs. Son `install` fait alors les mêmes étapes qu'au 1, avec le Keychain et launchd à la place de `systemd-creds` et de systemd :
 
 - la clé maître va dans le Keychain, dans l'item `universal-mcp/universal-mcp-key`, et non dans un credential scellé ;
 - le LaunchAgent s'écrit dans `~/Library/LaunchAgents/dev.universal-mcp.umcp.plist`, avec `RunAtLoad` et `KeepAlive`, et se charge par `launchctl bootstrap`. Il pose `UMCP_KEY_SOURCE=keychain`, pour que le service lise sa clé dans le Keychain ;
@@ -228,7 +298,7 @@ launchctl print gui/$(id -u)/dev.universal-mcp.umcp
 launchctl kickstart -k gui/$(id -u)/dev.universal-mcp.umcp
 ```
 
-`print` donne l'état de l'agent, et `kickstart -k` le redémarre. Pour la mise à jour, recompilez puis relancez `install`, comme au 7. `umcp uninstall` décharge l'agent (`launchctl bootout`) et retire la plist et le binaire. `umcp uninstall --purge` supprime aussi l'item du Keychain : le Coffre devient illisible. Sans `/proc`, `/health` omet `memory.gateway_pss_mib`, et les Serveurs agrégés tournent dans un groupe de process (`"isolation": "process-group"`).
+`print` donne l'état de l'agent, et `kickstart -k` le redémarre. La mise à jour se fait comme au 7. `umcp uninstall` décharge l'agent (`launchctl bootout`) et retire la plist et le binaire. `umcp uninstall --purge` supprime aussi l'item du Keychain : le Coffre devient illisible. Sans `/proc`, `/health` omet `memory.gateway_pss_mib`, et les Serveurs agrégés tournent dans un groupe de process (`"isolation": "process-group"`).
 
 ## 8. Docker
 

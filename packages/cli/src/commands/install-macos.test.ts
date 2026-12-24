@@ -46,7 +46,8 @@ describe('install and uninstall on macOS', () => {
     output += text;
   };
   const paths = () => installPaths(home);
-  const darwin = () => createFakePlatform({}, { os: 'darwin' });
+  const darwin = () =>
+    createFakePlatform({}, { os: 'darwin', systemdVersion: null });
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'umcp-install-mac-'));
