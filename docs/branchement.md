@@ -45,7 +45,7 @@ chmod +x umcp &&
 
 Le binaire macOS n'est ni signé Developer ID ni notarisé. Un téléchargement par `curl` ne pose pas l'attribut de quarantaine. Après un téléchargement par navigateur, macOS refuse de le lancer : retirez l'attribut avec `xattr -d com.apple.quarantine umcp`.
 
-La vérification doit afficher `OK` (ou `Réussi`) pour le binaire téléchargé. `--ignore-missing` écarte les deux autres binaires listés dans `SHA256SUMS`. Les commandes de chaque bloc sont chaînées par `&&` : si un téléchargement ou la vérification échoue, les suivantes ne s'exécutent pas, et il ne faut pas les lancer à la main. Pour une version précise, remplacez `latest/download` par `download/vX.Y.Z`. Une release n'a ses fichiers qu'une fois les tests passés sur les trois cibles : avant cela, ou s'ils échouent, `curl` répond 404.
+La vérification doit afficher `OK` (ou `Réussi`) pour le binaire téléchargé. `--ignore-missing` écarte les deux autres binaires listés dans `SHA256SUMS`. Les commandes de chaque bloc sont chaînées par `&&` : si un téléchargement ou la vérification échoue, les suivantes ne s'exécutent pas, et il ne faut pas les lancer à la main. Pour une version précise, remplacez `latest/download` par `download/vX.Y.Z`. Une release n'a ses fichiers qu'une fois les tests passés sur les trois cibles : avant cela, ou s'ils échouent, `curl` répond 404. Quand GitHub n'a pas trouvé de machine macOS, elle reste sans fichiers jusqu'à ce que le mainteneur relance le workflow ([spec, section 15.9](spec.md#159-v17--portabilité)).
 
 Les licences des dépendances embarquées sont attachées à la même release : `THIRD_PARTY_LICENSES.txt` pour les paquets et les polices, `LICENSE-bun.md` pour le runtime Bun que le binaire contient.
 
