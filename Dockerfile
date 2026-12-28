@@ -3,7 +3,7 @@ WORKDIR /src
 COPY . .
 RUN bun install --frozen-lockfile && bun run build
 
-FROM docker:29.10.1-cli AS docker-cli
+FROM docker:29.10.2-cli AS docker-cli
 
 FROM debian:bookworm-slim
 # The node the Gateway downloads for npm entries links against libatomic.
